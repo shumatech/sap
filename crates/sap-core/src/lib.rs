@@ -6,4 +6,6 @@
 //! Models, the play queue, the filter language, the M3U codec, text formatting and the port
 //! traits implemented by the other crates. No threads, no terminal and no database.
 
+pub mod model;
+pub mod ports;
 pub mod text;

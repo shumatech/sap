@@ -11,6 +11,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+thiserror.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 

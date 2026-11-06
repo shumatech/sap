@@ -1,0 +1,133 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! Artwork keys, and the list rows the views show: projections of the library with counts.
+//!
+//! Counts come from aggregate queries over the current filter (DESIGN.md §4.7), so they always
+//! agree with the filter bar. The fields follow the entry styles in §3.6 and §3.9; the queries
+//! that fill them arrive in step 12.
+
+use std::time::{Duration, SystemTime};
+
+use super::audio::AudioProperties;
+use super::ids::{AlbumId, ArtistId, SourceId, TrackId};
+use super::track::Locator;
+
+/// Which artwork to show.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ArtKey {
+    /// An album's cover.
+    Album(AlbumId),
+    /// An artist's image.
+    Artist(ArtistId),
+    /// The cover of a file outside the library: its directory image or embedded art.
+    File(Locator),
+    /// One of the built-in images.
+    Generic(GenericArt),
+}
+
+/// The built-in images.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GenericArt {
+    /// An album without art.
+    Album,
+    /// An artist without an image.
+    Artist,
+    /// The stacked image of the *All artists* and *All albums* entries.
+    Stack,
+}
+
+/// A row in the Artists pane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistRow {
+    /// The artist.
+    pub id: ArtistId,
+    /// The name to show.
+    pub name: String,
+    /// Albums matching the filter.
+    pub album_count: u64,
+    /// Tracks matching the filter.
+    pub track_count: u64,
+}
+
+/// A row in the Albums pane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumRow {
+    /// The album.
+    pub id: AlbumId,
+    /// The album artist's name.
+    pub artist: String,
+    /// The title.
+    pub title: String,
+    /// The year.
+    pub year: Option<i32>,
+    /// Tracks matching the filter.
+    pub track_count: u64,
+    /// The total length of those tracks.
+    pub duration: Duration,
+}
+
+/// A row in the Tracks pane: the preferred copy of a track (DESIGN.md §3.10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackRow {
+    /// The preferred copy.
+    pub id: TrackId,
+    /// The title to show.
+    pub title: String,
+    /// The track artist, when it differs from the album artist.
+    pub artist: Option<String>,
+    /// The album, with its year, shown under *All albums*.
+    pub album: String,
+    /// The album's year.
+    pub year: Option<i32>,
+    /// The disc number.
+    pub disc_no: Option<u32>,
+    /// The track number.
+    pub track_no: Option<u32>,
+    /// The length.
+    pub duration: Option<Duration>,
+    /// The preferred copy's encoding.
+    pub audio: AudioProperties,
+    /// How many lower-quality copies are hidden behind it (`+1 copy`).
+    pub alternates: u32,
+}
+
+/// A source's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceStatus {
+    /// Available and up to date.
+    Ok,
+    /// Being scanned.
+    Scanning,
+    /// The location can't be reached.
+    Missing,
+    /// The last scan failed.
+    Error,
+}
+
+/// A row in the Sources view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceRow {
+    /// The source.
+    pub id: SourceId,
+    /// The kind, such as `Folder`.
+    pub kind: String,
+    /// The display name.
+    pub name: String,
+    /// The path or URI.
+    pub location: String,
+    /// Artists with at least one track from this source.
+    pub artist_count: u64,
+    /// Albums with at least one track from this source.
+    pub album_count: u64,
+    /// Tracks from this source.
+    pub track_count: u64,
+    /// Tracks hidden as lower-quality copies of tracks elsewhere.
+    pub hidden_count: u64,
+    /// The total size of its files in bytes.
+    pub size: u64,
+    /// When it was last scanned.
+    pub last_scan: Option<SystemTime>,
+    /// Its state.
+    pub status: SourceStatus,
+}
