@@ -22,6 +22,7 @@ enum Action {
     RemoveSelected,
     Clear,
     Move(Move),
+    Sort(SortKey, bool),
     MoveCursor(isize),
     SetCursor(usize),
     Extend(isize),
@@ -55,6 +56,7 @@ fn action() -> impl Strategy<Value = Action> {
         Just(Action::RemoveSelected),
         Just(Action::Clear),
         moves.prop_map(Action::Move),
+        (sort_key(), any::<bool>()).prop_map(|(key, descending)| Action::Sort(key, descending)),
         (-3..=3_isize).prop_map(Action::MoveCursor),
         (0..10_usize).prop_map(Action::SetCursor),
         (-3..=3_isize).prop_map(Action::Extend),
@@ -67,7 +69,20 @@ fn action() -> impl Strategy<Value = Action> {
     ]
 }
 
-/// Tracks named by a running counter, so every new track is distinct.
+fn sort_key() -> impl Strategy<Value = SortKey> {
+    prop_oneof![
+        Just(SortKey::Artist),
+        Just(SortKey::Album),
+        Just(SortKey::Title),
+        Just(SortKey::TrackNumber),
+        Just(SortKey::Year),
+        Just(SortKey::Genre),
+        any::<u64>().prop_map(SortKey::Random),
+    ]
+}
+
+/// Tracks named by a running counter, so every new track is distinct. Their tags repeat a few
+/// values, so sorts have ties to break.
 struct Tracks(usize);
 
 impl Tracks {
@@ -75,10 +90,23 @@ impl Tracks {
         (0..count)
             .map(|_| {
                 self.0 += 1;
-                Arc::new(Track::untagged(
-                    Locator::File(PathBuf::from(format!("/t/{}.flac", self.0))),
+                let n = self.0;
+                let mut track = Track::untagged(
+                    Locator::File(PathBuf::from(format!("/t/{n}.flac"))),
                     AudioProperties::new(Codec::Flac),
-                ))
+                );
+                let pick = |values: &[&str]| {
+                    values
+                        .get(n % (values.len() + 1))
+                        .map(|value| (*value).to_owned())
+                };
+                track.artist = pick(&["The Who", "Rush", "rush"]);
+                track.album = pick(&["Moving Pictures", "Tommy"]);
+                track.genre = pick(&["Rock"]);
+                track.year =
+                    (!n.is_multiple_of(3)).then(|| 1970 + i32::try_from(n % 4).unwrap_or(0));
+                track.track_no = (!n.is_multiple_of(5)).then(|| u32::try_from(n % 4).unwrap_or(0));
+                Arc::new(track)
             })
             .collect()
     }
@@ -160,16 +188,21 @@ proptest! {
                 Action::RemoveSelected => Some(QueueOp::RemoveSelected),
                 Action::Clear => Some(QueueOp::Clear),
                 Action::Move(to) => Some(QueueOp::Move(to)),
+                Action::Sort(key, descending) => {
+                    let mut spec = SortSpec::new(key);
+                    spec.descending = descending;
+                    Some(QueueOp::Sort(spec))
+                }
                 _ => None,
             };
             if let Some(edit) = edit {
-                let moving = matches!(edit, QueueOp::Move(_));
+                let moving = matches!(edit, QueueOp::Move(_) | QueueOp::Sort(_));
                 let added = queue.apply(edit);
                 for id in &added {
                     prop_assert!(queue.get(*id).is_some());
                 }
                 if moving {
-                    // Moves keep the same tracks and the same current entry.
+                    // Moves and sorts keep the same tracks and the same current entry.
                     prop_assert_eq!(multiset(queue.entries()), multiset(&before.entries));
                     prop_assert_eq!(queue.current(), match before.position {
                         Position::At(id) => Some(id),

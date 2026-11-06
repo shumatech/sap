@@ -12,6 +12,7 @@
 //! in bounds and undo restores.
 
 mod selection;
+mod sort;
 
 #[cfg(test)]
 mod proptests;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use selection::Selection;
+pub use sort::{SortKey, SortSpec};
 
 use crate::model::Track;
 
@@ -110,6 +112,8 @@ pub enum QueueOp {
     Clear,
     /// Move the selected block.
     Move(Move),
+    /// Sort the selected block, or the whole queue when one row is selected.
+    Sort(SortSpec),
 }
 
 /// Why the queue is moving on.
@@ -276,6 +280,10 @@ impl PlayQueue {
             }
             QueueOp::Move(to) => {
                 self.move_selected(to);
+                Vec::new()
+            }
+            QueueOp::Sort(spec) => {
+                self.sort(&spec);
                 Vec::new()
             }
         };
@@ -487,6 +495,36 @@ impl PlayQueue {
         self.entries.drain(range);
         self.selection =
             (!self.entries.is_empty()).then(|| Selection::at(start.min(self.entries.len() - 1)));
+    }
+
+    fn sort(&mut self, spec: &SortSpec) {
+        let Some(selection) = self.selection else {
+            return;
+        };
+        let block = selection.count() > 1;
+        let range = if block {
+            selection.range()
+        } else {
+            0..=self.entries.len() - 1
+        };
+        // The cursor follows its entry in a whole-queue sort, and a gap stays in front of the
+        // entry that followed it. A sorted block stays selected where it is.
+        let cursor_entry = (!block).then(|| self.entries[selection.cursor].id);
+        let gap_entry = match self.position {
+            Position::Gap(gap) => Some(self.entries.get(gap).map(|entry| entry.id)),
+            _ => None,
+        };
+        sort::sort(&mut self.entries[range], spec);
+        if let Some(id) = cursor_entry {
+            self.selection = Some(Selection::at(self.index_of(id).unwrap_or(0)));
+        }
+        if let Some(gap_entry) = gap_entry {
+            self.position = Position::Gap(
+                gap_entry
+                    .and_then(|id| self.index_of(id))
+                    .unwrap_or(self.entries.len()),
+            );
+        }
     }
 
     fn move_selected(&mut self, to: Move) {

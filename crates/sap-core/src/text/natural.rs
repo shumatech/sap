@@ -28,6 +28,27 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// `name` without a leading article from `articles`, compared case-insensitively and followed by
+/// a space: `The Who` sorts as `Who` (`library.ignore_articles`). A name that is only the article
+/// is left alone.
+#[must_use]
+pub fn without_article<'a>(name: &'a str, articles: &[String]) -> &'a str {
+    for article in articles {
+        let Some(prefix) = name.get(..article.len()) else {
+            continue;
+        };
+        if prefix.eq_ignore_ascii_case(article)
+            && let Some(rest) = name[article.len()..].strip_prefix(' ')
+        {
+            let rest = rest.trim_start();
+            if !rest.is_empty() {
+                return rest;
+            }
+        }
+    }
+    name
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Chunk<'a> {
     Number(&'a str),
@@ -123,6 +144,22 @@ mod tests {
         assert_eq!(natural_cmp("1a", "a"), Ordering::Less);
         assert_eq!(natural_cmp("", "a"), Ordering::Less);
         assert_eq!(natural_cmp("CD1/02.flac", "CD2/01.flac"), Ordering::Less);
+    }
+
+    #[test]
+    fn leading_articles_are_skipped() {
+        let articles = vec!["The".to_owned(), "A".to_owned()];
+        assert_eq!(without_article("The Who", &articles), "Who");
+        assert_eq!(without_article("the  Band", &articles), "Band");
+        assert_eq!(
+            without_article("A Perfect Circle", &articles),
+            "Perfect Circle"
+        );
+        assert_eq!(without_article("Theatre", &articles), "Theatre");
+        assert_eq!(without_article("The", &articles), "The");
+        assert_eq!(without_article("The ", &articles), "The ");
+        assert_eq!(without_article("Ünder", &articles), "Ünder");
+        assert_eq!(without_article("The Who", &[]), "The Who");
     }
 
     fn name() -> impl Strategy<Value = String> {

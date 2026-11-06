@@ -13,4 +13,4 @@ mod natural;
 
 pub use ellipsis::{ELLIPSIS, ellipsize_end, ellipsize_middle, ellipsize_path, width};
 pub use format::{count_noun, fmt_bytes, fmt_count, fmt_duration, fmt_relative_time, fmt_total};
-pub use natural::natural_cmp;
+pub use natural::{natural_cmp, without_article};
