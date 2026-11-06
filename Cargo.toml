@@ -23,6 +23,12 @@ sap-ui = { path = "crates/sap-ui" }
 # Third-party crates (DESIGN.md §5)
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
+# Only the decoders sap needs: the defaults add many formats and an AVIF encoder (DESIGN.md §5.2).
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+ratatui = "0.30.2"
+# For kitty, sixel and iTerm2 only: no chafa and no image defaults (DESIGN.md §5.2).
+ratatui-image = { version = "11.1.0", default-features = false, features = ["crossterm"] }
+rustix = { version = "1.1.6", features = ["event", "termios"] }
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 toml = "1.2.0"

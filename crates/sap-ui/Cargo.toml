@@ -11,6 +11,12 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+image.workspace = true
+ratatui.workspace = true
+ratatui-image.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [lints]
 workspace = true

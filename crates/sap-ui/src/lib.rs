@@ -5,3 +5,5 @@
 //!
 //! The terminal session, components, widgets, themes, keymap and image protocols. Data arrives
 //! only through `sap-core` types and ports.
+
+pub mod graphics;
