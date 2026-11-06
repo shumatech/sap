@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# Build output
+/target/
+
+# Local sample library copied from ~/Music (never committed, see IMPLEMENTATION.md §3.2)
+/testdata/
+
+# Unreviewed insta snapshots
+*.snap.new
+*.pending-snap

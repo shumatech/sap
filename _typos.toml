@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+[files]
+extend-exclude = ["testdata/", "tests/fixtures/", "*.snap"]
+
+[default.extend-words]
+# The ratatui crate.
+ratatui = "ratatui"
+# Core Audio Format (Apple's audio container).
+caf = "caf"
+# "ANDed", as in combining filter terms with AND.
+ded = "ded"
+
+[default.extend-identifiers]
+# ID3v2 frame names (TPE1 = track artist, TPE2 = album artist).
+TPE1 = "TPE1"
+TPE2 = "TPE2"

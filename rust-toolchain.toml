@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# Only takes effect under rustup. Without rustup, `rust-version` in Cargo.toml is the floor.
+[toolchain]
+channel = "1.99.0"
+components = ["rustfmt", "clippy"]

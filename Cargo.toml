@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+authors = ["Scott Shumate"]
+
+[workspace.dependencies]
+# Internal crates
+sap-audio = { path = "crates/sap-audio" }
+sap-core = { path = "crates/sap-core" }
+sap-library = { path = "crates/sap-library" }
+sap-ui = { path = "crates/sap-ui" }
+
+# Third-party crates (DESIGN.md §5)
+anyhow = "1.0.104"
+clap = { version = "4.6.7", features = ["derive"] }
+
+# Development and test tooling
+assert_cmd = "2.2.2"
+tempfile = "3.27.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that are noisy without improving this codebase.
+module_name_repetitions = "allow"
+# Library code returns errors instead of panicking (tests are allowed in clippy.toml).
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.dev.package."*"]
+# Optimize dependencies so decoding and resampling run in real time in debug builds.
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# The panic hook must run to restore the terminal.
+panic = "unwind"

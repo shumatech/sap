@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
