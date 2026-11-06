@@ -1,0 +1,9 @@
+#EXTM3U
+#EXTINF:1,Fixture Artist - Same Song
+../audio/same-song.opus
+
+# A comment line.
+#EXTINF:1,Björk & Sigur Rós - Ünïcödé Sóng ★ 東京 🎵
+../audio/unicode.flac
+#EXTINF:3,Nobody - Gone
+../audio/gone.flac

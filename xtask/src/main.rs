@@ -4,7 +4,9 @@
 //! Project automation for sap, run as `cargo xtask <command>`.
 
 mod ci;
+mod fixtures;
 mod headers;
+mod tools;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,6 +18,7 @@ Commands:
   ci              Run every check the project requires before a commit
   check-headers   Check that every file starts with the copyright and license header
   coverage        Print a test coverage summary (informational)
+  fixtures        Regenerate the committed test fixtures in tests/fixtures (needs ffmpeg)
   help            Print this message";
 
 fn main() -> ExitCode {
@@ -30,6 +33,7 @@ fn main() -> ExitCode {
         ["ci"] => ci::run(&root),
         ["check-headers"] => headers::run(&root),
         ["coverage"] => ci::coverage(&root),
+        ["fixtures"] => fixtures::run(&root),
         [] | ["help" | "-h" | "--help"] => {
             println!("{USAGE}");
             Ok(())

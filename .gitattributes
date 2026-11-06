@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# Fixtures are checksummed, so git must never rewrite their line endings.
+/tests/fixtures/** -text

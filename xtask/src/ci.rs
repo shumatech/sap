@@ -3,12 +3,13 @@
 
 //! The pre-commit gate (`cargo xtask ci`) and the coverage report.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
 
 use crate::headers;
+use crate::tools::find_in_path;
 
 /// An external command run as one step of the gate.
 struct Step {
@@ -117,13 +118,6 @@ fn run_command(root: &Path, step: &Step, mut command: Command) -> Result<()> {
         bail!("step `{}` failed ({status})", step.name);
     }
     Ok(())
-}
-
-/// Finds an executable on `PATH`.
-fn find_in_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
 }
 
 fn banner(name: &str) {

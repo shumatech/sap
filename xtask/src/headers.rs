@@ -83,7 +83,7 @@ pub(crate) fn rule_for(path: &Path) -> Option<Rule> {
     match name {
         // Generated, or the license text itself (which carries its own copyright notice).
         "Cargo.lock" | "LICENSE" => return Some(Rule::Skip),
-        ".gitignore" => return Some(HASH),
+        ".gitignore" | ".gitattributes" => return Some(HASH),
         _ => {}
     }
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -145,7 +145,11 @@ pub(crate) fn run(root: &Path) -> Result<()> {
             report.checked
         );
     }
-    println!("{} files have valid headers.", report.checked);
+    println!(
+        "{} files have valid headers ({} exempt files skipped).",
+        report.checked - report.skipped,
+        report.skipped
+    );
     Ok(())
 }
 
@@ -154,6 +158,8 @@ pub(crate) fn run(root: &Path) -> Result<()> {
 struct Report {
     /// How many files were looked at, including skipped ones.
     checked: usize,
+    /// How many of those are exempt from the check.
+    skipped: usize,
     /// One `path: reason` message per failing file, sorted by path.
     failures: Vec<String>,
 }
@@ -161,9 +167,10 @@ struct Report {
 fn scan(root: &Path) -> Result<Report> {
     let files = repository_files(root)?;
     let mut failures = Vec::new();
+    let mut skipped = 0;
     for path in &files {
         match rule_for(path) {
-            Some(Rule::Skip) => {}
+            Some(Rule::Skip) => skipped += 1,
             Some(Rule::Require(style)) => {
                 let text = std::fs::read_to_string(root.join(path))
                     .with_context(|| format!("couldn't read {}", path.display()))?;
@@ -179,6 +186,7 @@ fn scan(root: &Path) -> Result<Report> {
     }
     Ok(Report {
         checked: files.len(),
+        skipped,
         failures,
     })
 }
@@ -392,6 +400,7 @@ mod tests {
             ("Cargo.toml", Some(Rule::Require(HASH))),
             (".cargo/config.toml", Some(Rule::Require(HASH))),
             (".gitignore", Some(Rule::Require(HASH))),
+            (".gitattributes", Some(Rule::Require(HASH))),
             ("ci/check.yml", Some(Rule::Require(HASH))),
             ("scripts/run.sh", Some(Rule::Require(HASH))),
             ("DESIGN.md", Some(Rule::Require(MARKDOWN))),
@@ -450,6 +459,7 @@ mod tests {
         std::fs::write(root.join("src/good.rs"), good).unwrap();
         std::fs::write(root.join("src/tracked_bad.rs"), "fn main() {}\n").unwrap();
         std::fs::write(root.join("src/deleted.rs"), good).unwrap();
+        std::fs::write(root.join("Cargo.lock"), "exempt\n").unwrap();
         git(root, &["init", "--quiet"]);
         git(root, &["add", "."]);
         std::fs::remove_file(root.join("src/deleted.rs")).unwrap();
@@ -460,8 +470,9 @@ mod tests {
 
         let report = scan(root).unwrap();
 
-        // .gitignore, notes.txt, good.rs, tracked_bad.rs, untracked_bad.rs
-        assert_eq!(report.checked, 5);
+        // .gitignore, Cargo.lock, notes.txt, good.rs, tracked_bad.rs, untracked_bad.rs
+        assert_eq!(report.checked, 6);
+        assert_eq!(report.skipped, 1);
         assert_eq!(report.failures.len(), 3, "{:#?}", report.failures);
         assert!(report.failures[0].starts_with("notes.txt: no header rule"));
         assert!(report.failures[1].starts_with("src/tracked_bad.rs: expected a `Copyright"));
