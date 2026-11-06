@@ -11,12 +11,14 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+pathdiff.workspace = true
 thiserror.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+sap-fixtures.workspace = true
 
 [lints]
 workspace = true

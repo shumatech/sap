@@ -7,6 +7,7 @@
 //! traits implemented by the other crates. No threads, no terminal and no database.
 
 pub mod model;
+pub mod playlist;
 pub mod ports;
 pub mod queue;
 pub mod text;
