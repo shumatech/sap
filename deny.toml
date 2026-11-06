@@ -8,7 +8,11 @@ all-features = true
 
 [advisories]
 # Every advisory is an error unless explicitly ignored here with a reason.
-ignore = []
+ignore = [
+    # `paste` is archived but has no known vulnerability. It's a compile-time macro used by lofty,
+    # which has no release without it yet.
+    { id = "RUSTSEC-2024-0436", reason = "unmaintained build-time dependency of lofty" },
+]
 
 [licenses]
 # Licenses compatible with distributing sap under MIT (IMPLEMENTATION.md §2.2).
