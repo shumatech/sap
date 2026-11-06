@@ -1,0 +1,671 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! `ArtworkCache`: encoded artwork, filled by a worker thread so the UI never loads, decodes or
+//! encodes.
+//!
+//! The UI draws from the cache and collects the keys it used (see [`super::ArtPainter`]). After the
+//! frame, [`ArtworkCache::update`] marks the hits as recently used and asks the worker for the
+//! misses. When the worker finishes one, it calls the notify function so the app redraws, and
+//! [`ArtworkCache::poll`] takes the result.
+
+use std::collections::HashSet;
+use std::io::{self, Write};
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use image::DynamicImage;
+use image::imageops::FilterType;
+use lru::LruCache;
+use sap_core::model::{ArtKey, GenericArt};
+use sap_core::ports::ArtProvider;
+
+use super::caps::{Artwork, CellSize, GraphicsCaps, ImageProtocol, art_cols};
+use super::encoder::{EncodedArt, Encoder, fit};
+use super::generic::generic_image;
+
+/// How many encoded images the cache keeps: several screens of list entries.
+pub const DEFAULT_CAPACITY: usize = 256;
+
+/// How many decoded images the worker keeps, so the same cover at another size isn't decoded
+/// again.
+const DECODED_CAPACITY: usize = 16;
+
+/// Decoded images are shrunk to at most this many pixels on a side: more than the largest
+/// artwork needs, and a 3000×3000 cover would otherwise take 27 MB.
+const DECODED_MAX_SIDE: u32 = 640;
+
+/// Deletes every kitty image and placement (`d=A` also frees the image data).
+const KITTY_DELETE_ALL: &str = "\x1b_Ga=d,d=A,q=2\x1b\\";
+/// The same, wrapped for tmux passthrough.
+const KITTY_DELETE_ALL_TMUX: &str = "\x1bPtmux;\x1b\x1b_Ga=d,d=A,q=2\x1b\x1b\\\x1b\\";
+
+/// Which artwork, at what size in cells. The mode and cell size are the cache's own: changing
+/// them clears it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ArtRequest {
+    /// The artwork.
+    pub art: ArtKey,
+    /// Width in cells.
+    pub cols: u16,
+    /// Height in cells.
+    pub rows: u16,
+}
+
+/// The result of a cache lookup.
+pub enum Lookup<'a> {
+    /// Ready to draw.
+    Ready(&'a EncodedArt),
+    /// Not encoded yet.
+    Pending,
+    /// It couldn't be encoded.
+    Failed,
+}
+
+struct Job {
+    generation: u64,
+    request: ArtRequest,
+    encoder: Arc<Encoder>,
+}
+
+struct Done {
+    generation: u64,
+    request: ArtRequest,
+    result: Result<EncodedArt, String>,
+}
+
+/// Loads, decodes and encodes. Runs on the worker thread, or inline in a synchronous cache.
+struct Worker {
+    provider: Arc<dyn ArtProvider>,
+    /// Decoded images by artwork; `None` when there is none, or it can't be read.
+    decoded: LruCache<ArtKey, Option<Arc<DynamicImage>>>,
+}
+
+impl Worker {
+    fn new(provider: Arc<dyn ArtProvider>) -> Self {
+        Self {
+            provider,
+            decoded: LruCache::new(nonzero(DECODED_CAPACITY)),
+        }
+    }
+
+    fn handle(&mut self, job: &Job) -> Done {
+        let ArtRequest { art, cols, rows } = &job.request;
+        let (width, height) = job.encoder.pixels(*cols, *rows);
+        let image = match self.source(art) {
+            Some(image) => fit(&image, width, height),
+            None => generic_image(generic_kind(art), width, height),
+        };
+        Done {
+            generation: job.generation,
+            request: job.request.clone(),
+            result: job.encoder.encode(image, *cols, *rows),
+        }
+    }
+
+    /// The decoded artwork, or `None` to use a built-in image. Missing or unreadable artwork
+    /// falls back to the built-in image, as DESIGN.md §3.6 describes.
+    fn source(&mut self, art: &ArtKey) -> Option<Arc<DynamicImage>> {
+        if matches!(art, ArtKey::Generic(_)) {
+            return None;
+        }
+        if let Some(decoded) = self.decoded.get(art) {
+            return decoded.clone();
+        }
+        let decoded = match self.provider.load(art) {
+            Ok(Some(bytes)) => image::load_from_memory(&bytes)
+                .ok()
+                .map(|image| Arc::new(shrink(image))),
+            Ok(None) | Err(_) => None,
+        };
+        self.decoded.put(art.clone(), decoded.clone());
+        decoded
+    }
+}
+
+fn shrink(image: DynamicImage) -> DynamicImage {
+    if image.width().max(image.height()) > DECODED_MAX_SIDE {
+        image.resize(DECODED_MAX_SIDE, DECODED_MAX_SIDE, FilterType::Triangle)
+    } else {
+        image
+    }
+}
+
+fn generic_kind(art: &ArtKey) -> GenericArt {
+    match art {
+        ArtKey::Album(_) | ArtKey::File(_) => GenericArt::Album,
+        ArtKey::Artist(_) => GenericArt::Artist,
+        ArtKey::Generic(kind) => *kind,
+    }
+}
+
+fn nonzero(value: usize) -> NonZeroUsize {
+    NonZeroUsize::new(value).unwrap_or(NonZeroUsize::MIN)
+}
+
+enum Backend {
+    Thread {
+        jobs: Sender<Job>,
+        done: Receiver<Done>,
+        /// The cache's generation, so the worker can skip jobs a `clear` made stale.
+        current: Arc<AtomicU64>,
+    },
+    Inline {
+        worker: Box<Worker>,
+        done: Vec<Done>,
+    },
+}
+
+/// Encoded artwork for one artwork mode and cell size.
+pub struct ArtworkCache {
+    artwork: Option<Artwork>,
+    cell: CellSize,
+    tmux: bool,
+    encoder: Option<Arc<Encoder>>,
+    ready: LruCache<ArtRequest, EncodedArt>,
+    pending: HashSet<ArtRequest>,
+    failed: HashSet<ArtRequest>,
+    generation: u64,
+    backend: Backend,
+}
+
+impl ArtworkCache {
+    /// A cache with a worker thread. `notify` is called on the worker each time a result is
+    /// ready, to wake the UI.
+    #[must_use]
+    pub fn threaded(provider: Arc<dyn ArtProvider>, notify: impl Fn() + Send + 'static) -> Self {
+        let (jobs, job_queue) = mpsc::channel::<Job>();
+        let (done_sender, done) = mpsc::channel();
+        let current = Arc::new(AtomicU64::new(0));
+        let worker_current = Arc::clone(&current);
+        let mut worker = Worker::new(provider);
+        // If the thread can't start, requests stay pending and show placeholders.
+        let _ = thread::Builder::new()
+            .name("artwork".to_owned())
+            .spawn(move || {
+                for job in job_queue {
+                    if job.generation < worker_current.load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    if done_sender.send(worker.handle(&job)).is_err() {
+                        break;
+                    }
+                    notify();
+                }
+            });
+        Self::new(Backend::Thread {
+            jobs,
+            done,
+            current,
+        })
+    }
+
+    /// A cache that encodes during [`ArtworkCache::update`], for tests and snapshots.
+    #[must_use]
+    pub fn synchronous(provider: Arc<dyn ArtProvider>) -> Self {
+        Self::new(Backend::Inline {
+            worker: Box::new(Worker::new(provider)),
+            done: Vec::new(),
+        })
+    }
+
+    fn new(backend: Backend) -> Self {
+        Self {
+            artwork: None,
+            cell: CellSize::ASSUMED,
+            tmux: false,
+            encoder: None,
+            ready: LruCache::new(nonzero(DEFAULT_CAPACITY)),
+            pending: HashSet::new(),
+            failed: HashSet::new(),
+            generation: 0,
+            backend,
+        }
+    }
+
+    /// Changes how much encoded artwork is kept.
+    pub fn set_capacity(&mut self, capacity: usize) {
+        self.ready.resize(nonzero(capacity));
+    }
+
+    /// Sets the artwork mode (`None` for no artwork) and takes the cell size and tmux from the
+    /// probe. Clears the cache.
+    pub fn configure(&mut self, artwork: Option<Artwork>, caps: &GraphicsCaps) {
+        self.artwork = artwork;
+        self.cell = caps.cell_or_assumed();
+        self.tmux = caps.tmux;
+        self.encoder = artwork
+            .and_then(|artwork| Encoder::new(artwork, self.cell))
+            .map(Arc::new);
+        self.clear();
+    }
+
+    /// The artwork mode, or `None` for no artwork.
+    #[must_use]
+    pub fn artwork(&self) -> Option<Artwork> {
+        self.artwork
+    }
+
+    /// The width in columns of square artwork `rows` tall.
+    #[must_use]
+    pub fn cols(&self, rows: u16) -> u16 {
+        art_cols(rows, self.cell)
+    }
+
+    /// Looks up a request without waiting.
+    #[must_use]
+    pub fn lookup(&self, request: &ArtRequest) -> Lookup<'_> {
+        if let Some(art) = self.ready.peek(request) {
+            Lookup::Ready(art)
+        } else if self.failed.contains(request) {
+            Lookup::Failed
+        } else {
+            Lookup::Pending
+        }
+    }
+
+    /// After a frame: marks what was drawn as recently used, and asks the worker for anything
+    /// missing.
+    pub fn update(&mut self, used: impl IntoIterator<Item = ArtRequest>) {
+        let Some(encoder) = self.encoder.clone() else {
+            return;
+        };
+        for request in used {
+            if request.cols == 0 || request.rows == 0 {
+                continue;
+            }
+            if self.ready.get(&request).is_some()
+                || self.failed.contains(&request)
+                || !self.pending.insert(request.clone())
+            {
+                continue;
+            }
+            let job = Job {
+                generation: self.generation,
+                request,
+                encoder: Arc::clone(&encoder),
+            };
+            match &mut self.backend {
+                // A dead worker leaves the request pending, which shows as a placeholder.
+                Backend::Thread { jobs, .. } => {
+                    let _ = jobs.send(job);
+                }
+                Backend::Inline { worker, done } => done.push(worker.handle(&job)),
+            }
+        }
+    }
+
+    /// Takes finished work. Returns whether anything new is ready to draw.
+    pub fn poll(&mut self) -> bool {
+        let finished: Vec<Done> = match &mut self.backend {
+            Backend::Thread { done, .. } => done.try_iter().collect(),
+            Backend::Inline { done, .. } => std::mem::take(done),
+        };
+        let mut changed = false;
+        for done in finished {
+            if done.generation != self.generation {
+                continue;
+            }
+            self.pending.remove(&done.request);
+            match done.result {
+                Ok(art) => {
+                    self.ready.put(done.request, art);
+                }
+                Err(_) => {
+                    self.failed.insert(done.request);
+                }
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    /// Forgets everything, including work in flight.
+    pub fn clear(&mut self) {
+        self.ready.clear();
+        self.pending.clear();
+        self.failed.clear();
+        self.generation += 1;
+        if let Backend::Thread { current, .. } = &self.backend {
+            current.store(self.generation, Ordering::Relaxed);
+        }
+    }
+
+    /// Call after switching between the main and alternate screens. kitty keeps separate images
+    /// per screen, and a cached kitty protocol only transmits its image once, so they're dropped.
+    pub fn screen_changed(&mut self) {
+        if self.artwork == Some(Artwork::Image(ImageProtocol::Kitty)) {
+            self.clear();
+        }
+    }
+
+    /// Deletes every kitty image from the terminal, then forgets the cached kitty protocols,
+    /// which would otherwise point at nothing. Does nothing in other modes.
+    ///
+    /// # Errors
+    ///
+    /// When writing to `out` fails.
+    pub fn delete_kitty_images(&mut self, out: &mut impl Write) -> io::Result<()> {
+        if self.artwork != Some(Artwork::Image(ImageProtocol::Kitty)) {
+            return Ok(());
+        }
+        let sequence = if self.tmux {
+            KITTY_DELETE_ALL_TMUX
+        } else {
+            KITTY_DELETE_ALL
+        };
+        out.write_all(sequence.as_bytes())?;
+        out.flush()?;
+        self.clear();
+        Ok(())
+    }
+
+    /// How many encoded images are cached.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.ready.len()
+    }
+
+    /// Whether nothing is cached.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ready.is_empty()
+    }
+
+    /// How many requests are with the worker.
+    #[must_use]
+    pub fn pending(&self) -> usize {
+        self.pending.len()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::io::Cursor;
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::{Duration, Instant};
+
+    use image::{ImageBuffer, ImageFormat, Rgb};
+    use sap_core::model::{AlbumId, ArtistId};
+    use sap_core::ports::ArtError;
+
+    use super::*;
+    use crate::graphics::caps::ProbeOutcome;
+    use crate::graphics::text_art::TextArt;
+
+    /// Album 1 is a red PNG, album 2 is broken, and everything else has no art. Counts loads.
+    #[derive(Default)]
+    pub(crate) struct FakeArt {
+        pub(crate) loads: AtomicUsize,
+        delay: Mutex<Duration>,
+    }
+
+    pub(crate) const RED: [u8; 3] = [220, 30, 30];
+
+    impl ArtProvider for FakeArt {
+        fn load(&self, key: &ArtKey) -> Result<Option<Vec<u8>>, ArtError> {
+            self.loads.fetch_add(1, Ordering::Relaxed);
+            thread::sleep(*self.delay.lock().unwrap());
+            match key {
+                ArtKey::Album(AlbumId(1)) => {
+                    let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(50, 50, Rgb(RED)));
+                    let mut bytes = Cursor::new(Vec::new());
+                    image.write_to(&mut bytes, ImageFormat::Png).unwrap();
+                    Ok(Some(bytes.into_inner()))
+                }
+                ArtKey::Album(AlbumId(2)) => Ok(Some(b"not an image".to_vec())),
+                ArtKey::Album(AlbumId(3)) => Err(ArtError::Unreadable("truncated".to_owned())),
+                _ => Ok(None),
+            }
+        }
+    }
+
+    pub(crate) fn caps() -> GraphicsCaps {
+        GraphicsCaps {
+            image: None,
+            cell: None,
+            tmux: false,
+            true_color: true,
+            outcome: ProbeOutcome::Answered,
+            elapsed: Duration::ZERO,
+        }
+    }
+
+    pub(crate) fn blocks_cache(provider: Arc<FakeArt>) -> ArtworkCache {
+        let mut cache = ArtworkCache::synchronous(provider);
+        cache.configure(Some(Artwork::Blocks), &caps());
+        cache
+    }
+
+    pub(crate) fn request(art: ArtKey) -> ArtRequest {
+        ArtRequest {
+            art,
+            cols: 8,
+            rows: 4,
+        }
+    }
+
+    fn ready_text(cache: &ArtworkCache, request: &ArtRequest) -> TextArt {
+        match cache.lookup(request) {
+            Lookup::Ready(EncodedArt::Text(art)) => art.clone(),
+            _ => panic!("{request:?} isn't ready as text"),
+        }
+    }
+
+    #[test]
+    fn a_miss_is_requested_then_ready() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = blocks_cache(Arc::clone(&provider));
+        let red = request(ArtKey::Album(AlbumId(1)));
+        assert!(matches!(cache.lookup(&red), Lookup::Pending));
+        cache.update([red.clone()]);
+        assert!(cache.poll());
+        let art = ready_text(&cache, &red);
+        let cell = art.cell(0, 0).unwrap();
+        assert_eq!((cell.symbol, cell.bg), (' ', RED));
+        // Asking again changes nothing.
+        cache.update([red]);
+        assert!(!cache.poll());
+        assert_eq!(cache.len(), 1);
+        assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn missing_or_broken_art_uses_the_built_in_image() {
+        let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+        let generic = |kind| {
+            TextArt::render(
+                &generic_image(
+                    kind,
+                    8 * super::super::SAMPLE_WIDTH,
+                    4 * super::super::SAMPLE_HEIGHT,
+                )
+                .to_rgb8(),
+                crate::graphics::SymbolSet::default(),
+            )
+        };
+        for (art, kind) in [
+            (ArtKey::Album(AlbumId(2)), GenericArt::Album),
+            (ArtKey::Album(AlbumId(3)), GenericArt::Album),
+            (ArtKey::Album(AlbumId(4)), GenericArt::Album),
+            (ArtKey::Artist(ArtistId(1)), GenericArt::Artist),
+            (ArtKey::Generic(GenericArt::Stack), GenericArt::Stack),
+        ] {
+            let request = request(art);
+            cache.update([request.clone()]);
+            cache.poll();
+            assert_eq!(ready_text(&cache, &request), generic(kind), "{request:?}");
+        }
+    }
+
+    #[test]
+    fn another_size_reuses_the_decoded_image() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = blocks_cache(Arc::clone(&provider));
+        let art = ArtKey::Album(AlbumId(1));
+        cache.update([
+            ArtRequest {
+                art: art.clone(),
+                cols: 8,
+                rows: 4,
+            },
+            ArtRequest {
+                art: art.clone(),
+                cols: 16,
+                rows: 8,
+            },
+            ArtRequest {
+                art,
+                cols: 6,
+                rows: 3,
+            },
+        ]);
+        cache.poll();
+        assert_eq!(cache.len(), 3);
+        assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn the_least_recently_used_is_evicted() {
+        let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+        cache.set_capacity(2);
+        let [a, b, c] = [4, 5, 6].map(|id| request(ArtKey::Album(AlbumId(id))));
+        cache.update([a.clone(), b.clone()]);
+        cache.poll();
+        // Drawing `a` again makes `b` the oldest.
+        cache.update([a.clone(), c.clone()]);
+        cache.poll();
+        assert!(matches!(cache.lookup(&a), Lookup::Ready(_)));
+        assert!(matches!(cache.lookup(&b), Lookup::Pending));
+        assert!(matches!(cache.lookup(&c), Lookup::Ready(_)));
+    }
+
+    #[test]
+    fn clearing_drops_work_in_flight() {
+        let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+        cache.update([request(ArtKey::Album(AlbumId(1)))]);
+        cache.clear();
+        assert!(!cache.poll());
+        assert!(cache.is_empty());
+        assert_eq!(cache.pending(), 0);
+    }
+
+    #[test]
+    fn failures_are_remembered() {
+        let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+        let request = request(ArtKey::Album(AlbumId(1)));
+        cache.pending.insert(request.clone());
+        if let Backend::Inline { done, .. } = &mut cache.backend {
+            done.push(Done {
+                generation: cache.generation,
+                request: request.clone(),
+                result: Err("encoder failed".to_owned()),
+            });
+        }
+        assert!(cache.poll());
+        assert!(matches!(cache.lookup(&request), Lookup::Failed));
+        cache.update([request]);
+        assert_eq!(cache.pending(), 0);
+    }
+
+    #[test]
+    fn ascii_and_no_artwork_request_nothing() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = ArtworkCache::synchronous(Arc::clone(&provider) as Arc<dyn ArtProvider>);
+        for artwork in [None, Some(Artwork::Ascii)] {
+            cache.configure(artwork, &caps());
+            cache.update([request(ArtKey::Album(AlbumId(1)))]);
+            assert!(!cache.poll());
+        }
+        assert_eq!(provider.loads.load(Ordering::Relaxed), 0);
+        // Empty areas aren't requested either.
+        cache.configure(Some(Artwork::Blocks), &caps());
+        cache.update([ArtRequest {
+            art: ArtKey::Album(AlbumId(1)),
+            cols: 0,
+            rows: 4,
+        }]);
+        assert_eq!(cache.pending(), 0);
+    }
+
+    #[test]
+    fn kitty_rules() {
+        let mut kitty_caps = caps();
+        kitty_caps.cell = CellSize::new(8, 18);
+        let kitty = Some(Artwork::Image(ImageProtocol::Kitty));
+        let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
+        let filled = |cache: &mut ArtworkCache| {
+            cache.update([request(ArtKey::Album(AlbumId(1)))]);
+            cache.poll();
+            cache.len()
+        };
+
+        // Switching screens drops kitty protocols, and only those.
+        cache.configure(kitty, &kitty_caps);
+        assert_eq!(filled(&mut cache), 1);
+        cache.screen_changed();
+        assert!(cache.is_empty());
+        cache.configure(Some(Artwork::Image(ImageProtocol::Sixel)), &kitty_caps);
+        filled(&mut cache);
+        cache.screen_changed();
+        assert_eq!(cache.len(), 1);
+
+        // Deleting kitty images writes the delete and clears the cache.
+        let mut out = Vec::new();
+        cache.delete_kitty_images(&mut out).unwrap();
+        assert!(out.is_empty(), "not in kitty mode");
+        cache.configure(kitty, &kitty_caps);
+        filled(&mut cache);
+        cache.delete_kitty_images(&mut out).unwrap();
+        assert_eq!(out, KITTY_DELETE_ALL.as_bytes());
+        assert!(cache.is_empty());
+        kitty_caps.tmux = true;
+        cache.configure(kitty, &kitty_caps);
+        out.clear();
+        cache.delete_kitty_images(&mut out).unwrap();
+        assert_eq!(out, KITTY_DELETE_ALL_TMUX.as_bytes());
+    }
+
+    #[test]
+    fn the_worker_thread_delivers_and_notifies() {
+        let provider = Arc::new(FakeArt::default());
+        let notified = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&notified);
+        let mut cache = ArtworkCache::threaded(provider, move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+        cache.configure(Some(Artwork::Blocks), &caps());
+        let request = request(ArtKey::Album(AlbumId(1)));
+        cache.update([request.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !cache.poll() {
+            assert!(Instant::now() < deadline, "the worker never answered");
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(matches!(cache.lookup(&request), Lookup::Ready(_)));
+        assert_eq!(notified.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_slow_load_stays_pending_and_a_clear_skips_it() {
+        let provider = Arc::new(FakeArt::default());
+        *provider.delay.lock().unwrap() = Duration::from_millis(100);
+        let mut cache =
+            ArtworkCache::threaded(Arc::clone(&provider) as Arc<dyn ArtProvider>, || {});
+        cache.configure(Some(Artwork::Blocks), &caps());
+        let [first, second] = [1, 4].map(|id| request(ArtKey::Album(AlbumId(id))));
+        cache.update([first.clone(), second]);
+        assert!(!cache.poll());
+        assert!(matches!(cache.lookup(&first), Lookup::Pending));
+        // The first load is under way; clearing makes the second job stale, so it's skipped.
+        thread::sleep(Duration::from_millis(20));
+        cache.clear();
+        thread::sleep(Duration::from_millis(250));
+        assert!(!cache.poll());
+        assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+    }
+}

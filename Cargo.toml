@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/*", "spikes/*", "xtask"]
+members = ["crates/*", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,18 +13,19 @@ license = "MIT"
 authors = ["Scott Shumate"]
 
 [workspace.dependencies]
-# Internal crates
-sap-audio = { path = "crates/sap-audio" }
-sap-core = { path = "crates/sap-core" }
+# Internal crates. The versions keep cargo-deny from treating them as wildcards.
+sap-audio = { path = "crates/sap-audio", version = "0.1.0" }
+sap-core = { path = "crates/sap-core", version = "0.1.0" }
 sap-fixtures = { path = "crates/sap-fixtures" }
-sap-library = { path = "crates/sap-library" }
-sap-ui = { path = "crates/sap-ui" }
+sap-library = { path = "crates/sap-library", version = "0.1.0" }
+sap-ui = { path = "crates/sap-ui", version = "0.1.0" }
 
 # Third-party crates (DESIGN.md §5)
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
 # Only the decoders sap needs: the defaults add many formats and an AVIF encoder (DESIGN.md §5.2).
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+lru = "0.18.5"  # The version ratatui uses, so it builds once.
 ratatui = "0.30.2"
 # For kitty, sixel and iTerm2 only: no chafa and no image defaults (DESIGN.md §5.2).
 ratatui-image = { version = "11.1.0", default-features = false, features = ["crossterm"] }

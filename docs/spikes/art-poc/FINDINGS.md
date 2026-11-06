@@ -3,6 +3,9 @@
 
 # Artwork proof of concept: findings
 
+The spike's code was removed in step 5b, once `sap-ui::graphics` replaced it. It's in commit
+8223d75 (`git show 8223d75:spikes/art-poc/README.md`).
+
 Tested in kitty, WezTerm, Alacritty (no graphics) and tmux 3.8 inside kitty. Raw notes are in
 [OBSERVATIONS.md](OBSERVATIONS.md). The benchmark used a fixed 10×20 cell, and the probe tests
 also ran in a pseudo-terminal that never answers.
