@@ -76,7 +76,7 @@ impl fmt::Display for HeaderError {
 pub(crate) fn rule_for(path: &Path) -> Option<Rule> {
     const HASH: Rule = Rule::Require(CommentStyle::Line("#"));
 
-    if is_fixture(path) {
+    if is_fixture(path) || is_generated_dir(path) {
         return Some(Rule::Skip);
     }
     let name = path.file_name()?.to_str()?;
@@ -221,6 +221,12 @@ fn repository_files(root: &Path) -> Result<Vec<PathBuf>> {
     files.sort();
     files.dedup();
     Ok(files)
+}
+
+/// proptest writes its saved failure seeds under `proptest-regressions/`, and rewrites the files.
+fn is_generated_dir(path: &Path) -> bool {
+    path.components()
+        .any(|component| component.as_os_str() == "proptest-regressions")
 }
 
 /// Test fixtures (`tests/fixtures/` anywhere in the tree) must keep their exact contents.
@@ -412,6 +418,10 @@ mod tests {
                 Some(Rule::Skip),
             ),
             ("assets/generic-album.png", Some(Rule::Skip)),
+            (
+                "crates/sap-core/proptest-regressions/queue/proptests.txt",
+                Some(Rule::Skip),
+            ),
             ("Makefile", None),
             ("notes.txt", None),
         ];

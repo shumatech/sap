@@ -8,4 +8,5 @@
 
 pub mod model;
 pub mod ports;
+pub mod queue;
 pub mod text;
