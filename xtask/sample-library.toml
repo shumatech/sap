@@ -1,0 +1,39 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# The sample library that `cargo xtask sample-library` builds in testdata/ (or $SAP_TESTDATA)
+# from the music folder (~/Music, or $SAP_MUSIC). The music folder is only ever read.
+#
+# Album paths are relative to the music folder.
+
+# Albums copied as-is into testdata/music. Keep the total well under 1 GB.
+albums = [
+    "AC_DC/Back In Black",
+    "Blue Öyster Cult/Agents of Fortune",
+    "Dio/Holy Diver",
+    "Dio/Holy Diver (2022 Remaster)",
+    "Iron Maiden/Iron Maiden (2015 Remaster)",
+    "Nirvana/Nevermind",
+    "The Beatles/Abbey Road (Remastered 2009)",
+    "Various Artists/Awesome Rock",
+]
+
+# Also copy every album's cover.jpg into testdata/covers, for artwork tests.
+copy_all_covers = true
+
+[variants]
+# How many tracks of an album each derived variant uses, to keep the library small.
+tracks = 3
+# Transcoded to every supported format, in testdata/formats.
+transcode = "Iron Maiden/Iron Maiden (2015 Remaster)"
+# Transcoded to FLAC in a second source tree, testdata/overlap, for duplicate resolution.
+overlap = ["AC_DC/Back In Black", "Blue Öyster Cult/Agents of Fortune"]
+# Retagged copies and artwork layouts, in testdata/tags and testdata/art.
+retag = "Nirvana/Nevermind"
+# A compilation, copied without its album artist.
+compilation = "Various Artists/Awesome Rock"
+# An artist whose name starts with "The", copied with sort tags.
+sort = "The Beatles/Abbey Road (Remastered 2009)"
+# Synthetic files for scan performance, in testdata/scale.
+tiny_files = 10000
+deep_levels = 12

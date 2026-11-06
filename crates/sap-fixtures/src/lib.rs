@@ -20,6 +20,7 @@
 
 mod check;
 mod manifest;
+mod sample;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -31,14 +32,18 @@ pub use manifest::{
     AudioFixture, BitrateMode, Codec, Entry, ImageFixture, ImageFormat, Manifest, PlaylistFixture,
     Tags,
 };
+pub use sample::{
+    AUDIO_EXTENSIONS, FileCounts, IMAGE_EXTENSIONS, MARKER_FILE, SAMPLE_FILE, SampleLibrary,
+    SampleTree, count_files, is_audio_file, is_image_file, testdata_dir,
+};
 
 /// The manifest's file name inside the fixtures directory.
 pub const MANIFEST_FILE: &str = "MANIFEST.toml";
 
-/// An error loading or saving the manifest.
+/// An error loading or saving the manifest or the sample library record.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The manifest couldn't be read or written.
+    /// The file couldn't be read or written.
     #[error("couldn't access {}", path.display())]
     Io {
         /// The file that failed.
@@ -46,30 +51,42 @@ pub enum Error {
         /// The underlying error.
         source: io::Error,
     },
-    /// The manifest isn't valid TOML or doesn't match the schema.
-    #[error("invalid manifest {}", path.display())]
+    /// The file isn't valid TOML or doesn't match the schema.
+    #[error("invalid {}", path.display())]
     Parse {
-        /// The manifest file.
+        /// The file.
         path: PathBuf,
         /// The underlying error.
         source: Box<toml::de::Error>,
     },
-    /// The manifest couldn't be converted to TOML.
-    #[error("couldn't serialize the manifest")]
+    /// A value couldn't be converted to TOML.
+    #[error("couldn't serialize to TOML")]
     Serialize(#[from] toml::ser::Error),
+}
+
+/// The workspace root.
+fn workspace_root() -> &'static Path {
+    // This crate lives at `<root>/crates/sap-fixtures`.
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    crate_dir.ancestors().nth(2).unwrap_or(crate_dir)
 }
 
 /// The committed fixtures directory, `tests/fixtures/` at the workspace root.
 #[must_use]
 pub fn fixtures_dir() -> PathBuf {
-    // This crate lives at `<root>/crates/sap-fixtures`.
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_dir
-        .ancestors()
-        .nth(2)
-        .unwrap_or(crate_dir)
-        .join("tests")
-        .join("fixtures")
+    workspace_root().join("tests").join("fixtures")
+}
+
+/// Reads and parses a TOML file.
+fn read_toml<T: serde::de::DeserializeOwned>(path: PathBuf) -> Result<T, Error> {
+    let text = std::fs::read_to_string(&path).map_err(|source| Error::Io {
+        path: path.clone(),
+        source,
+    })?;
+    toml::from_str(&text).map_err(|source| Error::Parse {
+        path,
+        source: Box::new(source),
+    })
 }
 
 /// The absolute path of a fixture, given its manifest path such as `audio/same-song.flac`.

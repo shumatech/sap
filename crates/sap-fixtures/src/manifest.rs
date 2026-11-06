@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, MANIFEST_FILE, fixtures_dir};
+use crate::{Error, MANIFEST_FILE, fixtures_dir, read_toml};
 
 /// Every committed fixture and what a reader should find in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,15 +231,7 @@ impl Manifest {
     ///
     /// Returns an error when the manifest can't be read or parsed.
     pub fn read(dir: &Path) -> Result<Self, Error> {
-        let path = dir.join(MANIFEST_FILE);
-        let text = std::fs::read_to_string(&path).map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
-        toml::from_str(&text).map_err(|source| Error::Parse {
-            path,
-            source: Box::new(source),
-        })
+        read_toml(dir.join(MANIFEST_FILE))
     }
 
     /// The manifest as TOML.

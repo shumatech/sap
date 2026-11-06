@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The pre-commit gate (`cargo xtask ci`) and the coverage report.
+//! The pre-commit gate (`cargo xtask ci`), the sample tests and the coverage report.
 
 use std::path::Path;
 use std::process::Command;
@@ -9,7 +9,6 @@ use std::process::Command;
 use anyhow::{Context as _, Result, bail};
 
 use crate::headers;
-use crate::tools::find_in_path;
 
 /// An external command run as one step of the gate.
 struct Step {
@@ -18,99 +17,116 @@ struct Step {
     args: &'static [&'static str],
 }
 
-const STEPS_BEFORE_HEADERS: &[Step] = &[
-    Step {
-        name: "format",
-        program: "cargo",
-        args: &["fmt", "--all", "--check"],
-    },
-    Step {
-        name: "clippy",
-        program: "cargo",
-        args: &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--all-features",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    },
-    Step {
-        name: "tests",
-        program: "cargo",
-        args: &["nextest", "run", "--workspace", "--all-features"],
-    },
-    Step {
-        name: "doc tests",
-        program: "cargo",
-        args: &["test", "--workspace", "--all-features", "--doc"],
-    },
-];
+const FORMAT: Step = Step {
+    name: "format",
+    program: "cargo",
+    args: &["fmt", "--all", "--check"],
+};
 
-const STEPS_AFTER_HEADERS: &[Step] = &[
-    Step {
-        name: "spelling",
-        program: "typos",
-        args: &[],
-    },
-    Step {
-        name: "dependencies",
-        program: "cargo",
-        args: &["deny", "--all-features", "check"],
-    },
-];
+const CLIPPY: Step = Step {
+    name: "clippy",
+    program: "cargo",
+    args: &[
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings",
+    ],
+};
+
+const TESTS: Step = Step {
+    name: "tests",
+    program: "cargo",
+    args: &["nextest", "run", "--workspace", "--all-features"],
+};
+
+const DOC_TESTS: Step = Step {
+    name: "doc tests",
+    program: "cargo",
+    args: &["test", "--workspace", "--all-features", "--doc"],
+};
+
+const SPELLING: Step = Step {
+    name: "spelling",
+    program: "typos",
+    args: &[],
+};
+
+const DEPENDENCIES: Step = Step {
+    name: "dependencies",
+    program: "cargo",
+    args: &["deny", "--all-features", "check"],
+};
+
+const COVERAGE: Step = Step {
+    name: "coverage",
+    program: "cargo",
+    args: &[
+        "llvm-cov",
+        "nextest",
+        "--workspace",
+        "--all-features",
+        "--summary-only",
+    ],
+};
+
+/// nextest's flag for also running the `#[ignore]`d tests, which need the sample library.
+const WITH_SAMPLE_TESTS: &[&str] = &["--run-ignored", "all"];
 
 /// Runs every check in order and stops at the first failure.
+///
+/// When the sample library exists, the tests step also runs the ignored tests that need it.
 pub(crate) fn run(root: &Path) -> Result<()> {
-    for step in STEPS_BEFORE_HEADERS {
-        run_step(root, step)?;
+    run_step(root, &FORMAT, &[])?;
+    run_step(root, &CLIPPY, &[])?;
+    if sample_library_exists() {
+        println!("\n(The sample library exists, so the sample tests run too.)");
+        run_step(root, &TESTS, WITH_SAMPLE_TESTS)?;
+    } else {
+        run_step(root, &TESTS, &[])?;
     }
+    run_step(root, &DOC_TESTS, &[])?;
     banner("headers");
     headers::run(root)?;
-    for step in STEPS_AFTER_HEADERS {
-        run_step(root, step)?;
-    }
+    run_step(root, &SPELLING, &[])?;
+    run_step(root, &DEPENDENCIES, &[])?;
     println!("\nAll checks passed.");
     Ok(())
 }
 
+/// Runs only the ignored tests, which need the sample library (`cargo xtask test --sample`).
+pub(crate) fn sample_tests(root: &Path) -> Result<()> {
+    if !sample_library_exists() {
+        bail!(
+            "no sample library in {}; build it with `cargo xtask sample-library`",
+            sap_fixtures::testdata_dir().display()
+        );
+    }
+    run_step(root, &TESTS, &["--run-ignored", "only"])
+}
+
 /// Prints a coverage summary. Informational only, so it isn't part of the gate.
 ///
-/// Without rustup there's no `llvm-tools-preview` component, so the system's `llvm-cov` and
-/// `llvm-profdata` are used when they're on `PATH` (they must match rustc's LLVM version).
+/// `cargo-llvm-cov` uses the toolchain's `llvm-tools` component (see `rust-toolchain.toml`).
 pub(crate) fn coverage(root: &Path) -> Result<()> {
-    let step = Step {
-        name: "coverage",
-        program: "cargo",
-        args: &[
-            "llvm-cov",
-            "nextest",
-            "--workspace",
-            "--all-features",
-            "--summary-only",
-        ],
-    };
-    let mut command = Command::new(step.program);
-    for (variable, tool) in [("LLVM_COV", "llvm-cov"), ("LLVM_PROFDATA", "llvm-profdata")] {
-        if std::env::var_os(variable).is_none()
-            && let Some(path) = find_in_path(tool)
-        {
-            command.env(variable, path);
-        }
-    }
-    run_command(root, &step, command)
+    run_step(root, &COVERAGE, &[])
 }
 
-fn run_step(root: &Path, step: &Step) -> Result<()> {
-    run_command(root, step, Command::new(step.program))
+fn sample_library_exists() -> bool {
+    sap_fixtures::testdata_dir()
+        .join(sap_fixtures::SAMPLE_FILE)
+        .is_file()
 }
 
-fn run_command(root: &Path, step: &Step, mut command: Command) -> Result<()> {
+/// Runs a step's command with `extra` arguments after its own.
+fn run_step(root: &Path, step: &Step, extra: &[&str]) -> Result<()> {
     banner(step.name);
-    let status = command
+    let status = Command::new(step.program)
         .args(step.args)
+        .args(extra)
         .current_dir(root)
         .status()
         .with_context(|| format!("couldn't run `{}` (is it installed?)", step.program))?;

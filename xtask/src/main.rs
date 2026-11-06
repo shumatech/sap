@@ -6,6 +6,7 @@
 mod ci;
 mod fixtures;
 mod headers;
+mod sample;
 mod tools;
 
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ Commands:
   check-headers   Check that every file starts with the copyright and license header
   coverage        Print a test coverage summary (informational)
   fixtures        Regenerate the committed test fixtures in tests/fixtures (needs ffmpeg)
+  sample-library  Build the local sample library in testdata/ from ~/Music (read-only)
+  test --sample   Run the tests that need the sample library
   help            Print this message";
 
 fn main() -> ExitCode {
@@ -34,6 +37,8 @@ fn main() -> ExitCode {
         ["check-headers"] => headers::run(&root),
         ["coverage"] => ci::coverage(&root),
         ["fixtures"] => fixtures::run(&root),
+        ["sample-library"] => sample::run(&root),
+        ["test", "--sample"] => ci::sample_tests(&root),
         [] | ["help" | "-h" | "--help"] => {
             println!("{USAGE}");
             Ok(())

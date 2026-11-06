@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 # Only takes effect under rustup. Without rustup, `rust-version` in Cargo.toml is the floor.
+# `llvm-tools` supplies the `llvm-cov` and `llvm-profdata` matching this rustc, for
+# `cargo xtask coverage`. `rust-src` is the standard library source, for editors.
 [toolchain]
 channel = "1.99.0"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "rust-src", "llvm-tools"]
