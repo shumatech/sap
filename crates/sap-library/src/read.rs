@@ -1,0 +1,495 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! [`ReadConn`]: the UI thread's read-only connection, implementing [`LibraryRead`].
+//!
+//! Queries select the rows; sorting happens here, by [`SortKey`] (natural order, case and accents
+//! folded) and ignored articles (DESIGN.md §3.6), so it follows `library.ignore_articles` without
+//! touching the database.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::types::Value;
+use rusqlite::{Connection, OpenFlags, Row, params_from_iter};
+use sap_core::dedup::normalize;
+use sap_core::model::{
+    AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, Locator, MusicBrainzIds, ReplayGain,
+    SourceId, SourceRow, Track, TrackId, TrackRow,
+};
+use sap_core::ports::{
+    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Totals, TrackSet,
+};
+use sap_core::text::{SortKey, without_article};
+
+use crate::db::{DbError, columns};
+
+/// How long a read waits for the writer's lock before giving up.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A read-only connection to the library database.
+#[derive(Debug)]
+pub struct ReadConn {
+    conn: Connection,
+    articles: Vec<String>,
+}
+
+impl ReadConn {
+    /// Opens the database at `path`, which [`crate::LibraryDb::open`] has already created and
+    /// migrated. `articles` are the leading words skipped when sorting names without a sort tag.
+    ///
+    /// # Errors
+    ///
+    /// The database can't be opened.
+    pub fn open(path: &Path, articles: Vec<String>) -> Result<Self, DbError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        Ok(Self { conn, articles })
+    }
+
+    /// The key a name sorts by: its sort tag, or the name without a leading article.
+    fn sort_key<'a>(&self, name: &'a str, sort_name: Option<&'a str>) -> &'a str {
+        sort_name.unwrap_or_else(|| without_article(name, &self.articles))
+    }
+
+    fn sources_rows(&self) -> Result<Vec<SourceRow>, DbError> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT s.id, s.kind, s.name, s.location, s.last_scan_at, s.status, \
+               (SELECT count(DISTINCT al.artist_id) FROM tracks t \
+                  JOIN albums al ON al.id = t.album_id WHERE t.source_id = s.id), \
+               count(DISTINCT t.album_id), count(t.id), \
+               coalesce(sum(1 - t.preferred), 0), coalesce(sum(t.size), 0) \
+             FROM sources s LEFT JOIN tracks t ON t.source_id = s.id \
+             GROUP BY s.id ORDER BY s.priority, s.id",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut sources = Vec::new();
+        while let Some(row) = rows.next()? {
+            let status: String = row.get(5)?;
+            sources.push(SourceRow {
+                id: SourceId(row.get(0)?),
+                kind: row.get(1)?,
+                name: row.get(2)?,
+                location: row.get(3)?,
+                last_scan: row.get::<_, Option<i64>>(4)?.map(columns::time_from),
+                status: columns::status_from(&status)?,
+                artist_count: count(row, 6)?,
+                album_count: count(row, 7)?,
+                track_count: count(row, 8)?,
+                hidden_count: count(row, 9)?,
+                size: count(row, 10)?,
+            });
+        }
+        Ok(sources)
+    }
+
+    fn artist_rows(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, DbError> {
+        let sql = match view {
+            ArtistView::Album => {
+                "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT al.id), count(t.id) \
+                 FROM artists ar JOIN albums al ON al.artist_id = ar.id \
+                 JOIN tracks t ON t.album_id = al.id"
+            }
+            ArtistView::Track => {
+                "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT t.album_id), \
+                   count(DISTINCT t.id) \
+                 FROM artists ar JOIN track_artists ta ON ta.artist_id = ar.id \
+                 JOIN tracks t ON t.id = ta.track_id"
+            }
+        };
+        let sql = format!("{sql} WHERE {} GROUP BY ar.id", preferred(browse));
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut rows = statement.query([])?;
+        let mut artists = Vec::new();
+        while let Some(row) = rows.next()? {
+            let sort_name: Option<String> = row.get(2)?;
+            artists.push((
+                ArtistRow {
+                    id: ArtistId(row.get(0)?),
+                    name: row.get(1)?,
+                    album_count: count(row, 3)?,
+                    track_count: count(row, 4)?,
+                },
+                sort_name,
+            ));
+        }
+        artists.sort_by_cached_key(|(artist, sort_name)| {
+            (
+                SortKey::new(self.sort_key(&artist.name, sort_name.as_deref())),
+                artist.name.clone(),
+                artist.id.0,
+            )
+        });
+        Ok(artists.into_iter().map(|(row, _)| row).collect())
+    }
+
+    fn album_rows(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, DbError> {
+        let (condition, params) = scope_condition(scope);
+        let sql = format!(
+            "SELECT al.id, ar.name, ar.sort_name, al.title, al.sort_title, al.year, \
+               count(t.id), coalesce(sum(t.duration_ms), 0), ar.id \
+             FROM albums al JOIN artists ar ON ar.id = al.artist_id \
+             JOIN tracks t ON t.album_id = al.id \
+             WHERE {} AND {condition} GROUP BY al.id",
+            preferred(browse)
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut rows = statement.query(params_from_iter(params))?;
+        let mut albums = Vec::new();
+        while let Some(row) = rows.next()? {
+            let artist_sort: Option<String> = row.get(2)?;
+            let title_sort: Option<String> = row.get(4)?;
+            let artist_id: i64 = row.get(8)?;
+            albums.push((
+                AlbumRow {
+                    id: AlbumId(row.get(0)?),
+                    artist: row.get(1)?,
+                    title: row.get(3)?,
+                    year: row.get(5)?,
+                    track_count: count(row, 6)?,
+                    duration: columns::duration_from(row.get(7)?)?,
+                },
+                artist_sort,
+                title_sort,
+                artist_id,
+            ));
+        }
+        let all = scope == ArtistScope::All;
+        albums.sort_by_cached_key(|(album, artist_sort, title_sort, artist_id)| {
+            let artist = all.then(|| {
+                (
+                    SortKey::new(self.sort_key(&album.artist, artist_sort.as_deref())),
+                    *artist_id,
+                )
+            });
+            (
+                artist,
+                year_key(album.year),
+                SortKey::new(title_sort.as_deref().unwrap_or(&album.title)),
+                album.id.0,
+            )
+        });
+        Ok(albums.into_iter().map(|(row, ..)| row).collect())
+    }
+
+    /// The tracks in a set with their album details, sorted.
+    fn fetch(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Fetched>, DbError> {
+        let (condition, params) = match set {
+            TrackSet::Album { album, artist } => {
+                let (condition, mut params) = scope_condition(*artist);
+                params.insert(0, Value::Integer(album.0));
+                (
+                    format!("t.album_id = ? AND {condition} AND {}", preferred(browse)),
+                    params,
+                )
+            }
+            TrackSet::AllAlbums(scope) => {
+                let (condition, params) = scope_condition(*scope);
+                (format!("{condition} AND {}", preferred(browse)), params)
+            }
+            TrackSet::Tracks(ids) => {
+                let list = ids.iter().map(|id| id.0.to_string()).collect::<Vec<_>>();
+                (
+                    "t.id IN (SELECT value FROM json_each(?))".to_owned(),
+                    vec![Value::Text(format!("[{}]", list.join(",")))],
+                )
+            }
+        };
+        let sql = format!(
+            "SELECT {TRACK_COLUMNS}, al.id, al.title, al.sort_title, al.year, ar.name, \
+               CASE WHEN t.preferred = 1 AND t.identity_key IS NOT NULL THEN \
+                 (SELECT count(*) FROM tracks o \
+                  WHERE o.identity_key = t.identity_key AND o.preferred = 0) \
+               ELSE 0 END \
+             FROM tracks t JOIN albums al ON al.id = t.album_id \
+             JOIN artists ar ON ar.id = al.artist_id \
+             WHERE {condition}"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut rows = statement.query(params_from_iter(params))?;
+        let mut fetched = Vec::new();
+        while let Some(row) = rows.next()? {
+            let at = TRACK_COLUMN_COUNT;
+            fetched.push(Fetched {
+                track: track_from_row(row)?,
+                album: AlbumId(row.get(at)?),
+                album_title: row.get(at + 1)?,
+                album_sort: row.get(at + 2)?,
+                album_year: row.get(at + 3)?,
+                album_artist: row.get(at + 4)?,
+                alternates: row.get(at + 5)?,
+            });
+        }
+        match set {
+            // Within one album, the album parts of the key are all the same.
+            TrackSet::Album { .. } | TrackSet::AllAlbums(_) => {
+                fetched.sort_by_cached_key(Fetched::order);
+            }
+            TrackSet::Tracks(ids) => {
+                let order: HashMap<i64, usize> =
+                    (0..).zip(ids).map(|(index, id)| (id.0, index)).collect();
+                fetched.sort_by_key(|f| f.track.id.and_then(|id| order.get(&id.0).copied()));
+            }
+        }
+        self.fill_credits(&mut fetched)?;
+        Ok(fetched)
+    }
+
+    /// Fills each track's credited artists from `track_artists`.
+    fn fill_credits(&self, fetched: &mut [Fetched]) -> Result<(), DbError> {
+        let ids = fetched
+            .iter()
+            .filter_map(|f| f.track.id.map(|id| id.0.to_string()))
+            .collect::<Vec<_>>();
+        let mut statement = self.conn.prepare_cached(
+            "SELECT ta.track_id, ar.name FROM track_artists ta \
+             JOIN artists ar ON ar.id = ta.artist_id \
+             WHERE ta.track_id IN (SELECT value FROM json_each(?1)) \
+             ORDER BY ta.track_id, ta.position",
+        )?;
+        let mut rows = statement.query([format!("[{}]", ids.join(","))])?;
+        let mut credits: HashMap<i64, Vec<String>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            credits.entry(row.get(0)?).or_default().push(row.get(1)?);
+        }
+        for f in fetched {
+            if let Some(names) = f.track.id.and_then(|id| credits.remove(&id.0)) {
+                f.track.artists = names;
+            }
+        }
+        Ok(())
+    }
+
+    fn totals_of(
+        &self,
+        view: ArtistView,
+        scope: ArtistScope,
+        browse: &Browse,
+    ) -> Result<Totals, DbError> {
+        let (condition, params) = scope_condition(scope);
+        let filter = format!(
+            "FROM tracks t JOIN albums al ON al.id = t.album_id WHERE {} AND {condition}",
+            preferred(browse)
+        );
+        let artists = match view {
+            ArtistView::Album => "count(DISTINCT al.artist_id)".to_owned(),
+            ArtistView::Track => format!(
+                "(SELECT count(DISTINCT ta.artist_id) FROM track_artists ta \
+                 WHERE ta.track_id IN (SELECT t.id {filter}))"
+            ),
+        };
+        let sql = format!(
+            "SELECT {artists}, count(DISTINCT t.album_id), count(*), \
+               coalesce(sum(t.duration_ms), 0) {filter}"
+        );
+        // The track-artist count repeats the scope's parameters.
+        let repeat = if view == ArtistView::Track { 2 } else { 1 };
+        let params = std::iter::repeat_n(params, repeat).flatten();
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        Ok(statement.query_row(params_from_iter(params), |row| {
+            Ok(Totals {
+                artists: count(row, 0)?,
+                albums: count(row, 1)?,
+                tracks: count(row, 2)?,
+                duration: Duration::from_millis(count(row, 3)?),
+            })
+        })?)
+    }
+}
+
+impl LibraryRead for ReadConn {
+    fn sources(&self) -> Result<Vec<SourceRow>, LibraryError> {
+        self.sources_rows().map_err(LibraryError::new)
+    }
+
+    fn artists(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
+        self.artist_rows(view, browse).map_err(LibraryError::new)
+    }
+
+    fn albums(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
+        self.album_rows(scope, browse).map_err(LibraryError::new)
+    }
+
+    fn track_rows(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
+        let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
+        Ok(fetched.into_iter().map(Fetched::into_row).collect())
+    }
+
+    fn tracks(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Track>, LibraryError> {
+        let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
+        Ok(fetched.into_iter().map(|f| f.track).collect())
+    }
+
+    fn totals(
+        &self,
+        view: ArtistView,
+        scope: ArtistScope,
+        browse: &Browse,
+    ) -> Result<Totals, LibraryError> {
+        self.totals_of(view, scope, browse)
+            .map_err(LibraryError::new)
+    }
+}
+
+/// A track with what the Tracks pane shows about its album.
+struct Fetched {
+    track: Track,
+    album: AlbumId,
+    album_title: String,
+    album_sort: Option<String>,
+    album_year: Option<i32>,
+    album_artist: String,
+    alternates: u32,
+}
+
+/// How *All albums* sorts: album year (unknown last), album, disc, track number (unnumbered
+/// last), then title.
+type TrackOrder = (
+    (bool, Option<i32>),
+    SortKey,
+    i64,
+    u32,
+    (bool, Option<u32>),
+    SortKey,
+    Option<TrackId>,
+);
+
+impl Fetched {
+    fn order(&self) -> TrackOrder {
+        let track = &self.track;
+        (
+            year_key(self.album_year),
+            SortKey::new(self.album_sort.as_deref().unwrap_or(&self.album_title)),
+            self.album.0,
+            track.disc_no.unwrap_or(0),
+            (track.track_no.is_none(), track.track_no),
+            SortKey::new(&track.display_title()),
+            track.id,
+        )
+    }
+
+    fn into_row(self) -> TrackRow {
+        let track = self.track;
+        // Shown only when it differs from the album artist.
+        let artist = track
+            .artist
+            .clone()
+            .filter(|artist| normalize(artist) != normalize(&self.album_artist));
+        TrackRow {
+            id: track.id.unwrap_or(TrackId(0)),
+            title: track.display_title().into_owned(),
+            artist,
+            album: self.album_title,
+            year: self.album_year.or(track.year),
+            disc_no: track.disc_no,
+            track_no: track.track_no,
+            duration: track.duration,
+            audio: track.audio,
+            alternates: self.alternates,
+        }
+    }
+}
+
+/// Sorts years ascending, unknown years last.
+fn year_key(year: Option<i32>) -> (bool, Option<i32>) {
+    (year.is_none(), year)
+}
+
+/// Only preferred copies, unless every copy is wanted.
+fn preferred(browse: &Browse) -> &'static str {
+    if browse.all_copies {
+        "1"
+    } else {
+        "t.preferred = 1"
+    }
+}
+
+/// The condition on `t` (tracks) and `al` (albums) for an Artists entry.
+fn scope_condition(scope: ArtistScope) -> (String, Vec<Value>) {
+    match scope {
+        ArtistScope::All => ("1".to_owned(), Vec::new()),
+        ArtistScope::AlbumArtist(id) => ("al.artist_id = ?".to_owned(), vec![Value::Integer(id.0)]),
+        ArtistScope::TrackArtist(id) => (
+            "EXISTS (SELECT 1 FROM track_artists ta \
+             WHERE ta.track_id = t.id AND ta.artist_id = ?)"
+                .to_owned(),
+            vec![Value::Integer(id.0)],
+        ),
+    }
+}
+
+/// A count column, which SQLite returns as a signed integer.
+fn count(row: &Row<'_>, index: usize) -> rusqlite::Result<u64> {
+    Ok(row.get::<_, i64>(index)?.unsigned_abs())
+}
+
+/// The `tracks` columns [`track_from_row`] reads, in order.
+const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
+    t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
+    t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
+    t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
+    t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, t.has_embedded_art";
+
+/// How many columns [`TRACK_COLUMNS`] has.
+const TRACK_COLUMN_COUNT: usize = 30;
+
+/// A track from the first [`TRACK_COLUMN_COUNT`] columns of `row`. Its credited artists are
+/// filled in separately.
+fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
+    let codec: String = row.get(18)?;
+    let bitrate_mode: String = row.get(19)?;
+    let channels: Option<String> = row.get(23)?;
+    let locator: String = row.get(1)?;
+    Ok(Track {
+        id: Some(TrackId(row.get(0)?)),
+        locator: Locator::File(PathBuf::from(locator)),
+        title: row.get(2)?,
+        artist: row.get(3)?,
+        artists: Vec::new(),
+        album_artist: row.get(4)?,
+        album: row.get(5)?,
+        genre: row.get(6)?,
+        year: row.get(7)?,
+        track_no: row.get(8)?,
+        track_total: row.get(9)?,
+        disc_no: row.get(10)?,
+        disc_total: row.get(11)?,
+        compilation: row.get(12)?,
+        sort_artist: row.get(13)?,
+        sort_album_artist: row.get(14)?,
+        sort_album: row.get(15)?,
+        sort_title: row.get(16)?,
+        duration: row
+            .get::<_, Option<i64>>(17)?
+            .map(columns::duration_from)
+            .transpose()?,
+        audio: AudioProperties {
+            codec: columns::codec_from(&codec)?,
+            bitrate_mode: columns::bitrate_mode_from(&bitrate_mode)?,
+            bitrate_kbps: row.get(20)?,
+            sample_rate: row.get(21)?,
+            bit_depth: row.get(22)?,
+            channels: channels
+                .as_deref()
+                .map(columns::channels_from)
+                .transpose()?,
+        },
+        replay_gain: ReplayGain {
+            track: row.get(24)?,
+            album: row.get(25)?,
+        },
+        musicbrainz: MusicBrainzIds {
+            recording: row.get(26)?,
+            release: row.get(27)?,
+            release_group: row.get(28)?,
+        },
+        has_embedded_art: row.get(29)?,
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -4,8 +4,8 @@
 //! Artwork keys, and the list rows the views show: projections of the library with counts.
 //!
 //! Counts come from aggregate queries over the current filter (DESIGN.md §4.7), so they always
-//! agree with the filter bar. The fields follow the entry styles in §3.6 and §3.9; the queries
-//! that fill them arrive in step 12.
+//! agree with the filter bar. The fields follow the entry styles in §3.6 and §3.9; `sap-library`'s
+//! `ReadConn` fills them.
 
 use std::time::{Duration, SystemTime};
 
@@ -110,7 +110,7 @@ pub enum SourceStatus {
 pub struct SourceRow {
     /// The source.
     pub id: SourceId,
-    /// The kind, such as `Folder`.
+    /// The kind, such as `folder`.
     pub kind: String,
     /// The display name.
     pub name: String,

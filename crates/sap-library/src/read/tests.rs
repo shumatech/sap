@@ -1,0 +1,632 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use sap_core::model::{BitrateMode, Codec, SourceStatus};
+
+use super::*;
+use crate::fixture::{LibraryFixture, track};
+
+/// A small library over two sources, with sort tags, an ignored article, a compilation, a guest
+/// artist, untagged files and a hidden copy.
+struct Library {
+    fixture: LibraryFixture,
+    reader: ReadConn,
+    shine_on: TrackId,
+    wish: TrackId,
+    wish_mp3: TrackId,
+    dogs: TrackId,
+    overture: TrackId,
+}
+
+impl Library {
+    fn new() -> Self {
+        let mut fixture = LibraryFixture::new();
+        let music = fixture.source("Music", "/music");
+        let nas = fixture.source("NAS", "/nas");
+        let floyd = |path: &str, album: &str, year: i32, number: u32, title: &str, s: u64| {
+            track(path)
+                .artist("Pink Floyd")
+                .album(album)
+                .year(year)
+                .number(number)
+                .title(title)
+                .seconds(s)
+        };
+        let shine_on = fixture.add(
+            music,
+            floyd(
+                "/music/pf/wywh/1.flac",
+                "Wish You Were Here",
+                1975,
+                1,
+                "Shine On",
+                810,
+            ),
+        );
+        let wish = fixture.add(
+            music,
+            floyd(
+                "/music/pf/wywh/4.flac",
+                "Wish You Were Here",
+                1975,
+                4,
+                "Wish You Were Here",
+                334,
+            ),
+        );
+        let wish_mp3 = fixture.add(
+            nas,
+            floyd(
+                "/nas/pf/wywh/4.mp3",
+                "Wish You Were Here",
+                1975,
+                4,
+                "Wish You Were Here",
+                334,
+            )
+            .audio(AudioProperties {
+                bitrate_kbps: Some(320),
+                bitrate_mode: BitrateMode::Constant,
+                ..AudioProperties::new(Codec::Mp3)
+            }),
+        );
+        fixture.set_preferred(wish_mp3, false);
+        let dogs = fixture.add(
+            music,
+            floyd("/music/pf/animals/2.flac", "Animals", 1977, 2, "Dogs", 1024),
+        );
+        fixture.add(
+            music,
+            floyd(
+                "/music/pf/animals/1.flac",
+                "Animals",
+                1977,
+                1,
+                "Pigs on the Wing 1",
+                85,
+            ),
+        );
+        let overture = add_others(&mut fixture, music);
+        let reader = fixture.reader();
+        Self {
+            fixture,
+            reader,
+            shine_on,
+            wish,
+            wish_mp3,
+            dogs,
+            overture,
+        }
+    }
+
+    fn artist(&self, name: &str) -> ArtistId {
+        self.reader
+            .artists(ArtistView::Track, &Browse::default())
+            .unwrap()
+            .into_iter()
+            .chain(
+                self.reader
+                    .artists(ArtistView::Album, &Browse::default())
+                    .unwrap(),
+            )
+            .find(|artist| artist.name == name)
+            .unwrap()
+            .id
+    }
+
+    fn album(&self, title: &str) -> AlbumId {
+        self.reader
+            .albums(ArtistScope::All, &Browse::default())
+            .unwrap()
+            .into_iter()
+            .find(|album| album.title == title)
+            .unwrap()
+            .id
+    }
+
+    fn titles(&self, set: &TrackSet) -> Vec<String> {
+        self.reader
+            .track_rows(set, &Browse::default())
+            .unwrap()
+            .into_iter()
+            .map(|row| row.title)
+            .collect()
+    }
+}
+
+/// Everything but Pink Floyd, all from `music`. Returns The Who's Overture.
+fn add_others(fixture: &mut LibraryFixture, music: SourceId) -> TrackId {
+    let overture = fixture.add(
+        music,
+        track("/music/who/tommy/1.flac")
+            .artist("The Who")
+            .album("Tommy")
+            .year(1969)
+            .number(1)
+            .title("Overture"),
+    );
+    fixture.add(
+        music,
+        track("/music/bowie/low/1.flac")
+            .artist("David Bowie")
+            .sort_names("Bowie, David", "Bowie, David")
+            .album("Low")
+            .year(1977)
+            .number(1)
+            .title("Speed of Life"),
+    );
+    fixture.add(
+        music,
+        track("/music/dp/ram/8.flac")
+            .artists(&["Daft Punk", "Pharrell Williams"])
+            .with(|t| t.artist = Some("Daft Punk feat. Pharrell Williams".to_owned()))
+            .album_artist("Daft Punk")
+            .album("Random Access Memories")
+            .year(2013)
+            .number(8)
+            .title("Get Lucky"),
+    );
+    fixture.add(
+        music,
+        track("/music/dp/ram/3.flac")
+            .artist("Daft Punk")
+            .album_artist("Daft Punk")
+            .album("Random Access Memories")
+            .year(2013)
+            .number(3)
+            .title("Giorgio by Moroder"),
+    );
+    for name in ["Track 10", "Track 2"] {
+        fixture.add(
+            music,
+            track(&format!("/music/beck/demos/{name}.flac"))
+                .artist("Beck")
+                .album("Demos"),
+        );
+    }
+    fixture.add(
+        music,
+        track("/music/now/1.flac")
+            .artist("Pharrell Williams")
+            .album("Now 100")
+            .year(2018)
+            .number(1)
+            .title("Happy")
+            .compilation(),
+    );
+    overture
+}
+
+const ALL: Browse = Browse { all_copies: false };
+const EVERY_COPY: Browse = Browse { all_copies: true };
+
+fn names(rows: &[ArtistRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.name.as_str()).collect()
+}
+
+#[test]
+fn album_artists_sort_by_sort_tag_or_without_the_article() {
+    let library = Library::new();
+    let artists = library.reader.artists(ArtistView::Album, &ALL).unwrap();
+    assert_eq!(
+        names(&artists),
+        [
+            "Beck",
+            "David Bowie",
+            "Daft Punk",
+            "Pink Floyd",
+            "Various Artists",
+            "The Who"
+        ]
+    );
+    let floyd = &artists[3];
+    assert_eq!((floyd.album_count, floyd.track_count), (2, 4));
+
+    let every = library
+        .reader
+        .artists(ArtistView::Album, &EVERY_COPY)
+        .unwrap();
+    assert_eq!(every[3].track_count, 5, "the hidden copy counts");
+}
+
+#[test]
+fn articles_follow_the_reader() {
+    let library = Library::new();
+    let reader = ReadConn::open(library.fixture.path(), Vec::new()).unwrap();
+    let artists = reader.artists(ArtistView::Album, &ALL).unwrap();
+    assert_eq!(
+        names(&artists),
+        [
+            "Beck",
+            "David Bowie",
+            "Daft Punk",
+            "Pink Floyd",
+            "The Who",
+            "Various Artists"
+        ]
+    );
+}
+
+#[test]
+fn track_artists_include_guests() {
+    let library = Library::new();
+    let artists = library.reader.artists(ArtistView::Track, &ALL).unwrap();
+    assert_eq!(
+        names(&artists),
+        [
+            "Beck",
+            "David Bowie",
+            "Daft Punk",
+            "Pharrell Williams",
+            "Pink Floyd",
+            "The Who"
+        ]
+    );
+    let pharrell = &artists[3];
+    assert_eq!((pharrell.album_count, pharrell.track_count), (2, 2));
+}
+
+#[test]
+fn albums_by_artist_then_year() {
+    let library = Library::new();
+    let albums = library.reader.albums(ArtistScope::All, &ALL).unwrap();
+    let titles: Vec<_> = albums.iter().map(|album| album.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Demos",
+            "Low",
+            "Random Access Memories",
+            "Wish You Were Here",
+            "Animals",
+            "Now 100",
+            "Tommy"
+        ]
+    );
+    assert_eq!(albums[5].artist, "Various Artists");
+    assert_eq!(albums[0].year, None);
+
+    let floyd = library.artist("Pink Floyd");
+    let albums = library
+        .reader
+        .albums(ArtistScope::AlbumArtist(floyd), &ALL)
+        .unwrap();
+    assert_eq!(albums.len(), 2);
+    assert_eq!(albums[0].title, "Wish You Were Here");
+    assert_eq!(albums[0].year, Some(1975));
+    assert_eq!(albums[0].track_count, 2);
+    assert_eq!(albums[0].duration, Duration::from_secs(810 + 334));
+}
+
+#[test]
+fn a_track_artist_sees_only_their_tracks() {
+    let library = Library::new();
+    let pharrell = ArtistScope::TrackArtist(library.artist("Pharrell Williams"));
+    let albums = library.reader.albums(pharrell, &ALL).unwrap();
+    let summary: Vec<_> = albums
+        .iter()
+        .map(|album| (album.title.as_str(), album.track_count))
+        .collect();
+    assert_eq!(summary, [("Random Access Memories", 1), ("Now 100", 1)]);
+
+    let ram = library.album("Random Access Memories");
+    let set = TrackSet::Album {
+        album: ram,
+        artist: pharrell,
+    };
+    assert_eq!(library.titles(&set), ["Get Lucky"]);
+    assert_eq!(
+        library.titles(&TrackSet::AllAlbums(pharrell)),
+        ["Get Lucky", "Happy"]
+    );
+}
+
+#[test]
+fn album_tracks_in_order_with_their_details() {
+    let library = Library::new();
+    let ram = library.album("Random Access Memories");
+    let rows = library
+        .reader
+        .track_rows(
+            &TrackSet::Album {
+                album: ram,
+                artist: ArtistScope::All,
+            },
+            &ALL,
+        )
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].title, "Giorgio by Moroder");
+    assert_eq!(rows[0].artist, None, "same as the album artist");
+    assert_eq!(rows[1].title, "Get Lucky");
+    assert_eq!(
+        rows[1].artist.as_deref(),
+        Some("Daft Punk feat. Pharrell Williams")
+    );
+    assert_eq!(rows[1].album, "Random Access Memories");
+    assert_eq!(rows[1].year, Some(2013));
+    assert_eq!(rows[1].track_no, Some(8));
+
+    let wywh = library.album("Wish You Were Here");
+    let set = TrackSet::Album {
+        album: wywh,
+        artist: ArtistScope::All,
+    };
+    let rows = library.reader.track_rows(&set, &ALL).unwrap();
+    let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+    assert_eq!(ids, [library.shine_on, library.wish]);
+    assert_eq!(rows[1].alternates, 1, "the hidden MP3");
+    assert_eq!(rows[1].duration, Some(Duration::from_secs(334)));
+    assert_eq!(rows[1].audio.codec, Codec::Flac);
+    assert_eq!(
+        library.reader.track_rows(&set, &EVERY_COPY).unwrap().len(),
+        3
+    );
+}
+
+#[test]
+fn untagged_tracks_sort_naturally_by_file_name() {
+    let library = Library::new();
+    let demos = library.album("Demos");
+    let set = TrackSet::Album {
+        album: demos,
+        artist: ArtistScope::All,
+    };
+    assert_eq!(library.titles(&set), ["Track 2", "Track 10"]);
+}
+
+#[test]
+fn all_albums_by_year_album_disc_and_track() {
+    let library = Library::new();
+    let floyd = ArtistScope::AlbumArtist(library.artist("Pink Floyd"));
+    assert_eq!(
+        library.titles(&TrackSet::AllAlbums(floyd)),
+        [
+            "Shine On",
+            "Wish You Were Here",
+            "Pigs on the Wing 1",
+            "Dogs"
+        ]
+    );
+    assert_eq!(
+        library.titles(&TrackSet::AllAlbums(ArtistScope::All)),
+        [
+            "Overture",
+            "Shine On",
+            "Wish You Were Here",
+            "Pigs on the Wing 1",
+            "Dogs",
+            "Speed of Life",
+            "Giorgio by Moroder",
+            "Get Lucky",
+            "Happy",
+            "Track 2",
+            "Track 10"
+        ]
+    );
+}
+
+#[test]
+fn explicit_tracks_keep_their_order_and_every_field() {
+    let library = Library::new();
+    let set = TrackSet::Tracks(vec![library.dogs, library.wish_mp3, library.overture]);
+    let tracks = library.reader.tracks(&set, &ALL).unwrap();
+    let ids: Vec<_> = tracks.iter().map(|t| t.id).collect();
+    assert_eq!(
+        ids,
+        [
+            Some(library.dogs),
+            Some(library.wish_mp3),
+            Some(library.overture)
+        ],
+        "the hidden copy too"
+    );
+    let mut expected: Track = track("/nas/pf/wywh/4.mp3")
+        .artist("Pink Floyd")
+        .album("Wish You Were Here")
+        .year(1975)
+        .number(4)
+        .title("Wish You Were Here")
+        .seconds(334)
+        .audio(AudioProperties {
+            bitrate_kbps: Some(320),
+            bitrate_mode: BitrateMode::Constant,
+            ..AudioProperties::new(Codec::Mp3)
+        })
+        .into();
+    expected.id = Some(library.wish_mp3);
+    assert_eq!(tracks[1], expected);
+    assert_eq!(
+        library
+            .reader
+            .tracks(&TrackSet::Tracks(Vec::new()), &ALL)
+            .unwrap(),
+        []
+    );
+}
+
+#[test]
+fn every_track_field_survives_the_database() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let mut original: Track = track("/music/x/01 – Ünïcödé.m4a")
+        .artists(&["A", "B"])
+        .album_artist("AA")
+        .album("Al")
+        .title("T")
+        .genre("G")
+        .year(2001)
+        .number(1)
+        .disc(2)
+        .seconds(61)
+        .compilation()
+        .sort_names("A sort", "AA sort")
+        .with(|t| {
+            t.track_total = Some(12);
+            t.disc_total = Some(2);
+            t.sort_album = Some("Al sort".to_owned());
+            t.sort_title = Some("T sort".to_owned());
+            t.replay_gain = ReplayGain {
+                track: Some(-6.5),
+                album: Some(-7.25),
+            };
+            t.musicbrainz = MusicBrainzIds {
+                recording: Some("rec".to_owned()),
+                release: Some("rel".to_owned()),
+                release_group: Some("grp".to_owned()),
+            };
+            t.has_embedded_art = true;
+            t.audio = AudioProperties {
+                codec: Codec::Aac(sap_core::model::AacProfile::He),
+                bitrate_kbps: Some(64),
+                bitrate_mode: BitrateMode::Variable,
+                sample_rate: Some(44_100),
+                bit_depth: None,
+                channels: Some(sap_core::model::Channels::Stereo),
+            };
+        })
+        .into();
+    let id = fixture.add(music, original.clone());
+    original.id = Some(id);
+    let read = fixture
+        .reader()
+        .tracks(&TrackSet::Tracks(vec![id]), &ALL)
+        .unwrap();
+    assert_eq!(read, [original]);
+}
+
+#[test]
+fn sources_with_their_counts() {
+    let library = Library::new();
+    let sources = library.reader.sources().unwrap();
+    assert_eq!(sources.len(), 2);
+    let music = &sources[0];
+    assert_eq!(
+        (
+            music.name.as_str(),
+            music.location.as_str(),
+            music.kind.as_str()
+        ),
+        ("Music", "/music", "folder")
+    );
+    assert_eq!(
+        (
+            music.artist_count,
+            music.album_count,
+            music.track_count,
+            music.hidden_count
+        ),
+        (6, 7, 11, 0)
+    );
+    assert_eq!(music.status, SourceStatus::Ok);
+    assert_eq!(music.last_scan, None);
+    let nas = &sources[1];
+    assert_eq!(
+        (
+            nas.artist_count,
+            nas.album_count,
+            nas.track_count,
+            nas.hidden_count
+        ),
+        (1, 1, 1, 1)
+    );
+}
+
+#[test]
+fn totals_for_each_scope() {
+    let library = Library::new();
+    let totals = |view, scope| library.reader.totals(view, scope, &ALL).unwrap();
+    let everything = totals(ArtistView::Album, ArtistScope::All);
+    assert_eq!(
+        (everything.artists, everything.albums, everything.tracks),
+        (6, 7, 11)
+    );
+    assert_eq!(
+        everything.duration,
+        Duration::from_secs(810 + 334 + 1024 + 85)
+    );
+    assert_eq!(totals(ArtistView::Track, ArtistScope::All).artists, 6);
+
+    let floyd = ArtistScope::AlbumArtist(library.artist("Pink Floyd"));
+    assert_eq!(
+        totals(ArtistView::Album, floyd),
+        Totals {
+            artists: 1,
+            albums: 2,
+            tracks: 4,
+            duration: Duration::from_secs(2253),
+        }
+    );
+    let pharrell = ArtistScope::TrackArtist(library.artist("Pharrell Williams"));
+    let theirs = totals(ArtistView::Track, pharrell);
+    assert_eq!(
+        (theirs.artists, theirs.albums, theirs.tracks),
+        (2, 2, 2),
+        "Daft Punk shares Get Lucky"
+    );
+    let every = library
+        .reader
+        .totals(ArtistView::Album, ArtistScope::All, &EVERY_COPY)
+        .unwrap();
+    assert_eq!(every.tracks, 12);
+}
+
+#[test]
+fn the_connection_is_read_only() {
+    let library = Library::new();
+    let error = library
+        .reader
+        .conn
+        .execute("DELETE FROM tracks", [])
+        .unwrap_err();
+    assert!(error.to_string().contains("readonly"), "{error}");
+}
+
+#[test]
+fn errors_cross_the_port() {
+    let library = Library::new();
+    library
+        .fixture
+        .db()
+        .conn()
+        .execute("UPDATE tracks SET codec = 'wavpack'", [])
+        .unwrap();
+    let reader: &dyn LibraryRead = &library.reader;
+    let error = reader
+        .track_rows(&TrackSet::AllAlbums(ArtistScope::All), &ALL)
+        .unwrap_err();
+    assert!(error.to_string().contains("wavpack"), "{error}");
+}
+
+#[test]
+fn accents_and_case_are_folded_when_sorting() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    for (artist, album) in [
+        ("Zappa", "Hot Rats"),
+        ("Émilie Simon", "Végétal"),
+        ("elbow", "Seldom Seen Kid"),
+        ("Ásgeir", "In the Silence"),
+        ("Björk", "Vespertine"),
+        ("Bjarne", "Ballads"),
+    ] {
+        fixture.add(
+            music,
+            track(&format!("/music/{artist}/{album}/1.flac"))
+                .artist(artist)
+                .album(album),
+        );
+    }
+    let artists = fixture.reader().artists(ArtistView::Album, &ALL).unwrap();
+    assert_eq!(
+        names(&artists),
+        [
+            "Ásgeir",
+            "Bjarne",
+            "Björk",
+            "elbow",
+            "Émilie Simon",
+            "Zappa"
+        ]
+    );
+}

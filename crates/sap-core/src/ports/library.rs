@@ -1,0 +1,133 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! Reading the library: the rows behind the Library panes and Sources view, and the tracks behind
+//! a selection (DESIGN.md §3.6, §4.4).
+
+use std::error::Error;
+use std::time::Duration;
+
+use crate::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, SourceRow, Track, TrackId, TrackRow};
+
+/// Why the library couldn't be read.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct LibraryError(Box<dyn Error + Send + Sync>);
+
+impl LibraryError {
+    /// Wraps the underlying error.
+    pub fn new(error: impl Error + Send + Sync + 'static) -> Self {
+        Self(Box::new(error))
+    }
+}
+
+/// What the Artists pane lists (`library.artists`, toggled with `t`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ArtistView {
+    /// Album artists: each album under exactly one artist.
+    #[default]
+    Album,
+    /// Everyone credited on a track, guests and compilation contributors included.
+    Track,
+}
+
+/// The highlighted entry of the Artists pane, which scopes the panes to its right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArtistScope {
+    /// *All artists*.
+    All,
+    /// An album artist: their albums.
+    AlbumArtist(ArtistId),
+    /// A track artist: the albums they're credited on, narrowed to their tracks.
+    TrackArtist(ArtistId),
+}
+
+/// A set of tracks: what the Tracks pane shows, and what a play or enqueue adds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TrackSet {
+    /// An album's tracks in disc and track order, narrowed to a track artist's under
+    /// [`ArtistScope::TrackArtist`].
+    Album {
+        /// The album.
+        album: AlbumId,
+        /// The Artists pane's entry.
+        artist: ArtistScope,
+    },
+    /// *All albums*: every track in scope, by album year, album, disc and track.
+    AllAlbums(ArtistScope),
+    /// These tracks, in this order, whether preferred or not.
+    Tracks(Vec<TrackId>),
+}
+
+/// Options that apply to every query.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Browse {
+    /// Every copy of a duplicate track rather than only the preferred one
+    /// (`library.duplicates = "all"`).
+    pub all_copies: bool,
+}
+
+/// Totals for a scope: the filter bar's summary and the *All* entries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Totals {
+    /// Artists in the view.
+    pub artists: u64,
+    /// Albums.
+    pub albums: u64,
+    /// Tracks.
+    pub tracks: u64,
+    /// The tracks' total length.
+    pub duration: Duration,
+}
+
+/// Reads the library. Implemented by `sap-library` over a read-only database connection, and
+/// faked in tests. Every list comes back sorted for display.
+pub trait LibraryRead {
+    /// The sources, in their configured order.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn sources(&self) -> Result<Vec<SourceRow>, LibraryError>;
+
+    /// The Artists pane: artists with at least one track, by sort name.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn artists(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, LibraryError>;
+
+    /// The Albums pane for an Artists entry: by year, or by album artist and then year under
+    /// *All artists*.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn albums(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, LibraryError>;
+
+    /// The Tracks pane's rows for a set.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn track_rows(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<TrackRow>, LibraryError>;
+
+    /// The full tracks in a set, in the same order as [`LibraryRead::track_rows`], for the queue.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn tracks(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Track>, LibraryError>;
+
+    /// Totals for an Artists entry, counting artists as `view` does.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn totals(
+        &self,
+        view: ArtistView,
+        scope: ArtistScope,
+        browse: &Browse,
+    ) -> Result<Totals, LibraryError>;
+}

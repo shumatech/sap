@@ -29,6 +29,7 @@ use sap_core::model::{AudioProperties, Codec, Locator, SourceId, Track, TrackId}
 use tempfile::TempDir;
 
 use crate::db::{DbError, LibraryDb, columns};
+use crate::read::ReadConn;
 
 /// The album artist of a compilation without an album artist tag (DESIGN.md §3.6).
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
@@ -81,6 +82,12 @@ impl LibraryFixture {
         &self.db
     }
 
+    /// A read connection that ignores `The` when sorting, like the default config.
+    #[must_use]
+    pub fn reader(&self) -> ReadConn {
+        ok(ReadConn::open(self.path(), vec!["The".to_owned()]))
+    }
+
     /// The database file, for opening more connections.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -98,8 +105,8 @@ impl LibraryFixture {
         SourceId(self.db.conn().last_insert_rowid())
     }
 
-    /// Adds a track from `source`, with its album, album artist and track artists. Artists and
-    /// albums are shared by normalized name across sources. The album artist is the album artist
+    /// Adds a track from `source`, with its album, album artist and credited artists
+    /// (`track.artists`). Artists and albums are shared by normalized name across sources. The album artist is the album artist
     /// tag, then *Various Artists* for a compilation, then the track artist. The track is
     /// preferred.
     pub fn add(&mut self, source: SourceId, track: impl Into<Track>) -> TrackId {
@@ -188,11 +195,7 @@ impl LibraryFixture {
         ));
         let track_id = conn.last_insert_rowid();
 
-        let credited: Vec<&str> = if track.artists.is_empty() {
-            track.artist.iter().map(String::as_str).collect()
-        } else {
-            track.artists.iter().map(String::as_str).collect()
-        };
+        let credited: Vec<&str> = track.artists.iter().map(String::as_str).collect();
         let sort = (credited.len() == 1)
             .then_some(track.sort_artist.as_deref())
             .flatten();
@@ -285,9 +288,10 @@ impl From<TrackBuilder> for Track {
 }
 
 impl TrackBuilder {
-    /// The track artist.
+    /// The track artist, credited alone.
     pub fn artist(mut self, name: &str) -> Self {
         self.0.artist = Some(name.to_owned());
+        self.0.artists = vec![name.to_owned()];
         self
     }
 

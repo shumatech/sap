@@ -5,6 +5,9 @@
 
 use std::cmp::Ordering;
 
+use unicode_normalization::UnicodeNormalization as _;
+use unicode_normalization::char::is_combining_mark;
+
 /// Compares strings so that runs of ASCII digits compare by numeric value and other text compares
 /// case-insensitively: `2 - Intro.flac` < `10 - Outro.flac`, `apple` < `Banana`.
 ///
@@ -25,6 +28,62 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
         if order != Ordering::Equal {
             return order;
         }
+    }
+}
+
+/// A precomputed key for sorting many strings: comparing keys is a plain byte comparison, much
+/// faster than [`natural_cmp`] on each pair.
+///
+/// Keys follow [`natural_cmp`]'s order, except that accents are dropped first, so `Émilie`
+/// sorts with `Emilie` and not after `Z`. Accents are removed by decomposing (NFD) and dropping
+/// the combining marks; letters that aren't an accented base letter, such as `ø` or `ß`, stay as
+/// they are. Control characters are dropped. Strings with equal keys (`Émile` and `emile`,
+/// `01` and `1`) need a tie-breaker, such as the strings themselves.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SortKey(Box<[u8]>);
+
+/// Starts a run of digits in a [`SortKey`]. Below [`TEXT`], so numbers sort before text.
+const NUMBER: u8 = 0x01;
+/// Starts a run of text in a [`SortKey`]. Below every character kept in the key.
+const TEXT: u8 = 0x02;
+/// In a [`SortKey`], a digit count this big or bigger is written as this byte and eight more.
+const LONG: u8 = 0xFF;
+
+impl SortKey {
+    /// The key for `text`.
+    #[must_use]
+    pub fn new(text: &str) -> Self {
+        let mut key = Vec::with_capacity(text.len() + 4);
+        for chunk in Chunks(text) {
+            match chunk {
+                Chunk::Number(digits) => {
+                    // The digit count, then the digits: a longer number is bigger, and numbers
+                    // of the same length compare digit by digit.
+                    let digits = digits.trim_start_matches('0');
+                    key.push(NUMBER);
+                    if let Some(count) = u8::try_from(digits.len()).ok().filter(|&n| n < LONG) {
+                        key.push(count);
+                    } else {
+                        key.push(LONG);
+                        let count = u64::try_from(digits.len()).unwrap_or(u64::MAX);
+                        key.extend_from_slice(&count.to_be_bytes());
+                    }
+                    key.extend_from_slice(digits.as_bytes());
+                }
+                Chunk::Text(text) => {
+                    key.push(TEXT);
+                    let mut buffer = [0; 4];
+                    let folded = text
+                        .nfd()
+                        .filter(|&c| !is_combining_mark(c) && !c.is_control())
+                        .flat_map(char::to_lowercase);
+                    for c in folded {
+                        key.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
+                    }
+                }
+            }
+        }
+        Self(key.into_boxed_slice())
     }
 }
 
@@ -162,6 +221,44 @@ mod tests {
         assert_eq!(without_article("The Who", &[]), "The Who");
     }
 
+    fn keyed(names: &[&str]) -> Vec<String> {
+        let mut names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
+        names.sort_by_cached_key(|name| (SortKey::new(name), name.clone()));
+        names
+    }
+
+    #[test]
+    fn sort_keys_fold_accents() {
+        assert_eq!(
+            keyed(&["Zappa", "Émilie Simon", "Elbow", "émile", "Emile"]),
+            ["Elbow", "Emile", "émile", "Émilie Simon", "Zappa"]
+        );
+        assert_eq!(
+            keyed(&["Sigur Rós", "Sigur Ros 2", "Sigur Rot"]),
+            ["Sigur Rós", "Sigur Ros 2", "Sigur Rot"]
+        );
+        assert_eq!(SortKey::new("Björk"), SortKey::new("bjork"));
+        assert_ne!(
+            SortKey::new("Røyksopp"),
+            SortKey::new("Royksopp"),
+            "ø isn't an o plus a mark"
+        );
+        assert_eq!(SortKey::new("a\u{7}b"), SortKey::new("ab"));
+    }
+
+    #[test]
+    fn sort_keys_order_numbers_by_value() {
+        assert_eq!(
+            keyed(&["Track 10", "Track 2", "Track 1", "Track", "Track 01"]),
+            ["Track", "Track 01", "Track 1", "Track 2", "Track 10"]
+        );
+        let long = format!("x{}", "9".repeat(300));
+        let longer = format!("x1{}", "0".repeat(300));
+        assert!(SortKey::new(&long) < SortKey::new(&longer));
+        assert!(SortKey::new("x254") < SortKey::new(&format!("x{}", "1".repeat(254))));
+        assert!(SortKey::new("1a") < SortKey::new("a"));
+    }
+
     fn name() -> impl Strategy<Value = String> {
         "[a-cA-C0-2 é/]{0,6}"
     }
@@ -174,6 +271,17 @@ mod tests {
             if natural_cmp(&a, &b).is_le() && natural_cmp(&b, &c).is_le() {
                 prop_assert!(natural_cmp(&a, &c).is_le());
             }
+        }
+
+        /// Without accents or control characters, keys (with the strings as the tie-breaker)
+        /// give exactly `natural_cmp`'s order.
+        #[test]
+        fn sort_keys_agree_with_natural_cmp(
+            a in "[a-cA-C0-2 /ßøΩω日]{0,8}",
+            b in "[a-cA-C0-2 /ßøΩω日]{0,8}",
+        ) {
+            let by_key = SortKey::new(&a).cmp(&SortKey::new(&b)).then_with(|| a.cmp(&b));
+            prop_assert_eq!(by_key, natural_cmp(&a, &b));
         }
     }
 }
