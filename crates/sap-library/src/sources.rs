@@ -5,5 +5,7 @@
 //! folders.
 
 mod folder;
+mod nesting;
 
 pub use folder::{AUDIO_EXTENSIONS, FOLDER_KIND, FolderSource};
+pub use nesting::{Placement, place_folder};

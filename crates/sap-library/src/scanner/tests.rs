@@ -736,3 +736,72 @@ fn a_changed_file_that_no_longer_reads_keeps_its_row() {
     // Its old token is kept, so the next scan tries again.
     assert_eq!(setup.scan().failed.len(), 1);
 }
+
+#[test]
+fn merging_into_a_parent_reads_only_files_outside_the_children() {
+    let mut setup = Setup::new();
+    setup
+        .copy("audio/same-song.flac", "A/1.flac")
+        .copy("audio/mono.mp3", "B/1.mp3")
+        .copy("audio/chirp.flac", "C/1.flac");
+    // A and B were sources of their own before the parent was added.
+    let children: Vec<SourceId> = ["A", "B"]
+        .iter()
+        .map(|name| {
+            let location = setup.path(name).display().to_string();
+            let write = setup.db.write().unwrap();
+            let id = write
+                .add_source("folder", name, &location, SystemTime::UNIX_EPOCH)
+                .unwrap();
+            write.commit().unwrap();
+            let provider = FolderSource::new(setup.path(name));
+            Scanner::new()
+                .scan(
+                    &mut setup.db,
+                    id,
+                    &provider,
+                    ScanMode::Incremental,
+                    &CancelToken::new(),
+                    &mut |_| {},
+                )
+                .unwrap();
+            id
+        })
+        .collect();
+    let before: Vec<i64> = {
+        let mut statement = setup
+            .db
+            .conn()
+            .prepare("SELECT id FROM tracks ORDER BY id")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+
+    let write = setup.db.write().unwrap();
+    write.merge_sources(setup.source, &children).unwrap();
+    write.commit().unwrap();
+    let (report, reads) = setup.scan_recording(ScanMode::Incremental);
+    assert_eq!(reads, ["C/1.flac"]);
+    assert_eq!((report.added, report.unchanged), (1, 2));
+    assert_eq!(setup.count("sources"), 1);
+    let kept: i64 = setup
+        .db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM tracks WHERE id IN (SELECT value FROM json_each(?1))",
+            [json_list(&before)],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 2, "the children's rows were moved, not re-added");
+}
+
+/// A JSON array of ids.
+fn json_list(ids: &[i64]) -> String {
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    format!("[{}]", ids.join(","))
+}

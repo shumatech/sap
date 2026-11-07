@@ -235,3 +235,105 @@ fn the_upsert_names_every_column_once() {
     );
     assert!(sql.contains("album_id = excluded.album_id"));
 }
+
+/// Adds sources named after their locations, in order.
+fn sources(db: &mut LibraryDb, locations: &[&str]) -> Vec<SourceId> {
+    let write = db.write().unwrap();
+    let ids = locations
+        .iter()
+        .map(|location| {
+            write
+                .add_source("folder", location, location, SystemTime::UNIX_EPOCH)
+                .unwrap()
+        })
+        .collect();
+    write.commit().unwrap();
+    ids
+}
+
+#[test]
+fn removing_a_source_removes_its_tracks_and_orphans() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let ids = sources(&mut db, &["/a", "/b", "/c"]);
+    let write = db.write().unwrap();
+    let shared: Track = track("/a/x/1.flac").artist("Shared").album("X").into();
+    let only_b: Track = track("/b/y/1.flac")
+        .artists(&["Only B", "Guest"])
+        .album("Y")
+        .into();
+    let shared_b: Track = track("/b/x/1.flac").artist("Shared").album("X").into();
+    write
+        .put_track(ids[0], &shared, token(1, 1), &artist("Shared"))
+        .unwrap();
+    write
+        .put_track(ids[1], &only_b, token(1, 1), &artist("Only B"))
+        .unwrap();
+    write
+        .put_track(ids[1], &shared_b, token(1, 1), &artist("Shared"))
+        .unwrap();
+    write.remove_source(ids[1]).unwrap();
+    write.commit().unwrap();
+    assert_eq!(rows(&db, "SELECT locator FROM tracks"), ["/a/x/1.flac"]);
+    assert_eq!(rows(&db, "SELECT title FROM albums"), ["X"]);
+    assert_eq!(rows(&db, "SELECT name FROM artists"), ["Shared"]);
+    assert_eq!(
+        rows(&db, "SELECT CAST(count(*) AS TEXT) FROM track_artists"),
+        ["1"],
+        "the removed tracks' credits went with them"
+    );
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT location || ' ' || priority FROM sources ORDER BY priority"
+        ),
+        ["/a 1", "/c 2"]
+    );
+}
+
+#[test]
+fn merging_moves_tracks_and_takes_the_best_priority() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let ids = sources(
+        &mut db,
+        &["/media/music", "/other", "/media/downloads", "/media"],
+    );
+    let write = db.write().unwrap();
+    let music: Track = track("/media/music/a/1.flac").artist("A").album("A").into();
+    let download: Track = track("/media/downloads/b/1.flac")
+        .artist("B")
+        .album("B")
+        .into();
+    let kept = write
+        .put_track(ids[0], &music, token(1, 1), &artist("A"))
+        .unwrap();
+    write
+        .put_track(ids[2], &download, token(1, 1), &artist("B"))
+        .unwrap();
+    write.merge_sources(ids[3], &[ids[0], ids[2]]).unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT location || ' ' || priority FROM sources ORDER BY priority"
+        ),
+        ["/media 1", "/other 2"]
+    );
+    assert_eq!(
+        rows(
+            &db,
+            &format!(
+                "SELECT CAST(count(*) AS TEXT) FROM tracks WHERE source_id = {}",
+                ids[3].0
+            )
+        ),
+        ["2"]
+    );
+    assert_eq!(
+        rows(
+            &db,
+            &format!("SELECT CAST(id AS TEXT) FROM tracks WHERE id = {}", kept.0)
+        ),
+        [kept.0.to_string()],
+        "rows are moved, not re-added"
+    );
+}

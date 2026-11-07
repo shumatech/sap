@@ -251,6 +251,59 @@ impl WriteConn<'_> {
         Ok(())
     }
 
+    /// Removes a source with its tracks, then the albums and artists left without any. Files are
+    /// never touched.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn remove_source(&self, source: SourceId) -> Result<(), DbError> {
+        // Tracks and their credits go with it (`ON DELETE CASCADE`).
+        self.tx
+            .execute("DELETE FROM sources WHERE id = ?1", [source.0])?;
+        self.remove_orphans()?;
+        self.renumber_priorities()
+    }
+
+    /// Merges sources nested inside `into` (DESIGN.md §3.9): their tracks move to it unchanged,
+    /// since a track's locator doesn't depend on its source, so nothing is re-read; then they're
+    /// removed, and `into` takes the best priority among them all. Scan `into` afterwards for the
+    /// files outside them.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn merge_sources(&self, into: SourceId, from: &[SourceId]) -> Result<(), DbError> {
+        let list: Vec<String> = from.iter().map(|id| id.0.to_string()).collect();
+        let list = format!("[{}]", list.join(","));
+        self.tx.execute(
+            "UPDATE sources SET priority = (SELECT min(priority) FROM sources \
+               WHERE id = ?1 OR id IN (SELECT value FROM json_each(?2))) \
+             WHERE id = ?1",
+            params![into.0, list],
+        )?;
+        self.tx.execute(
+            "UPDATE tracks SET source_id = ?1 \
+             WHERE source_id IN (SELECT value FROM json_each(?2))",
+            params![into.0, list],
+        )?;
+        self.tx.execute(
+            "DELETE FROM sources WHERE id IN (SELECT value FROM json_each(?2)) AND id != ?1",
+            params![into.0, list],
+        )?;
+        self.renumber_priorities()
+    }
+
+    /// Numbers the sources' priorities 1, 2, 3… in their current order.
+    fn renumber_priorities(&self) -> Result<(), DbError> {
+        self.tx.execute_batch(
+            "WITH ranked AS (SELECT id, row_number() OVER (ORDER BY priority, id) AS rank \
+                             FROM sources) \
+             UPDATE sources SET priority = ranked.rank FROM ranked WHERE ranked.id = sources.id;",
+        )?;
+        Ok(())
+    }
+
     /// Every track row of `source`, by locator.
     ///
     /// # Errors
