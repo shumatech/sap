@@ -4,7 +4,8 @@
 //! The synthetic test fixtures (`cargo xtask fixtures`).
 //!
 //! Generates `tests/fixtures/` with ffmpeg (and metaflac for tags ffmpeg can't write), checks
-//! every file with ffprobe, and writes `MANIFEST.toml`. The output is committed, so tests and CI
+//! every file with ffprobe, and writes `MANIFEST.toml`. ffmpeg can't write an ID3v2 chunk into a
+//! WAV file, so one fixture's tag is written into an MP3 by ffmpeg and moved into the WAV here. The output is committed, so tests and CI
 //! need neither tool. To add or change a fixture, edit the specs below and regenerate.
 
 use std::collections::BTreeMap;
@@ -297,15 +298,29 @@ enum Signal {
 /// The codec and its settings.
 #[derive(Clone, Copy)]
 enum Encoding {
-    Flac { bits: u16 },
+    Flac {
+        bits: u16,
+    },
     Alac,
     Wav,
+    /// WAV with an ID3v2.3 chunk instead of RIFF INFO, as most taggers write.
+    WavId3,
     Aiff,
-    Mp3Cbr { kbps: u32 },
-    Mp3Vbr { quality: u8 },
-    Aac { kbps: u32 },
-    Vorbis { quality: u8 },
-    Opus { kbps: u32 },
+    Mp3Cbr {
+        kbps: u32,
+    },
+    Mp3Vbr {
+        quality: u8,
+    },
+    Aac {
+        kbps: u32,
+    },
+    Vorbis {
+        quality: u8,
+    },
+    Opus {
+        kbps: u32,
+    },
 }
 
 impl Encoding {
@@ -313,7 +328,7 @@ impl Encoding {
         match self {
             Self::Flac { .. } => Codec::Flac,
             Self::Alac => Codec::Alac,
-            Self::Wav => Codec::Wav,
+            Self::Wav | Self::WavId3 => Codec::Wav,
             Self::Aiff => Codec::Aiff,
             Self::Mp3Cbr { .. } | Self::Mp3Vbr { .. } => Codec::Mp3,
             Self::Aac { .. } => Codec::Aac,
@@ -327,7 +342,7 @@ impl Encoding {
         match self {
             Self::Flac { .. } => "flac",
             Self::Alac | Self::Aac { .. } => "ipod",
-            Self::Wav => "wav",
+            Self::Wav | Self::WavId3 => "wav",
             Self::Aiff => "aiff",
             Self::Mp3Cbr { .. } | Self::Mp3Vbr { .. } => "mp3",
             Self::Vorbis { .. } => "ogg",
@@ -340,7 +355,7 @@ impl Encoding {
         match self {
             Self::Flac { .. } => "flac",
             Self::Alac => "alac",
-            Self::Wav => "pcm_s16le",
+            Self::Wav | Self::WavId3 => "pcm_s16le",
             Self::Aiff => "pcm_s16be",
             Self::Mp3Cbr { .. } | Self::Mp3Vbr { .. } => "mp3",
             Self::Aac { .. } => "aac",
@@ -358,7 +373,7 @@ impl Encoding {
                 args
             }
             Self::Alac => strings(&["-c:a", "alac", "-sample_fmt", "s16p"]),
-            Self::Wav => strings(&["-c:a", "pcm_s16le"]),
+            Self::Wav | Self::WavId3 => strings(&["-c:a", "pcm_s16le"]),
             // AIFF's own text chunks only hold a title and author, so write an ID3 chunk too.
             Self::Aiff => strings(&["-c:a", "pcm_s16be", "-write_id3v2", "1"]),
             Self::Mp3Cbr { kbps } => vec![
@@ -411,7 +426,7 @@ impl Encoding {
     const fn bits_per_sample(self) -> Option<u16> {
         match self {
             Self::Flac { bits } => Some(bits),
-            Self::Alac | Self::Wav | Self::Aiff => Some(16),
+            Self::Alac | Self::Wav | Self::WavId3 | Self::Aiff => Some(16),
             _ => None,
         }
     }
@@ -501,7 +516,7 @@ fn album_track(title: &str, track: u32) -> Tags {
 
 #[expect(clippy::too_many_lines, reason = "a table of fixture specs")]
 fn audio_specs() -> Vec<AudioSpec> {
-    use Encoding::{Aac, Aiff, Alac, Flac, Mp3Cbr, Mp3Vbr, Opus, Vorbis, Wav};
+    use Encoding::{Aac, Aiff, Alac, Flac, Mp3Cbr, Mp3Vbr, Opus, Vorbis, Wav, WavId3};
 
     let same = || album_track("Same Song", 1);
     vec![
@@ -527,6 +542,24 @@ fn audio_specs() -> Vec<AudioSpec> {
             "WAV PCM 16-bit/44.1 kHz with RIFF INFO tags (no album artist or disc).",
             Wav,
             same(),
+        ),
+        AudioSpec::new(
+            "id3-chunk.wav",
+            "WAV PCM 16-bit/44.1 kHz with an ID3v2.3 chunk and no RIFF INFO, as most taggers write.",
+            WavId3,
+            Tags {
+                title: Some("Tagged WAV".to_owned()),
+                artists: vec!["Fixture Artist".to_owned()],
+                album: Some("WAV Tags".to_owned()),
+                album_artist: Some("Fixture Artist".to_owned()),
+                track: Some(1),
+                track_total: Some(1),
+                disc: Some(2),
+                disc_total: Some(2),
+                year: Some(2024),
+                genres: vec!["Test".to_owned()],
+                ..Tags::default()
+            },
         ),
         AudioSpec::new(
             "same-song-320.mp3",
@@ -710,7 +743,12 @@ impl AudioSpec {
         );
 
         let metadata = ffmpeg_metadata(&tags, needs_metaflac);
-        tools::output("ffmpeg", self.ffmpeg_args(staging, &metadata, &path)?)?;
+        if matches!(self.encoding, Encoding::WavId3) {
+            tools::output("ffmpeg", self.ffmpeg_args(staging, &[], &path)?)?;
+            add_id3_chunk(staging, &path, &metadata)?;
+        } else {
+            tools::output("ffmpeg", self.ffmpeg_args(staging, &metadata, &path)?)?;
+        }
         let vorbis_comments = if needs_metaflac {
             let comments = metaflac_comments(&tags);
             let mut args: Vec<String> = comments
@@ -884,6 +922,71 @@ impl AudioSpec {
         let millis = (seconds * 1000.0).round() as u64;
         Ok(millis)
     }
+}
+
+/// Adds an ID3v2.3 tag holding `metadata` to the WAV file at `wav`, as an `id3 ` chunk. ffmpeg
+/// writes the tag into a scratch MP3, which is then removed.
+fn add_id3_chunk(staging: &Path, wav: &Path, metadata: &[(&'static str, String)]) -> Result<()> {
+    let scratch = staging.join("id3-chunk.mp3");
+    let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
+    args.extend(strings(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=sample_rate=44100:duration=0.05",
+    ]));
+    args.extend(strings(&[
+        "-c:a",
+        "libmp3lame",
+        "-id3v2_version",
+        "3",
+        "-map_metadata",
+        "-1",
+    ]));
+    args.extend(strings(&BITEXACT));
+    for (key, value) in metadata {
+        args.push("-metadata".into());
+        args.push(format!("{key}={value}"));
+    }
+    args.extend(strings(&["-f", "mp3"]));
+    args.push(path_arg(&scratch)?);
+    tools::output("ffmpeg", args)?;
+    let mp3 = fs::read(&scratch)?;
+    fs::remove_file(&scratch)?;
+    let mut bytes = fs::read(wav)?;
+    add_riff_chunk(&mut bytes, *b"id3 ", id3v2_tag(&mp3)?)?;
+    fs::write(wav, bytes)?;
+    Ok(())
+}
+
+/// The ID3v2 tag at the start of `bytes`, header included.
+fn id3v2_tag(bytes: &[u8]) -> Result<&[u8]> {
+    ensure!(
+        bytes.len() >= 10 && bytes.starts_with(b"ID3"),
+        "no ID3v2 tag"
+    );
+    // The size is four 7-bit bytes ("syncsafe") and excludes the 10-byte header.
+    let size = bytes[6..10].iter().fold(0_usize, |size, &byte| {
+        (size << 7) | usize::from(byte & 0x7F)
+    });
+    bytes.get(..10 + size).context("the ID3v2 tag is truncated")
+}
+
+/// Appends a chunk to a RIFF file and updates the RIFF size. Chunks are padded to an even length.
+fn add_riff_chunk(riff: &mut Vec<u8>, id: [u8; 4], body: &[u8]) -> Result<()> {
+    ensure!(
+        riff.len() >= 12 && riff.starts_with(b"RIFF"),
+        "not a RIFF file"
+    );
+    riff.extend_from_slice(&id);
+    riff.extend_from_slice(&u32::try_from(body.len())?.to_le_bytes());
+    riff.extend_from_slice(body);
+    if body.len() % 2 == 1 {
+        riff.push(0);
+    }
+    let size = u32::try_from(riff.len() - 8)?;
+    riff[4..8].copy_from_slice(&size.to_le_bytes());
+    Ok(())
 }
 
 /// Whether the tags need metaflac: ffmpeg writes one value per key and has no sort keys.
@@ -1153,6 +1256,31 @@ mod tests {
             ]
         );
         assert!(!needs_metaflac(&all_tags()));
+    }
+
+    #[test]
+    fn id3v2_tags_are_cut_at_their_size() {
+        let mut mp3 = b"ID3\x03\x00\x00\x00\x00\x01\x00".to_vec();
+        mp3.extend(std::iter::repeat_n(7, 128));
+        mp3.extend_from_slice(b"audio");
+        let tag = id3v2_tag(&mp3).unwrap();
+        assert_eq!(tag.len(), 10 + 128);
+        assert!(id3v2_tag(&mp3[..100]).is_err(), "truncated");
+        assert!(id3v2_tag(b"audio").is_err());
+    }
+
+    #[test]
+    fn riff_chunks_are_appended_and_padded() {
+        let mut riff = b"RIFF\x04\x00\x00\x00WAVE".to_vec();
+        add_riff_chunk(&mut riff, *b"id3 ", b"abc").unwrap();
+        assert_eq!(&riff[12..20], b"id3 \x03\x00\x00\x00");
+        assert_eq!(&riff[20..], b"abc\0");
+        assert_eq!(
+            &riff[4..8],
+            16_u32.to_le_bytes(),
+            "WAVE plus the padded chunk"
+        );
+        assert!(add_riff_chunk(&mut b"ID3".to_vec(), *b"id3 ", b"").is_err());
     }
 
     #[test]

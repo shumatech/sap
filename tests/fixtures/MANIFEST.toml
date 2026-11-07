@@ -118,6 +118,29 @@ year = 2024
 genres = ["Test"]
 
 [[audio]]
+path = "audio/id3-chunk.wav"
+sha256 = "acb342dc6fda13eab83a9500d704996659604d46469e3e154efd32ff5e233af9"
+description = "WAV PCM 16-bit/44.1 kHz with an ID3v2.3 chunk and no RIFF INFO, as most taggers write."
+codec = "wav"
+sample_rate = 44100
+channels = 2
+bits_per_sample = 16
+frames = 44100
+duration_ms = 1000
+
+[audio.tags]
+title = "Tagged WAV"
+artists = ["Fixture Artist"]
+album = "WAV Tags"
+album_artist = "Fixture Artist"
+track = 1
+track_total = 1
+disc = 2
+disc_total = 2
+year = 2024
+genres = ["Test"]
+
+[[audio]]
 path = "audio/same-song-320.mp3"
 sha256 = "11588a0d911d1a51497b1518e1b7e71818c87e7ba02f9daa6cf1bf7875b4cb06"
 description = "MP3 CBR 320 kbps with embedded PNG art."

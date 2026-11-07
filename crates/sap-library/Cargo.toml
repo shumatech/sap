@@ -15,6 +15,7 @@ authors.workspace = true
 test-support = ["dep:tempfile"]
 
 [dependencies]
+lofty.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true
 sap-core.workspace = true
@@ -22,6 +23,7 @@ thiserror.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
+sap-fixtures.workspace = true
 tempfile.workspace = true
 
 [lints]

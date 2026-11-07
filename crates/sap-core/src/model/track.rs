@@ -104,8 +104,6 @@ pub struct Track {
     pub replay_gain: ReplayGain,
     /// MusicBrainz identifiers.
     pub musicbrainz: MusicBrainzIds,
-    /// Whether the file has embedded artwork.
-    pub has_embedded_art: bool,
 }
 
 impl Track {
@@ -135,7 +133,6 @@ impl Track {
             audio,
             replay_gain: ReplayGain::default(),
             musicbrainz: MusicBrainzIds::default(),
-            has_embedded_art: false,
         }
     }
 

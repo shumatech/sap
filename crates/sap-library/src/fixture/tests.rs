@@ -182,9 +182,11 @@ fn every_credited_artist_is_a_track_artist() {
             "SELECT name || ' = ' || coalesce(sort_name, '-') FROM artists ORDER BY id"
         ),
         [
+            "Simon & Garfunkel; Paul Simon = -",
             "Simon & Garfunkel = -",
             "Paul Simon = -",
             "The Who = Who, The"
-        ]
+        ],
+        "without an album artist, the album goes under the artist as shown"
     );
 }

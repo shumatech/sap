@@ -432,10 +432,10 @@ const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist,
     t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
     t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
     t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
-    t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, t.has_embedded_art";
+    t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id";
 
 /// How many columns [`TRACK_COLUMNS`] has.
-const TRACK_COLUMN_COUNT: usize = 30;
+const TRACK_COLUMN_COUNT: usize = 29;
 
 /// A track from the first [`TRACK_COLUMN_COUNT`] columns of `row`. Its credited artists are
 /// filled in separately.
@@ -487,7 +487,6 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
             release: row.get(27)?,
             release_group: row.get(28)?,
         },
-        has_embedded_art: row.get(29)?,
     })
 }
 

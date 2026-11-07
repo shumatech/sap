@@ -152,10 +152,10 @@ impl LibraryFixture {
              year, track_no, track_total, disc_no, disc_total, compilation, sort_artist, \
              sort_album_artist, sort_album, sort_title, mb_release_id, mb_release_group_id, \
              rg_track_gain, rg_album_gain, duration_ms, codec, bitrate_mode, bitrate_kbps, \
-             sample_rate, bit_depth, channels, has_embedded_art) \
+             sample_rate, bit_depth, channels) \
              VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
              ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, \
-             ?32, ?33, ?34)",
+             ?32, ?33)",
             params![
                 source.0,
                 album_id,
@@ -190,7 +190,6 @@ impl LibraryFixture {
                 track.audio.sample_rate,
                 track.audio.bit_depth,
                 track.audio.channels.map(columns::channels_text),
-                track.has_embedded_art,
             ],
         ));
         let track_id = conn.last_insert_rowid();
@@ -295,10 +294,11 @@ impl TrackBuilder {
         self
     }
 
-    /// Several credited artists, each its own tag value. The artist tag is the first.
+    /// Several credited artists, each its own tag value. The artist shown is all of them joined
+    /// with `; `, as the tag reader does.
     pub fn artists(mut self, names: &[&str]) -> Self {
         self.0.artists = names.iter().map(|&name| name.to_owned()).collect();
-        self.0.artist = names.first().map(|&name| name.to_owned());
+        self.0.artist = (!names.is_empty()).then(|| names.join("; "));
         self
     }
 

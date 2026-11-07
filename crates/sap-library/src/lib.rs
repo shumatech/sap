@@ -10,6 +10,8 @@ pub mod db;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 mod read;
+mod tags;
 
 pub use db::{DbError, LibraryDb};
 pub use read::ReadConn;
+pub use tags::{TagError, TagReader};

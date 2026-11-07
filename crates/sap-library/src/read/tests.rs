@@ -475,7 +475,6 @@ fn every_track_field_survives_the_database() {
                 release: Some("rel".to_owned()),
                 release_group: Some("grp".to_owned()),
             };
-            t.has_embedded_art = true;
             t.audio = AudioProperties {
                 codec: Codec::Aac(sap_core::model::AacProfile::He),
                 bitrate_kbps: Some(64),

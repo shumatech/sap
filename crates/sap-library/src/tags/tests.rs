@@ -1,0 +1,321 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use std::time::Duration;
+
+use sap_fixtures::{AudioFixture, Manifest};
+
+use super::*;
+
+/// The fields a fixture's manifest entry describes, as the reader should report them.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    codec: Codec,
+    sample_rate: Option<u32>,
+    channels: Option<u8>,
+    bit_depth: Option<u8>,
+    bitrate_mode: BitrateMode,
+    title: Option<String>,
+    artists: Vec<String>,
+    album: Option<String>,
+    album_artist: Option<String>,
+    track: (Option<u32>, Option<u32>),
+    disc: (Option<u32>, Option<u32>),
+    year: Option<i32>,
+    genre: Option<String>,
+    compilation: bool,
+    sort: (Option<String>, Option<String>),
+}
+
+impl Seen {
+    fn read(track: &Track) -> Self {
+        Self {
+            codec: track.audio.codec.clone(),
+            sample_rate: track.audio.sample_rate,
+            channels: track.audio.channels.map(Channels::count),
+            bit_depth: track.audio.bit_depth,
+            bitrate_mode: track.audio.bitrate_mode,
+            title: track.title.clone(),
+            artists: track.artists.clone(),
+            album: track.album.clone(),
+            album_artist: track.album_artist.clone(),
+            track: (track.track_no, track.track_total),
+            disc: (track.disc_no, track.disc_total),
+            year: track.year,
+            genre: track.genre.clone(),
+            compilation: track.compilation,
+            sort: (track.sort_artist.clone(), track.sort_album_artist.clone()),
+        }
+    }
+
+    fn expected(fixture: &AudioFixture) -> Self {
+        use sap_fixtures::{BitrateMode as Mode, Codec as Fixture};
+        let codec = match fixture.codec {
+            Fixture::Flac => Codec::Flac,
+            Fixture::Alac => Codec::Alac,
+            Fixture::Wav => Codec::Wav,
+            Fixture::Aiff => Codec::Aiff,
+            Fixture::Mp3 => Codec::Mp3,
+            Fixture::Aac => Codec::Aac(AacProfile::Lc),
+            Fixture::Vorbis => Codec::Vorbis,
+            Fixture::Opus => Codec::Opus,
+        };
+        let bitrate_mode = match (fixture.bitrate_mode, &codec) {
+            (Some(Mode::Cbr), _) => BitrateMode::Constant,
+            (Some(Mode::Vbr), _) | (None, Codec::Vorbis) => BitrateMode::Variable,
+            (None, _) => BitrateMode::Unknown,
+        };
+        let tags = &fixture.tags;
+        Self {
+            sample_rate: Some(fixture.sample_rate),
+            channels: u8::try_from(fixture.channels).ok(),
+            bit_depth: fixture
+                .bits_per_sample
+                .and_then(|bits| u8::try_from(bits).ok()),
+            bitrate_mode,
+            codec,
+            title: tags.title.clone(),
+            artists: tags.artists.clone(),
+            album: tags.album.clone(),
+            album_artist: tags.album_artist.clone(),
+            track: (tags.track, tags.track_total),
+            disc: (tags.disc, tags.disc_total),
+            year: tags.year,
+            genre: normalize::joined(&tags.genres),
+            compilation: tags.compilation,
+            sort: (tags.artist_sort.clone(), tags.album_artist_sort.clone()),
+        }
+    }
+}
+
+fn read(relative: &str) -> Track {
+    let path = sap_fixtures::path(relative);
+    TagReader::new()
+        .read(&path)
+        .unwrap_or_else(|error| panic!("{relative}: {error:?}"))
+}
+
+#[test]
+fn every_fixture_matches_the_manifest() {
+    let manifest = Manifest::load().unwrap();
+    assert!(manifest.audio.len() > 10);
+    for fixture in &manifest.audio {
+        let track = read(&fixture.path);
+        assert_eq!(
+            Seen::read(&track),
+            Seen::expected(fixture),
+            "{}",
+            fixture.path
+        );
+        assert_eq!(
+            track.locator,
+            Locator::File(sap_fixtures::path(&fixture.path))
+        );
+        assert_eq!(track.id, None);
+
+        let duration = track.duration.unwrap_or_default();
+        let expected = Duration::from_millis(fixture.duration_ms);
+        assert!(
+            duration.abs_diff(expected) <= Duration::from_millis(100),
+            "{}: {duration:?}, not {expected:?}",
+            fixture.path
+        );
+        if let Some(target) = fixture.bitrate_kbps {
+            // One-second clips miss their targets by up to a quarter, and container overhead
+            // counts for a lot. Constant bitrate MP3s are exact.
+            let kbps = track.audio.bitrate_kbps.unwrap_or_default();
+            let tolerance = if track.audio.bitrate_mode == BitrateMode::Constant {
+                0
+            } else {
+                target / 4
+            };
+            assert!(
+                kbps.abs_diff(target) <= tolerance,
+                "{}: {kbps} kbps, not about {target}",
+                fixture.path
+            );
+        }
+    }
+}
+
+#[test]
+fn display_artist_and_credited_artists() {
+    let duet = read("audio/multi-value.flac");
+    assert_eq!(duet.artist.as_deref(), Some("Artist One; Artist Two"));
+    assert_eq!(duet.artists, ["Artist One", "Artist Two"]);
+    let single = read("audio/same-song.flac");
+    assert_eq!(single.artist.as_deref(), Some("Fixture Artist"));
+    assert_eq!(single.artists, ["Fixture Artist"]);
+}
+
+#[test]
+fn untagged_files_have_only_their_audio_properties() {
+    for path in ["audio/no-tags.flac", "audio/no-tags.mp3"] {
+        let track = read(path);
+        let mut expected =
+            Track::untagged(Locator::File(sap_fixtures::path(path)), track.audio.clone());
+        expected.duration = track.duration;
+        assert_eq!(track, expected, "{path}");
+    }
+}
+
+#[test]
+fn the_format_comes_from_the_contents() {
+    let misnamed = read("audio/misnamed.mp3");
+    assert_eq!(misnamed.audio.codec, Codec::Flac);
+    assert_eq!(misnamed.title.as_deref(), Some("Misnamed"));
+}
+
+#[test]
+fn mp3_channel_modes_are_kept() {
+    assert_eq!(read("audio/mono.mp3").audio.channels, Some(Channels::Mono));
+    let stereo = read("audio/same-song-320.mp3").audio.channels;
+    assert!(
+        matches!(stereo, Some(Channels::Stereo | Channels::JointStereo)),
+        "{stereo:?}"
+    );
+}
+
+#[test]
+fn files_that_cant_be_read() {
+    let reader = TagReader::default();
+    let missing = sap_fixtures::path("audio/gone.flac");
+    assert!(matches!(
+        reader.read(&missing),
+        Err(TagError::Io { path, .. }) if path == missing
+    ));
+    let text = sap_fixtures::path("images/not-an-image.jpg");
+    assert!(matches!(
+        reader.read(&text),
+        Err(TagError::Unsupported { path }) if path == text
+    ));
+    // A JPEG's first bytes look like an MPEG frame sync, so it fails as a broken MP3.
+    let image = sap_fixtures::path("images/cover.jpg");
+    assert!(matches!(reader.read(&image), Err(TagError::Parse { .. })));
+}
+
+#[test]
+fn a_truncated_file_is_a_parse_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = std::fs::read(sap_fixtures::path("audio/same-song.flac")).unwrap();
+    let path = dir.path().join("cut.flac");
+    std::fs::write(&path, &bytes[..20]).unwrap();
+    let error = TagReader::new().read(&path).unwrap_err();
+    assert!(matches!(error, TagError::Parse { .. }), "{error:?}");
+    assert!(error.to_string().contains("cut.flac"));
+}
+
+/// Tests over the local sample library (`cargo xtask sample-library`).
+mod sample {
+    use std::path::{Path, PathBuf};
+
+    use sap_fixtures::{is_audio_file, testdata_dir};
+
+    use super::*;
+
+    /// Every audio file under a sample tree, read.
+    fn tracks(tree: &str) -> Vec<Track> {
+        fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, files);
+                } else if is_audio_file(&path) {
+                    files.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&testdata_dir().join(tree), &mut files);
+        files.sort();
+        assert!(!files.is_empty(), "no audio files in {tree}");
+        let reader = TagReader::new();
+        files
+            .iter()
+            .map(|path| {
+                reader
+                    .read(path)
+                    .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs the sample library (cargo xtask sample-library)"]
+    fn the_real_library_reads_as_tagged_aac() {
+        for track in tracks("music") {
+            let name = track.locator.to_string();
+            assert_eq!(track.audio.codec, Codec::Aac(AacProfile::Lc), "{name}");
+            assert!(track.duration.is_some_and(|d| d.as_secs() > 10), "{name}");
+            assert!(track.audio.sample_rate.is_some(), "{name}");
+            assert!(track.audio.bitrate_kbps.is_some(), "{name}");
+            assert_eq!(track.audio.bit_depth, None, "{name}");
+            assert!(track.title.is_some(), "{name}");
+            assert!(!track.artists.is_empty(), "{name}");
+            assert!(track.album.is_some(), "{name}");
+            assert!(track.year.is_some(), "{name}");
+            assert!(track.track_no.is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the sample library (cargo xtask sample-library)"]
+    fn every_transcode_has_its_format() {
+        let cases = [
+            ("formats/flac", Codec::Flac, BitrateMode::Unknown),
+            ("formats/flac-24-96", Codec::Flac, BitrateMode::Unknown),
+            ("formats/alac", Codec::Alac, BitrateMode::Unknown),
+            ("formats/mp3-320", Codec::Mp3, BitrateMode::Constant),
+            ("formats/mp3-v0", Codec::Mp3, BitrateMode::Variable),
+            ("formats/opus", Codec::Opus, BitrateMode::Unknown),
+            ("formats/vorbis", Codec::Vorbis, BitrateMode::Variable),
+        ];
+        for (tree, codec, mode) in cases {
+            for track in tracks(tree) {
+                let name = track.locator.to_string();
+                assert_eq!(track.audio.codec, codec, "{name}");
+                assert_eq!(track.audio.bitrate_mode, mode, "{name}");
+                assert_eq!(track.album_artist.as_deref(), Some("Iron Maiden"), "{name}");
+                assert!(track.track_no.is_some(), "{name}");
+                if tree == "formats/flac-24-96" {
+                    assert_eq!(track.audio.bit_depth, Some(24), "{name}");
+                    assert_eq!(track.audio.sample_rate, Some(96_000), "{name}");
+                }
+                if tree == "formats/mp3-320" {
+                    assert_eq!(track.audio.bitrate_kbps, Some(320), "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the sample library (cargo xtask sample-library)"]
+    fn edited_tags_read_back() {
+        for track in tracks("tags/multi-value") {
+            assert_eq!(track.artists.len(), 2, "{}", track.locator);
+            assert_eq!(track.artists[1], "Guest Artist", "{}", track.locator);
+        }
+        for track in tracks("tags/sort") {
+            assert!(track.sort_artist.is_some(), "{}", track.locator);
+            assert!(track.sort_album_artist.is_some(), "{}", track.locator);
+        }
+        for (tree, flag) in [
+            ("tags/compilation-flag", true),
+            ("tags/compilation-no-flag", false),
+        ] {
+            for track in tracks(tree) {
+                assert_eq!(track.compilation, flag, "{}", track.locator);
+                assert_eq!(track.album_artist, None, "{}", track.locator);
+            }
+        }
+        for track in tracks("tags/no-album-artist") {
+            assert_eq!(track.album_artist, None, "{}", track.locator);
+            assert!(track.artist.is_some(), "{}", track.locator);
+        }
+        for track in tracks("tags/none") {
+            assert_eq!(track.title, None, "{}", track.locator);
+            assert!(track.artists.is_empty(), "{}", track.locator);
+            assert!(track.duration.is_some(), "{}", track.locator);
+        }
+    }
+}

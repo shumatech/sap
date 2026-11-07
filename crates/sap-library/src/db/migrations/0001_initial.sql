@@ -91,8 +91,7 @@ CREATE TABLE tracks (
     bitrate_kbps        INTEGER,
     sample_rate         INTEGER,
     bit_depth           INTEGER,
-    channels            TEXT,
-    has_embedded_art    INTEGER NOT NULL DEFAULT 0 CHECK (has_embedded_art IN (0, 1))
+    channels            TEXT
 ) STRICT;
 
 -- Each artist credited on a track, in tag order. Backs the track-artist view and `artist=`.
