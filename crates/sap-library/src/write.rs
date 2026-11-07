@@ -3,21 +3,32 @@
 
 //! [`WriteConn`]: changes to the library, in one transaction.
 
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 use rusqlite::{Transaction, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
-use sap_core::model::{Locator, SourceId, Track, TrackId};
+use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
 
 use crate::album_artist::AlbumArtist;
 use crate::db::{DbError, LibraryDb, columns};
+use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
+
+/// A track row as a rescan compares it with the listing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stored {
+    /// The row.
+    pub id: TrackId,
+    /// The size and mtime when it was read.
+    pub token: ChangeToken,
+}
 
 /// Separates the parts of an album key.
 const SEPARATOR: char = '\u{1F}';
 
 /// The `tracks` columns [`WriteConn::put_track`] writes, after `source_id` and `album_id`.
-const TRACK_COLUMNS: [&str; 33] = [
+const WRITTEN_COLUMNS: [&str; 33] = [
     "locator",
     "directory",
     "mtime",
@@ -213,6 +224,127 @@ impl WriteConn<'_> {
         Ok(TrackId(track_id))
     }
 
+    /// A source's status.
+    ///
+    /// # Errors
+    ///
+    /// There's no such source, or SQLite fails.
+    pub fn status(&self, source: SourceId) -> Result<SourceStatus, DbError> {
+        let text: String = self.tx.query_row(
+            "SELECT status FROM sources WHERE id = ?1",
+            [source.0],
+            |row| row.get(0),
+        )?;
+        columns::status_from(&text)
+    }
+
+    /// Sets a source's status.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn set_status(&self, source: SourceId, status: SourceStatus) -> Result<(), DbError> {
+        self.tx.execute(
+            "UPDATE sources SET status = ?2 WHERE id = ?1",
+            params![source.0, columns::status_text(status)],
+        )?;
+        Ok(())
+    }
+
+    /// Every track row of `source`, by locator.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails, or a stored time is corrupt.
+    pub fn stored(&self, source: SourceId) -> Result<HashMap<String, Stored>, DbError> {
+        let mut statement = self
+            .tx
+            .prepare_cached("SELECT id, locator, size, mtime FROM tracks WHERE source_id = ?1")?;
+        let mut rows = statement.query([source.0])?;
+        let mut stored = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let size: i64 = row.get(2)?;
+            stored.insert(
+                row.get(1)?,
+                Stored {
+                    id: TrackId(row.get(0)?),
+                    token: ChangeToken {
+                        size: size.unsigned_abs(),
+                        modified: columns::time_from(row.get(3)?),
+                    },
+                },
+            );
+        }
+        Ok(stored)
+    }
+
+    /// The full tracks of `source` in one directory, with their change tokens and credits.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails, or a row is corrupt.
+    pub fn directory_tracks(
+        &self,
+        source: SourceId,
+        directory: &str,
+    ) -> Result<Vec<(Track, ChangeToken)>, DbError> {
+        let mut statement = self.tx.prepare_cached(&format!(
+            "SELECT {TRACK_COLUMNS}, t.size, t.mtime FROM tracks t \
+             WHERE t.source_id = ?1 AND t.directory = ?2"
+        ))?;
+        let mut rows = statement.query(params![source.0, directory])?;
+        let mut tracks = Vec::new();
+        while let Some(row) = rows.next()? {
+            let size: i64 = row.get(TRACK_COLUMN_COUNT)?;
+            let token = ChangeToken {
+                size: size.unsigned_abs(),
+                modified: columns::time_from(row.get(TRACK_COLUMN_COUNT + 1)?),
+            };
+            tracks.push((track_from_row(row)?, token));
+        }
+        let mut credited = credits(
+            &self.tx,
+            tracks
+                .iter()
+                .filter_map(|(track, _)| track.id.map(|id| id.0)),
+        )?;
+        for (track, _) in &mut tracks {
+            if let Some(names) = track.id.and_then(|id| credited.remove(&id.0)) {
+                track.artists = names;
+            }
+        }
+        Ok(tracks)
+    }
+
+    /// Deletes tracks, with their credits.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn remove_tracks(&self, ids: &[TrackId]) -> Result<(), DbError> {
+        let list: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
+        self.tx
+            .prepare_cached("DELETE FROM tracks WHERE id IN (SELECT value FROM json_each(?1))")?
+            .execute([format!("[{}]", list.join(","))])?;
+        Ok(())
+    }
+
+    /// Deletes albums without tracks, then artists with neither albums nor credits.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn remove_orphans(&self) -> Result<(), DbError> {
+        self.tx.execute_batch(
+            "DELETE FROM albums WHERE NOT EXISTS \
+               (SELECT 1 FROM tracks WHERE tracks.album_id = albums.id); \
+             DELETE FROM artists WHERE NOT EXISTS \
+               (SELECT 1 FROM albums WHERE albums.artist_id = artists.id) \
+               AND NOT EXISTS (SELECT 1 FROM track_artists ta WHERE ta.artist_id = artists.id);",
+        )?;
+        Ok(())
+    }
+
     /// Saves the changes.
     ///
     /// # Errors
@@ -235,15 +367,15 @@ impl WriteConn<'_> {
     }
 }
 
-/// `INSERT … ON CONFLICT (locator) DO UPDATE` for every column in [`TRACK_COLUMNS`].
+/// `INSERT … ON CONFLICT (locator) DO UPDATE` for every column in [`WRITTEN_COLUMNS`].
 fn upsert_track_sql() -> String {
-    let columns = TRACK_COLUMNS.join(", ");
-    let values: Vec<String> = (1..=TRACK_COLUMNS.len() + 2)
+    let columns = WRITTEN_COLUMNS.join(", ");
+    let values: Vec<String> = (1..=WRITTEN_COLUMNS.len() + 2)
         .map(|n| format!("?{n}"))
         .collect();
     let updates: Vec<String> = ["source_id", "album_id"]
         .iter()
-        .chain(&TRACK_COLUMNS[1..])
+        .chain(&WRITTEN_COLUMNS[1..])
         .map(|column| format!("{column} = excluded.{column}"))
         .collect();
     format!(

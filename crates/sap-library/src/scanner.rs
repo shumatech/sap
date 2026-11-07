@@ -3,24 +3,29 @@
 
 //! [`Scanner`]: reading a source's items into the library.
 
-use std::collections::BTreeMap;
+mod plan;
+
+use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use sap_core::model::{Locator, SourceId, Track};
-use sap_core::ports::{CancelToken, Skipped, SourceError, SourceItem, SourceProvider};
+use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
+use sap_core::ports::{CancelToken, ChangeToken, Skipped, SourceError, SourceItem, SourceProvider};
 
+use self::plan::locator_key;
+pub use self::plan::{ScanMode, ScanPlan};
 use crate::album_artist;
-use crate::db::{DbError, LibraryDb};
+use crate::db::{DbError, LibraryDb, columns};
+use crate::write::Stored;
 
 /// How a scan is going, for the progress display.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ScanProgress {
-    /// Items listed.
+    /// Items to read: new and changed ones, or every one in a full scan.
     pub total: usize,
     /// Items read so far, including those that failed.
     pub read: usize,
@@ -40,8 +45,14 @@ pub struct Failed {
 /// What a scan did.
 #[derive(Debug, Default)]
 pub struct ScanReport {
-    /// Tracks written.
-    pub tracks: usize,
+    /// Tracks added.
+    pub added: usize,
+    /// Tracks re-read and replaced.
+    pub updated: usize,
+    /// Tracks removed because their files are gone.
+    pub removed: usize,
+    /// Tracks whose files didn't change, so they weren't read.
+    pub unchanged: usize,
     /// What the listing skipped: unreadable entries, links to directories already listed, paths
     /// that aren't UTF-8.
     pub skipped: Vec<Skipped>,
@@ -55,9 +66,19 @@ pub enum ScanError {
     /// Cancelled through its [`CancelToken`]. Batches already written are kept.
     #[error("the scan was cancelled")]
     Cancelled,
-    /// The source can't be listed.
+    /// The source can't be listed. It's marked missing and its tracks are kept.
     #[error(transparent)]
     Source(SourceError),
+    /// The source lists nothing, but has tracks in the library. That's usually an unmounted
+    /// share leaving an empty directory behind, so the source is marked missing and its tracks
+    /// are kept. Removing the source removes them.
+    #[error("{location} has no audio files now, so its {tracks} tracks were kept (is it mounted?)")]
+    Emptied {
+        /// The source's path or URI.
+        location: String,
+        /// The tracks kept.
+        tracks: usize,
+    },
     /// The library couldn't be written.
     #[error(transparent)]
     Db(#[from] DbError),
@@ -125,18 +146,63 @@ impl Scanner {
         Self { interval, ..self }
     }
 
-    /// Scans `provider` into `source`, which must already be in the library, adding or replacing
-    /// a row for every item that reads. `progress` is called when the listing is done, at most
-    /// once per interval while reading, and at the end.
+    /// Scans `provider` into `source`, which must already be in the library. Reads new and
+    /// changed items (or all of them in a full scan), removes rows whose files are gone, and
+    /// rewrites the directories that changed, re-resolving their album artists from the rows and
+    /// the files re-read. `progress` is called once the listing is diffed, at most once per
+    /// interval while reading, and at the end.
+    ///
+    /// The source is `scanning` meanwhile, then `ok`; `missing` when it can't be reached or lists
+    /// nothing (its tracks are kept); `error` when writing fails; and back to what it was when
+    /// cancelled.
     ///
     /// # Errors
     ///
-    /// The source can't be listed, the scan is cancelled, or the library can't be written.
+    /// The source can't be listed or lists nothing, the scan is cancelled, or the library can't
+    /// be written.
     pub fn scan(
         &self,
         db: &mut LibraryDb,
         source: SourceId,
         provider: &dyn SourceProvider,
+        mode: ScanMode,
+        cancel: &CancelToken,
+        progress: &mut dyn FnMut(&ScanProgress),
+    ) -> Result<ScanReport, ScanError> {
+        let previous = {
+            let write = db.write()?;
+            let previous = write.status(source)?;
+            write.set_status(source, SourceStatus::Scanning)?;
+            write.commit()?;
+            previous
+        };
+        let result = self.run(db, source, provider, mode, cancel, progress);
+        let status = match &result {
+            Ok(_) => SourceStatus::Ok,
+            Err(ScanError::Cancelled) => previous,
+            Err(ScanError::Source(_) | ScanError::Emptied { .. }) => SourceStatus::Missing,
+            Err(ScanError::Db(_)) => SourceStatus::Error,
+        };
+        let saved = db.write().and_then(|write| {
+            write.set_status(source, status)?;
+            write.commit()
+        });
+        match (result, saved) {
+            (Ok(_), Err(error)) => Err(error.into()),
+            (result, Err(error)) => {
+                tracing::warn!(%error, "couldn't record the source's status");
+                result
+            }
+            (result, Ok(())) => result,
+        }
+    }
+
+    fn run(
+        &self,
+        db: &mut LibraryDb,
+        source: SourceId,
+        provider: &dyn SourceProvider,
+        mode: ScanMode,
         cancel: &CancelToken,
         progress: &mut dyn FnMut(&ScanProgress),
     ) -> Result<ScanReport, ScanError> {
@@ -144,57 +210,63 @@ impl Scanner {
         for skipped in &listing.skipped {
             tracing::warn!(location = %skipped.location, reason = %skipped.reason, "skipped");
         }
+        let stored = {
+            let write = db.write()?;
+            write.stored(source)?
+        };
+        if listing.items.is_empty() && !stored.is_empty() {
+            return Err(ScanError::Emptied {
+                location: provider.info().location,
+                tracks: stored.len(),
+            });
+        }
+        let plan = ScanPlan::new(listing.items, &listing.skipped, &stored, mode);
         let mut report = ScanReport {
+            unchanged: plan.unchanged,
             skipped: listing.skipped,
             ..ScanReport::default()
         };
-        let mut reporter = Reporter::new(listing.items.len(), self.interval, progress);
+        let mut reporter = Reporter::new(plan.read.len(), self.interval, progress);
         reporter.emit();
 
-        for batch in batches(&listing.items, self.batch) {
-            let items: Vec<&SourceItem> = batch.iter().flatten().copied().collect();
+        for batch in batches(directories(&plan), self.batch) {
+            let items: Vec<&SourceItem> = batch
+                .iter()
+                .flat_map(|(_, work)| work.read.iter().copied())
+                .collect();
             let mut results = self
                 .read(provider, &items, cancel, &mut reporter)
                 .into_iter();
             cancel.check()?;
             let write = db.write()?;
-            for directory in batch {
-                let mut tracks = Vec::new();
-                let mut tokens = Vec::new();
-                for (item, result) in directory.iter().zip(results.by_ref()) {
-                    match result {
-                        Some(Ok(track)) => {
-                            tracks.push(track);
-                            tokens.push(item.token);
-                        }
-                        Some(Err(error)) => {
-                            let failed = Failed {
-                                location: item.locator.to_string(),
-                                error: chain(&error),
-                            };
-                            tracing::warn!(location = %failed.location, error = %failed.error, "unreadable");
-                            report.failed.push(failed);
-                        }
-                        None => return Err(ScanError::Cancelled),
-                    }
-                }
-                let artists = album_artist::resolve(&tracks);
-                for ((track, token), artist) in tracks.iter().zip(tokens).zip(&artists) {
-                    write.put_track(source, track, token, artist)?;
-                    report.tracks += 1;
-                }
+            for (directory, work) in batch {
+                let read: Vec<_> = results.by_ref().take(work.read.len()).collect();
+                write_directory(
+                    &write,
+                    source,
+                    &directory,
+                    &work,
+                    read,
+                    &stored,
+                    &mut report,
+                )?;
             }
             write.commit()?;
         }
 
         let write = db.write()?;
+        write.remove_orphans()?;
         write.set_scanned(source, SystemTime::now())?;
         write.commit()?;
         reporter.emit();
         tracing::info!(
-            tracks = report.tracks,
+            added = report.added,
+            updated = report.updated,
+            removed = report.removed,
+            unchanged = report.unchanged,
             skipped = report.skipped.len(),
             failed = report.failed.len(),
+            kept = plan.kept,
             "scanned"
         );
         Ok(report)
@@ -280,20 +352,45 @@ impl<'a> Reporter<'a> {
     }
 }
 
-/// `items` grouped by directory, in path order, and the directories grouped into batches of at
-/// least `size` items (the last can be smaller). A directory is never split.
-fn batches(items: &[SourceItem], size: usize) -> Vec<Vec<Vec<&SourceItem>>> {
-    let mut directories: BTreeMap<Option<&Path>, Vec<&SourceItem>> = BTreeMap::new();
-    for item in items {
+/// What a scan does in one directory.
+#[derive(Debug, Default)]
+struct DirectoryWork<'a> {
+    /// Items to read.
+    read: Vec<&'a SourceItem>,
+    /// Rows to remove.
+    removed: Vec<TrackId>,
+}
+
+/// The directories a plan touches, in path order: those with items to read or rows to remove.
+fn directories(plan: &ScanPlan) -> BTreeMap<PathBuf, DirectoryWork<'_>> {
+    let mut directories: BTreeMap<PathBuf, DirectoryWork<'_>> = BTreeMap::new();
+    for item in &plan.read {
         let Locator::File(path) = &item.locator;
-        directories.entry(path.parent()).or_default().push(item);
+        let directory = path.parent().unwrap_or(Path::new("")).to_owned();
+        directories.entry(directory).or_default().read.push(item);
     }
+    for (id, locator) in &plan.removed {
+        let directory = Path::new(locator)
+            .parent()
+            .unwrap_or(Path::new(""))
+            .to_owned();
+        directories.entry(directory).or_default().removed.push(*id);
+    }
+    directories
+}
+
+/// Directories grouped into batches of at least `size` items to read (a directory with only
+/// removals counts as one); the last can be smaller. A directory is never split.
+fn batches(
+    directories: BTreeMap<PathBuf, DirectoryWork<'_>>,
+    size: usize,
+) -> Vec<Vec<(PathBuf, DirectoryWork<'_>)>> {
     let mut batches = Vec::new();
-    let mut batch: Vec<Vec<&SourceItem>> = Vec::new();
+    let mut batch = Vec::new();
     let mut count = 0;
-    for directory in directories.into_values() {
-        count += directory.len();
-        batch.push(directory);
+    for (directory, work) in directories {
+        count += work.read.len().max(1);
+        batch.push((directory, work));
         if count >= size {
             batches.push(std::mem::take(&mut batch));
             count = 0;
@@ -303,6 +400,56 @@ fn batches(items: &[SourceItem], size: usize) -> Vec<Vec<Vec<&SourceItem>>> {
         batches.push(batch);
     }
     batches
+}
+
+/// Rewrites one directory: its rows, minus those removed, with the files re-read replacing their
+/// rows (a file that no longer reads keeps its old row), album artists re-resolved over all of
+/// them.
+fn write_directory(
+    write: &crate::WriteConn<'_>,
+    source: SourceId,
+    directory: &Path,
+    work: &DirectoryWork<'_>,
+    read: Vec<Option<Result<Track, SourceError>>>,
+    stored: &HashMap<String, Stored>,
+    report: &mut ScanReport,
+) -> Result<(), ScanError> {
+    let mut tracks: BTreeMap<String, (Track, ChangeToken)> = write
+        .directory_tracks(source, columns::path_text(directory)?)?
+        .into_iter()
+        .filter(|(track, _)| !track.id.is_some_and(|id| work.removed.contains(&id)))
+        .map(|(track, token)| (locator_key(&track.locator), (track, token)))
+        .collect();
+    for (item, result) in work.read.iter().zip(read) {
+        match result {
+            Some(Ok(track)) => {
+                let key = locator_key(&item.locator);
+                if stored.contains_key(&key) {
+                    report.updated += 1;
+                } else {
+                    report.added += 1;
+                }
+                tracks.insert(key, (track, item.token));
+            }
+            Some(Err(error)) => {
+                let failed = Failed {
+                    location: item.locator.to_string(),
+                    error: chain(&error),
+                };
+                tracing::warn!(location = %failed.location, error = %failed.error, "unreadable");
+                report.failed.push(failed);
+            }
+            None => return Err(ScanError::Cancelled),
+        }
+    }
+    let (tracks, tokens): (Vec<Track>, Vec<ChangeToken>) = tracks.into_values().unzip();
+    let artists = album_artist::resolve(&tracks);
+    for ((track, token), artist) in tracks.iter().zip(tokens).zip(&artists) {
+        write.put_track(source, track, token, artist)?;
+    }
+    write.remove_tracks(&work.removed)?;
+    report.removed += work.removed.len();
+    Ok(())
 }
 
 /// An error and its sources, joined with `: `.

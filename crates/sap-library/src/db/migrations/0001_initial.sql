@@ -115,7 +115,7 @@ CREATE TABLE filter_history (
 ) STRICT;
 
 CREATE INDEX tracks_album ON tracks (album_id, preferred);
-CREATE INDEX tracks_source ON tracks (source_id);
+CREATE INDEX tracks_source ON tracks (source_id, directory);
 CREATE INDEX tracks_identity ON tracks (identity_key);
 CREATE INDEX tracks_recording ON tracks (recording_id);
 CREATE INDEX tracks_preferred ON tracks (preferred);

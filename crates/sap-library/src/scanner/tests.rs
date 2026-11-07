@@ -94,12 +94,58 @@ impl Setup {
         cancel: &CancelToken,
     ) -> Result<ScanReport, ScanError> {
         let provider = FolderSource::new(self.music.path());
-        scanner.scan(&mut self.db, self.source, &provider, cancel, &mut |_| {})
+        scanner.scan(
+            &mut self.db,
+            self.source,
+            &provider,
+            ScanMode::Incremental,
+            cancel,
+            &mut |_| {},
+        )
+    }
+
+    fn try_scan(&mut self) -> Result<ScanReport, ScanError> {
+        self.scan_with(&Scanner::new(), &CancelToken::new())
     }
 
     fn scan(&mut self) -> ScanReport {
-        self.scan_with(&Scanner::new(), &CancelToken::new())
+        self.try_scan().unwrap()
+    }
+
+    /// Scans, returning the report and the files read, sorted and relative to the folder.
+    fn scan_recording(&mut self, mode: ScanMode) -> (ScanReport, Vec<String>) {
+        let provider = Recording {
+            inner: FolderSource::new(self.music.path()),
+            reads: std::sync::Mutex::new(Vec::new()),
+        };
+        let report = Scanner::new()
+            .scan(
+                &mut self.db,
+                self.source,
+                &provider,
+                mode,
+                &CancelToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+        let root = self.music.path().display().to_string();
+        let mut reads: Vec<String> = provider
+            .reads
+            .into_inner()
             .unwrap()
+            .into_iter()
+            .map(|path| {
+                path.trim_start_matches(&root)
+                    .trim_start_matches('/')
+                    .to_owned()
+            })
+            .collect();
+        reads.sort();
+        (report, reads)
+    }
+
+    fn status(&self) -> SourceStatus {
+        self.reader().sources().unwrap()[0].status
     }
 
     fn reader(&self) -> ReadConn {
@@ -126,6 +172,27 @@ impl Setup {
     }
 }
 
+/// A folder source that records the files it reads.
+struct Recording {
+    inner: FolderSource,
+    reads: std::sync::Mutex<Vec<String>>,
+}
+
+impl SourceProvider for Recording {
+    fn info(&self) -> sap_core::ports::SourceInfo {
+        self.inner.info()
+    }
+
+    fn list(&self, cancel: &CancelToken) -> Result<sap_core::ports::Listing, SourceError> {
+        self.inner.list(cancel)
+    }
+
+    fn read(&self, item: &Locator) -> Result<Track, SourceError> {
+        self.reads.lock().unwrap().push(item.to_string());
+        self.inner.read(item)
+    }
+}
+
 #[test]
 fn a_folder_of_fixtures_becomes_a_library() {
     let mut setup = Setup::new();
@@ -141,7 +208,7 @@ fn a_folder_of_fixtures_becomes_a_library() {
         .copy("audio/unicode.flac", "Unicode/01.flac")
         .copy("images/cover.jpg", "Fixture Artist/Fixture Album/cover.jpg");
     let report = setup.scan();
-    assert_eq!(report.tracks, 6);
+    assert_eq!(report.added, 6);
     assert!(report.failed.is_empty() && report.skipped.is_empty());
 
     let reader = setup.reader();
@@ -233,7 +300,7 @@ fn unreadable_files_are_reported_and_skipped() {
     setup.copy("audio/same-song.flac", "ok.flac");
     fs::write(setup.path("broken.flac"), b"not audio at all").unwrap();
     let report = setup.scan();
-    assert_eq!(report.tracks, 1);
+    assert_eq!(report.added, 1);
     assert_eq!(report.failed.len(), 1);
     let failed = &report.failed[0];
     assert!(failed.location.ends_with("broken.flac"), "{failed:?}");
@@ -251,7 +318,7 @@ fn link_loops_are_reported_and_skipped() {
     setup.copy("audio/same-song.flac", "Album/a.flac");
     std::os::unix::fs::symlink(setup.music.path(), setup.path("Album/Loop")).unwrap();
     let report = setup.scan();
-    assert_eq!(report.tracks, 1);
+    assert_eq!(report.added, 1);
     assert_eq!(report.skipped.len(), 1);
     assert!(matches!(
         report.skipped[0].reason,
@@ -333,6 +400,7 @@ fn a_cancelled_scan_stops_and_keeps_written_batches() {
         &mut setup.db,
         setup.source,
         &provider,
+        ScanMode::Incremental,
         &cancel,
         &mut |progress| {
             if progress.read == 2 {
@@ -359,6 +427,7 @@ fn progress_is_throttled_and_ends_complete() {
             &mut setup.db,
             setup.source,
             &provider,
+            ScanMode::Incremental,
             &CancelToken::new(),
             &mut |progress| reports.push(*progress),
         )
@@ -389,6 +458,7 @@ fn an_unavailable_source_is_an_error() {
         &mut setup.db,
         setup.source,
         &provider,
+        ScanMode::Incremental,
         &CancelToken::new(),
         &mut |_| {},
     );
@@ -411,31 +481,258 @@ fn batches_keep_directories_whole_in_path_order() {
         },
     };
     // Sorted as paths, a subdirectory's files fall between its parent's.
-    let items = [
-        item("/m/a/1.flac"),
-        item("/m/a/sub/1.flac"),
-        item("/m/a/z.flac"),
-        item("/m/b/1.flac"),
-        item("/m/c/1.flac"),
-    ];
-    let paths: Vec<Vec<Vec<String>>> = batches(&items, 2)
+    let plan = ScanPlan {
+        read: vec![
+            item("/m/a/1.flac"),
+            item("/m/a/sub/1.flac"),
+            item("/m/a/z.flac"),
+            item("/m/b/1.flac"),
+        ],
+        removed: vec![(TrackId(7), "/m/c/gone.flac".to_owned())],
+        ..ScanPlan::default()
+    };
+    let batches: Vec<Vec<(String, usize, usize)>> = batches(directories(&plan), 2)
         .into_iter()
         .map(|batch| {
             batch
                 .into_iter()
-                .map(|dir| dir.iter().map(|item| item.locator.to_string()).collect())
+                .map(|(dir, work)| {
+                    (
+                        dir.display().to_string(),
+                        work.read.len(),
+                        work.removed.len(),
+                    )
+                })
                 .collect()
         })
         .collect();
     assert_eq!(
-        paths,
+        batches,
         [
-            vec![vec!["/m/a/1.flac".to_owned(), "/m/a/z.flac".to_owned()]],
-            vec![
-                vec!["/m/a/sub/1.flac".to_owned()],
-                vec!["/m/b/1.flac".to_owned()]
-            ],
-            vec![vec!["/m/c/1.flac".to_owned()]],
+            vec![("/m/a".to_owned(), 2, 0)],
+            vec![("/m/a/sub".to_owned(), 1, 0), ("/m/b".to_owned(), 1, 0)],
+            vec![("/m/c".to_owned(), 0, 1)],
         ]
     );
+}
+
+#[test]
+fn rescans_read_only_what_changed() {
+    let mut setup = Setup::new();
+    setup
+        .copy("audio/same-song.flac", "A/1.flac")
+        .copy("audio/same-song.flac", "A/2.flac")
+        .copy("audio/same-song.flac", "A/3.flac")
+        .copy("audio/mono.mp3", "B/1.mp3");
+    let (report, reads) = setup.scan_recording(ScanMode::Incremental);
+    assert_eq!((report.added, report.unchanged), (4, 0));
+    assert_eq!(reads.len(), 4);
+
+    let (report, reads) = setup.scan_recording(ScanMode::Incremental);
+    assert_eq!((report.added, report.updated, report.removed), (0, 0, 0));
+    assert_eq!(report.unchanged, 4);
+    assert_eq!(
+        reads,
+        Vec::<String>::new(),
+        "nothing changed, so nothing is read"
+    );
+
+    // Touch one, replace one, delete one, add one.
+    let later = SystemTime::now() + Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(setup.path("A/1.flac"))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    setup.copy("audio/chirp.flac", "A/2.flac");
+    fs::remove_file(setup.path("A/3.flac")).unwrap();
+    setup.copy("audio/unicode.flac", "C/1.flac");
+    let (report, reads) = setup.scan_recording(ScanMode::Incremental);
+    assert_eq!(reads, ["A/1.flac", "A/2.flac", "C/1.flac"]);
+    assert_eq!(
+        (
+            report.added,
+            report.updated,
+            report.removed,
+            report.unchanged
+        ),
+        (1, 2, 1, 1)
+    );
+    let mut titles: Vec<String> = setup
+        .reader()
+        .track_rows(&TrackSet::AllAlbums(ArtistScope::All), &Browse::default())
+        .unwrap()
+        .into_iter()
+        .map(|row| row.title)
+        .collect();
+    titles.sort();
+    assert_eq!(
+        titles,
+        ["Chirp", "Mono", "Same Song", "Ünïcödé Sóng ★ 東京 🎵"]
+    );
+}
+
+#[test]
+fn a_full_rescan_reads_everything() {
+    let mut setup = Setup::new();
+    setup
+        .copy("audio/same-song.flac", "A/1.flac")
+        .copy("audio/mono.mp3", "B/1.mp3");
+    setup.scan();
+    let (report, reads) = setup.scan_recording(ScanMode::Full);
+    assert_eq!(reads, ["A/1.flac", "B/1.mp3"]);
+    assert_eq!((report.updated, report.unchanged), (2, 0));
+}
+
+#[test]
+fn album_artists_follow_a_changed_sibling() {
+    let mut setup = Setup::new();
+    setup
+        .tagged("X/1.flac", "A", "X", None, false)
+        .tagged("X/2.flac", "A", "X", None, false);
+    setup.scan();
+    assert_eq!(setup.albums(), ["A / X"]);
+
+    setup.tagged("X/3.flac", "B", "X", None, false);
+    let (_, reads) = setup.scan_recording(ScanMode::Incremental);
+    assert_eq!(reads, ["X/3.flac"], "the siblings come from their rows");
+    assert_eq!(setup.albums(), [format!("{VARIOUS_ARTISTS} / X")]);
+    assert_eq!(setup.count("albums"), 1, "the old album is gone");
+
+    fs::remove_file(setup.path("X/3.flac")).unwrap();
+    setup.scan();
+    assert_eq!(setup.albums(), ["A / X"]);
+    let artists: Vec<String> = setup
+        .reader()
+        .artists(ArtistView::Track, &Browse::default())
+        .unwrap()
+        .into_iter()
+        .map(|artist| artist.name)
+        .collect();
+    assert_eq!(artists, ["A"]);
+    assert_eq!(setup.count("artists"), 1, "B and Various Artists are gone");
+}
+
+#[test]
+fn an_unmounted_source_keeps_its_tracks() {
+    let mut setup = Setup::new();
+    setup.copy("audio/same-song.flac", "A/1.flac");
+    setup.scan();
+    assert_eq!(setup.status(), SourceStatus::Ok);
+
+    let parked = setup.music.path().with_extension("away");
+    fs::rename(setup.music.path(), &parked).unwrap();
+    let result = setup.try_scan();
+    fs::rename(&parked, setup.music.path()).unwrap();
+    assert!(
+        matches!(
+            result,
+            Err(ScanError::Source(SourceError::Unavailable { .. }))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(setup.count("tracks"), 1);
+    assert_eq!(setup.status(), SourceStatus::Missing);
+
+    let report = setup.scan();
+    assert_eq!((report.unchanged, report.removed), (1, 0));
+    assert_eq!(setup.status(), SourceStatus::Ok);
+}
+
+#[test]
+fn an_emptied_mount_point_keeps_its_tracks() {
+    let mut setup = Setup::new();
+    setup.copy("audio/same-song.flac", "A/1.flac");
+    setup.scan();
+    fs::remove_dir_all(setup.path("A")).unwrap();
+    let result = setup.try_scan();
+    assert!(
+        matches!(result, Err(ScanError::Emptied { tracks: 1, .. })),
+        "{result:?}"
+    );
+    assert!(result.unwrap_err().to_string().contains("is it mounted?"));
+    assert_eq!(setup.count("tracks"), 1);
+    assert_eq!(setup.status(), SourceStatus::Missing);
+}
+
+#[test]
+fn a_cancelled_scan_restores_the_status() {
+    let mut setup = Setup::new();
+    setup.copy("audio/same-song.flac", "A/1.flac");
+    setup.scan();
+    fs::remove_dir_all(setup.path("A")).unwrap();
+    assert!(setup.try_scan().is_err());
+    assert_eq!(setup.status(), SourceStatus::Missing);
+
+    setup.copy("audio/same-song.flac", "A/1.flac");
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    assert!(matches!(
+        setup.scan_with(&Scanner::new(), &cancel),
+        Err(ScanError::Cancelled)
+    ));
+    assert_eq!(setup.status(), SourceStatus::Missing);
+}
+
+#[test]
+fn the_source_is_scanning_meanwhile() {
+    let mut setup = Setup::new();
+    setup.copy("audio/same-song.flac", "A/1.flac");
+    let reader = setup.reader();
+    let provider = FolderSource::new(setup.music.path());
+    let mut seen = Vec::new();
+    Scanner::new()
+        .scan(
+            &mut setup.db,
+            setup.source,
+            &provider,
+            ScanMode::Incremental,
+            &CancelToken::new(),
+            &mut |_| seen.push(reader.sources().unwrap()[0].status),
+        )
+        .unwrap();
+    assert!(seen.len() >= 2, "at the start and the end: {seen:?}");
+    assert!(
+        seen.iter().all(|status| *status == SourceStatus::Scanning),
+        "{seen:?}"
+    );
+    assert_eq!(setup.status(), SourceStatus::Ok);
+}
+
+#[cfg(unix)]
+#[test]
+fn rows_under_an_unreadable_directory_are_kept() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut setup = Setup::new();
+    setup
+        .copy("audio/same-song.flac", "Open/1.flac")
+        .copy("audio/same-song.flac", "Locked/1.flac");
+    setup.scan();
+    let locked = setup.path("Locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable_anyway = fs::read_dir(&locked).is_ok();
+    let report = setup.try_scan();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if !readable_anyway {
+        let report = report.unwrap();
+        assert_eq!((report.removed, report.unchanged), (0, 1));
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(setup.count("tracks"), 2);
+    }
+}
+
+#[test]
+fn a_changed_file_that_no_longer_reads_keeps_its_row() {
+    let mut setup = Setup::new();
+    setup.copy("audio/same-song.flac", "A/1.flac");
+    setup.scan();
+    fs::write(setup.path("A/1.flac"), b"truncated by a failed copy").unwrap();
+    let report = setup.scan();
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!((report.updated, report.removed), (0, 0));
+    assert_eq!(setup.count("tracks"), 1);
+    // Its old token is kept, so the next scan tries again.
+    assert_eq!(setup.scan().failed.len(), 1);
 }

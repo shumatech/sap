@@ -20,4 +20,4 @@ pub use db::{DbError, LibraryDb};
 pub use read::ReadConn;
 pub use scanner::{Failed, ScanError, ScanProgress, ScanReport, Scanner};
 pub use tags::{TagError, TagReader};
-pub use write::WriteConn;
+pub use write::{Stored, WriteConn};

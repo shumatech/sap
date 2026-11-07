@@ -241,21 +241,10 @@ impl ReadConn {
 
     /// Fills each track's credited artists from `track_artists`.
     fn fill_credits(&self, fetched: &mut [Fetched]) -> Result<(), DbError> {
-        let ids = fetched
-            .iter()
-            .filter_map(|f| f.track.id.map(|id| id.0.to_string()))
-            .collect::<Vec<_>>();
-        let mut statement = self.conn.prepare_cached(
-            "SELECT ta.track_id, ar.name FROM track_artists ta \
-             JOIN artists ar ON ar.id = ta.artist_id \
-             WHERE ta.track_id IN (SELECT value FROM json_each(?1)) \
-             ORDER BY ta.track_id, ta.position",
+        let mut credits = credits(
+            &self.conn,
+            fetched.iter().filter_map(|f| f.track.id.map(|id| id.0)),
         )?;
-        let mut rows = statement.query([format!("[{}]", ids.join(","))])?;
-        let mut credits: HashMap<i64, Vec<String>> = HashMap::new();
-        while let Some(row) = rows.next()? {
-            credits.entry(row.get(0)?).or_default().push(row.get(1)?);
-        }
         for f in fetched {
             if let Some(names) = f.track.id.and_then(|id| credits.remove(&id.0)) {
                 f.track.artists = names;
@@ -427,19 +416,39 @@ fn count(row: &Row<'_>, index: usize) -> rusqlite::Result<u64> {
     Ok(row.get::<_, i64>(index)?.unsigned_abs())
 }
 
-/// The `tracks` columns [`track_from_row`] reads, in order.
-const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
+/// Each track's credited artists, in tag order, by track id.
+pub(crate) fn credits(
+    conn: &Connection,
+    ids: impl Iterator<Item = i64>,
+) -> Result<HashMap<i64, Vec<String>>, DbError> {
+    let ids: Vec<String> = ids.map(|id| id.to_string()).collect();
+    let mut statement = conn.prepare_cached(
+        "SELECT ta.track_id, ar.name FROM track_artists ta \
+         JOIN artists ar ON ar.id = ta.artist_id \
+         WHERE ta.track_id IN (SELECT value FROM json_each(?1)) \
+         ORDER BY ta.track_id, ta.position",
+    )?;
+    let mut rows = statement.query([format!("[{}]", ids.join(","))])?;
+    let mut credits: HashMap<i64, Vec<String>> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        credits.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(credits)
+}
+
+/// The `tracks` columns [`track_from_row`] reads, in order, for a query aliasing `tracks` as `t`.
+pub(crate) const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
     t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
     t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
     t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
     t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id";
 
 /// How many columns [`TRACK_COLUMNS`] has.
-const TRACK_COLUMN_COUNT: usize = 29;
+pub(crate) const TRACK_COLUMN_COUNT: usize = 29;
 
 /// A track from the first [`TRACK_COLUMN_COUNT`] columns of `row`. Its credited artists are
 /// filled in separately.
-fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
+pub(crate) fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
     let codec: String = row.get(18)?;
     let bitrate_mode: String = row.get(19)?;
     let channels: Option<String> = row.get(23)?;
