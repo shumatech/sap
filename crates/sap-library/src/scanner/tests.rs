@@ -805,3 +805,66 @@ fn json_list(ids: &[i64]) -> String {
     let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
     format!("[{}]", ids.join(","))
 }
+
+#[test]
+#[ignore = "needs the sample library (cargo xtask sample-library)"]
+fn sample_overlap_copies_replace_the_lossy_tracks() {
+    let testdata = sap_fixtures::testdata_dir();
+    let data = tempfile::tempdir().unwrap();
+    let mut db = LibraryDb::open(&data.path().join("library.db")).unwrap();
+    let add_and_scan = |db: &mut LibraryDb, tree: &str| {
+        let location = testdata.join(tree);
+        let write = db.write().unwrap();
+        let id = write
+            .add_source(
+                "folder",
+                tree,
+                &location.display().to_string(),
+                SystemTime::UNIX_EPOCH,
+            )
+            .unwrap();
+        write.commit().unwrap();
+        Scanner::new()
+            .scan(
+                db,
+                id,
+                &FolderSource::new(&location),
+                ScanMode::Incremental,
+                &CancelToken::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+    };
+    let shown = |db: &LibraryDb| {
+        let reader = ReadConn::open(db.path().unwrap(), Vec::new()).unwrap();
+        let albums = reader
+            .albums(ArtistScope::All, &Browse::default())
+            .unwrap()
+            .len();
+        let tracks = reader
+            .tracks(&TrackSet::AllAlbums(ArtistScope::All), &Browse::default())
+            .unwrap();
+        (albums, tracks, reader.sources().unwrap())
+    };
+
+    let music = add_and_scan(&mut db, "music");
+    assert_eq!(music.failed, []);
+    let (albums, tracks, _) = shown(&db);
+
+    let overlap = add_and_scan(&mut db, "overlap");
+    assert_eq!(overlap.added, 4);
+    let (albums_after, tracks_after, sources) = shown(&db);
+    assert_eq!(albums_after, albums, "the FLAC copies joined their albums");
+    assert_eq!(
+        tracks_after.len(),
+        tracks.len(),
+        "and replaced tracks instead of adding"
+    );
+    let flac: Vec<&Track> = tracks_after
+        .iter()
+        .filter(|track| track.audio.codec == Codec::Flac)
+        .collect();
+    assert_eq!(flac.len(), 4, "the lossless copies are the ones shown");
+    let hidden: Vec<u64> = sources.iter().map(|source| source.hidden_count).collect();
+    assert_eq!(hidden, [4, 0]);
+}

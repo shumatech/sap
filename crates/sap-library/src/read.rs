@@ -201,9 +201,9 @@ impl ReadConn {
         };
         let sql = format!(
             "SELECT {TRACK_COLUMNS}, al.id, al.title, al.sort_title, al.year, ar.name, \
-               CASE WHEN t.preferred = 1 AND t.identity_key IS NOT NULL THEN \
+               CASE WHEN t.preferred = 1 AND t.copy_group IS NOT NULL THEN \
                  (SELECT count(*) FROM tracks o \
-                  WHERE o.identity_key = t.identity_key AND o.preferred = 0) \
+                  WHERE o.copy_group = t.copy_group AND o.preferred = 0) \
                ELSE 0 END \
              FROM tracks t JOIN albums al ON al.id = t.album_id \
              JOIN artists ar ON ar.id = al.artist_id \

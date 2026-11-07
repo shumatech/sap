@@ -8,6 +8,7 @@
 
 pub mod album_artist;
 pub mod db;
+mod dedup;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 mod read;

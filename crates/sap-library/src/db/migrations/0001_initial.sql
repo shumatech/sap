@@ -64,6 +64,8 @@ CREATE TABLE tracks (
     -- The sortable quality score; within a group of copies, exactly one is preferred.
     quality             INTEGER NOT NULL,
     preferred           INTEGER NOT NULL DEFAULT 1 CHECK (preferred IN (0, 1)),
+    -- In a group of two or more copies, the preferred copy's id; NULL for a track with no copies.
+    copy_group          INTEGER,
     -- The tags as written.
     title               TEXT,
     artist              TEXT,
@@ -119,6 +121,7 @@ CREATE INDEX tracks_source ON tracks (source_id, directory);
 CREATE INDEX tracks_identity ON tracks (identity_key);
 CREATE INDEX tracks_recording ON tracks (recording_id);
 CREATE INDEX tracks_preferred ON tracks (preferred);
+CREATE INDEX tracks_copy_group ON tracks (copy_group);
 CREATE INDEX tracks_genre ON tracks (genre COLLATE NOCASE);
 CREATE INDEX tracks_year ON tracks (year);
 CREATE INDEX track_artists_artist ON track_artists (artist_id);

@@ -33,6 +33,7 @@ pub use crate::album_artist::VARIOUS_ARTISTS;
 use crate::db::{DbError, LibraryDb};
 use crate::read::ReadConn;
 use crate::sources::FOLDER_KIND;
+use crate::write::WriteConn;
 
 /// When the fixture's sources were added.
 const ADDED_AT: SystemTime = SystemTime::UNIX_EPOCH;
@@ -108,6 +109,12 @@ impl LibraryFixture {
         let id = ok(write.put_track(source, &track, token, &album_artist));
         ok(write.commit());
         id
+    }
+
+    /// A write transaction, for changes the fixture doesn't wrap. Committing it re-ranks the
+    /// duplicates it touched.
+    pub fn write(&mut self) -> WriteConn<'_> {
+        ok(self.db.write())
     }
 
     /// Marks a copy as preferred or as a hidden alternate.

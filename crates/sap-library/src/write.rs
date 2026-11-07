@@ -3,6 +3,7 @@
 
 //! [`WriteConn`]: changes to the library, in one transaction.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::SystemTime;
 
@@ -13,6 +14,7 @@ use sap_core::ports::ChangeToken;
 
 use crate::album_artist::AlbumArtist;
 use crate::db::{DbError, LibraryDb, columns};
+use crate::dedup::{self, Touched};
 use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
 
 /// A track row as a rescan compares it with the listing.
@@ -73,15 +75,18 @@ impl LibraryDb {
     pub fn write(&mut self) -> Result<WriteConn<'_>, DbError> {
         Ok(WriteConn {
             tx: self.conn_mut().transaction()?,
+            touched: RefCell::new(Touched::default()),
         })
     }
 }
 
 /// Changes to the library in one transaction, from [`LibraryDb::write`]. Dropping it without
-/// [`WriteConn::commit`] discards them.
+/// [`WriteConn::commit`] discards them. Changes to tracks are recorded so that committing
+/// re-ranks the duplicates they affect (DESIGN.md §3.10).
 #[derive(Debug)]
 pub struct WriteConn<'db> {
     tx: Transaction<'db>,
+    touched: RefCell<Touched>,
 }
 
 impl WriteConn<'_> {
@@ -141,6 +146,9 @@ impl WriteConn<'_> {
         let Locator::File(path) = &track.locator;
         let identity = TrackIdentity::of(track);
         let directory = path.parent().map(columns::path_text).transpose()?;
+        // A replaced row's old group loses a copy, and its new group gains one.
+        self.touch_where("t.locator = ?1", columns::path_text(path)?)?;
+        self.touched.borrow_mut().add_identity(&identity);
         let track_id: i64 = self.tx.prepare_cached(&upsert_track_sql())?.query_row(
             params![
                 source.0,
@@ -234,6 +242,7 @@ impl WriteConn<'_> {
     ///
     /// SQLite fails.
     pub fn remove_source(&self, source: SourceId) -> Result<(), DbError> {
+        self.touch_where("t.source_id = ?1", source.0)?;
         // Tracks and their credits go with it (`ON DELETE CASCADE`).
         self.tx
             .execute("DELETE FROM sources WHERE id = ?1", [source.0])?;
@@ -267,6 +276,8 @@ impl WriteConn<'_> {
             "DELETE FROM sources WHERE id IN (SELECT value FROM json_each(?2)) AND id != ?1",
             params![into.0, list],
         )?;
+        // The source priorities of these copies changed.
+        self.touch_where("t.source_id = ?1", into.0)?;
         self.renumber_priorities()
     }
 
@@ -352,9 +363,11 @@ impl WriteConn<'_> {
     /// SQLite fails.
     pub fn remove_tracks(&self, ids: &[TrackId]) -> Result<(), DbError> {
         let list: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
+        let list = format!("[{}]", list.join(","));
+        self.touch_where("t.id IN (SELECT value FROM json_each(?1))", list.as_str())?;
         self.tx
             .prepare_cached("DELETE FROM tracks WHERE id IN (SELECT value FROM json_each(?1))")?
-            .execute([format!("[{}]", list.join(","))])?;
+            .execute([list])?;
         Ok(())
     }
 
@@ -468,7 +481,22 @@ impl WriteConn<'_> {
     ///
     /// SQLite can't commit.
     pub fn commit(self) -> Result<(), DbError> {
+        dedup::rerank(&self.tx, self.touched.take())?;
         Ok(self.tx.commit()?)
+    }
+
+    /// Records the identities of the tracks matching `condition` (on `tracks t`, with `?1`
+    /// bound to `value`) as touched.
+    fn touch_where(&self, condition: &str, value: impl rusqlite::ToSql) -> Result<(), DbError> {
+        let mut statement = self.tx.prepare_cached(&format!(
+            "SELECT DISTINCT t.identity_key, t.recording_id FROM tracks t WHERE {condition}"
+        ))?;
+        let mut rows = statement.query([value])?;
+        let mut touched = self.touched.borrow_mut();
+        while let Some(row) = rows.next()? {
+            touched.add(row.get(0)?, row.get(1)?);
+        }
+        Ok(())
     }
 
     /// The artist row for `name`, adding it if needed. A sort name fills in one that's missing.
