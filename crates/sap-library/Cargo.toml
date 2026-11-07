@@ -10,7 +10,19 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# `LibraryFixture`, for other crates' tests.
+test-support = ["dep:tempfile"]
+
 [dependencies]
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+sap-core.workspace = true
+thiserror.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

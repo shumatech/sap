@@ -5,3 +5,9 @@
 //!
 //! SQLite schema and queries, source adapters and scanning, tag reading, duplicate resolution,
 //! artwork lookup and the playlist store.
+
+pub mod db;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixture;
+
+pub use db::{DbError, LibraryDb};

@@ -33,6 +33,10 @@ ratatui = "0.30.2"
 # For kitty, sixel and iTerm2 only: no chafa and no image defaults (DESIGN.md §5.2).
 ratatui-image = { version = "11.1.0", default-features = false, features = ["crossterm"] }
 rustix = { version = "1.1.6", features = ["event", "termios"] }
+# SQLite is compiled in, so there is no system library to match (DESIGN.md §5.2).
+# 0.40, not 0.41: rusqlite_migration 2.6 needs 0.40.
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite_migration = "2.6.0"
 serde = { version = "1.0.229", features = ["derive"] }
 # Reports the config keys sap doesn't know, so they warn instead of failing.
 serde_ignored = "0.1.14"

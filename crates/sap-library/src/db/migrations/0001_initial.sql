@@ -1,0 +1,126 @@
+-- Copyright (c) 2026 Scott Shumate
+-- SPDX-License-Identifier: MIT
+
+-- The library schema, version 1 (DESIGN.md §4.7). Times are nanoseconds since the Unix epoch.
+
+-- Where music comes from: folders in v1.
+CREATE TABLE sources (
+    id           INTEGER PRIMARY KEY,
+    kind         TEXT    NOT NULL,
+    name         TEXT    NOT NULL,
+    -- A path or URI.
+    location     TEXT    NOT NULL UNIQUE,
+    -- The order in the Sources list, and the last tie-breaker between duplicate copies.
+    priority     INTEGER NOT NULL,
+    -- Kind-specific settings as JSON.
+    settings     TEXT    NOT NULL DEFAULT '{}',
+    added_at     INTEGER NOT NULL,
+    last_scan_at INTEGER,
+    status       TEXT    NOT NULL DEFAULT 'ok'
+                 CHECK (status IN ('ok', 'scanning', 'missing', 'error'))
+) STRICT;
+
+-- Album artists and track artists alike: one row per artist across every source.
+CREATE TABLE artists (
+    id         INTEGER PRIMARY KEY,
+    -- The normalized name, so `Pink Floyd` and `pink floyd` are one artist.
+    key        TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    -- From the sort tags; NULL without one, when sorting skips ignored articles instead.
+    sort_name  TEXT,
+    -- Found on demand.
+    image_path TEXT
+) STRICT;
+
+CREATE TABLE albums (
+    id                  INTEGER PRIMARY KEY,
+    -- The album identity (§4.7), so copies from several sources are one album.
+    key                 TEXT    NOT NULL UNIQUE,
+    -- The album artist.
+    artist_id           INTEGER NOT NULL REFERENCES artists (id),
+    title               TEXT    NOT NULL,
+    sort_title          TEXT,
+    year                INTEGER,
+    -- Found on demand: NULL until the art resolver has looked.
+    art_path            TEXT,
+    art_source          TEXT    CHECK (art_source IN ('file', 'embedded', 'none')),
+    mb_release_group_id TEXT
+) STRICT;
+
+-- One row per file, duplicates included.
+CREATE TABLE tracks (
+    id                  INTEGER PRIMARY KEY,
+    source_id           INTEGER NOT NULL REFERENCES sources (id) ON DELETE CASCADE,
+    album_id            INTEGER NOT NULL REFERENCES albums (id),
+    -- A path or URI.
+    locator             TEXT    NOT NULL UNIQUE,
+    directory           TEXT    NOT NULL,
+    mtime               INTEGER NOT NULL,
+    size                INTEGER NOT NULL,
+    -- Duplicate detection (§3.10): the normalized artist, album and title, and the MusicBrainz
+    -- recording.
+    identity_key        TEXT,
+    recording_id        TEXT,
+    -- The sortable quality score; within a group of copies, exactly one is preferred.
+    quality             INTEGER NOT NULL,
+    preferred           INTEGER NOT NULL DEFAULT 1 CHECK (preferred IN (0, 1)),
+    -- The tags as written.
+    title               TEXT,
+    artist              TEXT,
+    album_artist        TEXT,
+    album               TEXT,
+    genre               TEXT,
+    year                INTEGER,
+    track_no            INTEGER,
+    track_total         INTEGER,
+    disc_no             INTEGER,
+    disc_total          INTEGER,
+    compilation         INTEGER NOT NULL DEFAULT 0 CHECK (compilation IN (0, 1)),
+    sort_artist         TEXT,
+    sort_album_artist   TEXT,
+    sort_album          TEXT,
+    sort_title          TEXT,
+    mb_release_id       TEXT,
+    mb_release_group_id TEXT,
+    rg_track_gain       REAL,
+    rg_album_gain       REAL,
+    -- The encoding.
+    duration_ms         INTEGER,
+    codec               TEXT    NOT NULL,
+    bitrate_mode        TEXT    NOT NULL,
+    bitrate_kbps        INTEGER,
+    sample_rate         INTEGER,
+    bit_depth           INTEGER,
+    channels            TEXT,
+    has_embedded_art    INTEGER NOT NULL DEFAULT 0 CHECK (has_embedded_art IN (0, 1))
+) STRICT;
+
+-- Each artist credited on a track, in tag order. Backs the track-artist view and `artist=`.
+CREATE TABLE track_artists (
+    track_id  INTEGER NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+    artist_id INTEGER NOT NULL REFERENCES artists (id),
+    position  INTEGER NOT NULL,
+    PRIMARY KEY (track_id, position)
+) STRICT, WITHOUT ROWID;
+
+-- Playlist files outside the playlist directory that the user opened.
+CREATE TABLE external_playlists (
+    path     TEXT    PRIMARY KEY,
+    added_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE filter_history (
+    id      INTEGER PRIMARY KEY,
+    query   TEXT    NOT NULL UNIQUE,
+    used_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX tracks_album ON tracks (album_id, preferred);
+CREATE INDEX tracks_source ON tracks (source_id);
+CREATE INDEX tracks_identity ON tracks (identity_key);
+CREATE INDEX tracks_recording ON tracks (recording_id);
+CREATE INDEX tracks_preferred ON tracks (preferred);
+CREATE INDEX tracks_genre ON tracks (genre COLLATE NOCASE);
+CREATE INDEX tracks_year ON tracks (year);
+CREATE INDEX track_artists_artist ON track_artists (artist_id);
+CREATE INDEX albums_artist ON albums (artist_id);

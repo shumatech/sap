@@ -90,6 +90,7 @@ pub(crate) fn rule_for(path: &Path) -> Option<Rule> {
     match extension.as_str() {
         "rs" => Some(Rule::Require(CommentStyle::Line("//"))),
         "toml" | "yml" | "yaml" | "sh" => Some(HASH),
+        "sql" => Some(Rule::Require(CommentStyle::Line("--"))),
         "md" => Some(Rule::Require(CommentStyle::Block {
             open: "<!--",
             close: "-->",
@@ -409,6 +410,10 @@ mod tests {
             (".gitattributes", Some(Rule::Require(HASH))),
             ("ci/check.yml", Some(Rule::Require(HASH))),
             ("scripts/run.sh", Some(Rule::Require(HASH))),
+            (
+                "crates/sap-library/src/db/migrations/0001.sql",
+                Some(Rule::Require(CommentStyle::Line("--"))),
+            ),
             ("DESIGN.md", Some(Rule::Require(MARKDOWN))),
             ("README.MD", Some(Rule::Require(MARKDOWN))),
             ("Cargo.lock", Some(Rule::Skip)),

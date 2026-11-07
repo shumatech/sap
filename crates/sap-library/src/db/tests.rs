@@ -1,0 +1,194 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use rusqlite::params;
+
+use super::*;
+
+fn tables(db: &LibraryDb) -> Vec<String> {
+    let mut statement = db
+        .conn()
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn pragma<T: rusqlite::types::FromSql>(db: &LibraryDb, name: &str) -> T {
+    db.conn()
+        .pragma_query_value(None, name, |row| row.get(0))
+        .unwrap()
+}
+
+/// A source, an artist and an album, for tests that need a track's parents.
+fn parents(db: &LibraryDb) {
+    db.conn()
+        .execute_batch(
+            "INSERT INTO sources (id, kind, name, location, priority, added_at) \
+             VALUES (1, 'folder', 'Music', '/music', 1, 0);
+             INSERT INTO artists (id, key, name) VALUES (1, 'a', 'A');
+             INSERT INTO albums (id, key, artist_id, title) VALUES (1, 'a b', 1, 'B');",
+        )
+        .unwrap();
+}
+
+fn insert_track(db: &LibraryDb, source: i64, locator: &str) -> rusqlite::Result<usize> {
+    db.conn().execute(
+        "INSERT INTO tracks (source_id, album_id, locator, directory, mtime, size, quality, \
+         codec, bitrate_mode) VALUES (?1, 1, ?2, '/music', 0, 0, 0, 'flac', 'unknown')",
+        params![source, locator],
+    )
+}
+
+#[test]
+fn the_migrations_are_valid() {
+    migrations().validate().unwrap();
+}
+
+#[test]
+fn a_new_database_has_the_whole_schema() {
+    let db = LibraryDb::open_in_memory().unwrap();
+    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.path(), None);
+    assert_eq!(
+        tables(&db),
+        [
+            "albums",
+            "artists",
+            "external_playlists",
+            "filter_history",
+            "sources",
+            "track_artists",
+            "tracks"
+        ]
+    );
+    assert!(pragma::<bool>(&db, "foreign_keys"));
+}
+
+#[test]
+fn opening_again_keeps_the_data_and_the_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deep/er/library.db");
+    {
+        let db = LibraryDb::open(&path).unwrap();
+        assert_eq!(db.path(), Some(path.as_path()));
+        assert_eq!(pragma::<String>(&db, "journal_mode"), "wal");
+        assert_eq!(pragma::<i64>(&db, "synchronous"), 1, "NORMAL");
+        parents(&db);
+    }
+    let db = LibraryDb::open(&path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), 1);
+    let sources: i64 = db
+        .conn()
+        .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(sources, 1);
+    assert!(pragma::<bool>(&db, "foreign_keys"));
+}
+
+#[test]
+fn a_database_from_a_newer_sap_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    LibraryDb::open(&path)
+        .unwrap()
+        .conn()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    let error = LibraryDb::open(&path).unwrap_err();
+    assert!(matches!(error, DbError::TooNew), "{error:?}");
+    assert!(error.to_string().contains("newer version of sap"));
+}
+
+#[test]
+fn a_file_that_isnt_a_database_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    fs::write(
+        &path,
+        "not a database, but long enough to have a header ".repeat(20),
+    )
+    .unwrap();
+    assert!(matches!(
+        LibraryDb::open(&path).unwrap_err(),
+        DbError::Sqlite(_)
+    ));
+}
+
+#[test]
+fn an_uncreatable_directory_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    fs::write(&file, "").unwrap();
+    let error = LibraryDb::open(&file.join("library.db")).unwrap_err();
+    assert!(matches!(error, DbError::Directory { ref path, .. } if *path == file));
+}
+
+#[test]
+fn foreign_keys_are_enforced() {
+    let db = LibraryDb::open_in_memory().unwrap();
+    parents(&db);
+    assert!(insert_track(&db, 2, "/elsewhere/a.flac").is_err());
+    insert_track(&db, 1, "/music/a.flac").unwrap();
+    assert!(
+        db.conn()
+            .execute("DELETE FROM albums WHERE id = 1", [])
+            .is_err(),
+        "an album with tracks can't go"
+    );
+}
+
+#[test]
+fn removing_a_source_removes_its_tracks_and_credits() {
+    let db = LibraryDb::open_in_memory().unwrap();
+    parents(&db);
+    insert_track(&db, 1, "/music/a.flac").unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO track_artists (track_id, artist_id, position) VALUES (1, 1, 0)",
+            [],
+        )
+        .unwrap();
+    db.conn()
+        .execute("DELETE FROM sources WHERE id = 1", [])
+        .unwrap();
+    let count = |table: &str| -> i64 {
+        db.conn()
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(count("tracks"), 0);
+    assert_eq!(count("track_artists"), 0);
+    assert_eq!(count("artists"), 1, "artists are cleaned up by the writer");
+}
+
+#[test]
+fn constraints_reject_bad_rows() {
+    let db = LibraryDb::open_in_memory().unwrap();
+    parents(&db);
+    insert_track(&db, 1, "/music/a.flac").unwrap();
+    assert!(
+        insert_track(&db, 1, "/music/a.flac").is_err(),
+        "locators are unique"
+    );
+    let rejected = |sql: &str| db.conn().execute(sql, []).is_err();
+    assert!(rejected("UPDATE sources SET status = 'gone'"));
+    assert!(rejected("UPDATE tracks SET preferred = 2"));
+    assert!(rejected("UPDATE albums SET art_source = 'web'"));
+    assert!(
+        rejected("UPDATE tracks SET year = 'nineteen'"),
+        "tables are strict"
+    );
+    assert!(rejected(
+        "INSERT INTO sources (kind, name, location, priority, added_at) \
+         VALUES ('folder', 'Again', '/music', 2, 0)"
+    ));
+    assert!(rejected(
+        "INSERT INTO artists (key, name) VALUES ('a', 'a')"
+    ));
+}
