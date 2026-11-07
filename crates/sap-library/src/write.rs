@@ -1,0 +1,258 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! [`WriteConn`]: changes to the library, in one transaction.
+
+use std::time::SystemTime;
+
+use rusqlite::{Transaction, params};
+use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
+use sap_core::model::{Locator, SourceId, Track, TrackId};
+use sap_core::ports::ChangeToken;
+
+use crate::album_artist::AlbumArtist;
+use crate::db::{DbError, LibraryDb, columns};
+
+/// Separates the parts of an album key.
+const SEPARATOR: char = '\u{1F}';
+
+/// The `tracks` columns [`WriteConn::put_track`] writes, after `source_id` and `album_id`.
+const TRACK_COLUMNS: [&str; 33] = [
+    "locator",
+    "directory",
+    "mtime",
+    "size",
+    "identity_key",
+    "recording_id",
+    "quality",
+    "title",
+    "artist",
+    "album_artist",
+    "album",
+    "genre",
+    "year",
+    "track_no",
+    "track_total",
+    "disc_no",
+    "disc_total",
+    "compilation",
+    "sort_artist",
+    "sort_album_artist",
+    "sort_album",
+    "sort_title",
+    "mb_release_id",
+    "mb_release_group_id",
+    "rg_track_gain",
+    "rg_album_gain",
+    "duration_ms",
+    "codec",
+    "bitrate_mode",
+    "bitrate_kbps",
+    "sample_rate",
+    "bit_depth",
+    "channels",
+];
+
+impl LibraryDb {
+    /// Starts a transaction for changes. Nothing is saved until [`WriteConn::commit`].
+    ///
+    /// # Errors
+    ///
+    /// SQLite can't start the transaction.
+    pub fn write(&mut self) -> Result<WriteConn<'_>, DbError> {
+        Ok(WriteConn {
+            tx: self.conn_mut().transaction()?,
+        })
+    }
+}
+
+/// Changes to the library in one transaction, from [`LibraryDb::write`]. Dropping it without
+/// [`WriteConn::commit`] discards them.
+#[derive(Debug)]
+pub struct WriteConn<'db> {
+    tx: Transaction<'db>,
+}
+
+impl WriteConn<'_> {
+    /// Adds a source after the existing ones.
+    ///
+    /// # Errors
+    ///
+    /// The location is already a source, or SQLite fails.
+    pub fn add_source(
+        &self,
+        kind: &str,
+        name: &str,
+        location: &str,
+        added_at: SystemTime,
+    ) -> Result<SourceId, DbError> {
+        let id = self.tx.query_row(
+            "INSERT INTO sources (kind, name, location, priority, added_at) \
+             VALUES (?1, ?2, ?3, (SELECT coalesce(max(priority), 0) + 1 FROM sources), ?4) \
+             RETURNING id",
+            params![kind, name, location, columns::time_ns(added_at)],
+            |row| row.get(0),
+        )?;
+        Ok(SourceId(id))
+    }
+
+    /// Records when `source` was last scanned in full.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn set_scanned(&self, source: SourceId, at: SystemTime) -> Result<(), DbError> {
+        self.tx.execute(
+            "UPDATE sources SET last_scan_at = ?2 WHERE id = ?1",
+            params![source.0, columns::time_ns(at)],
+        )?;
+        Ok(())
+    }
+
+    /// Adds `track` from `source`, or replaces the row with the same locator. Its album, album
+    /// artist and credited artists (`track.artists`) are added as needed; artists and albums are
+    /// shared by normalized name across sources. A new track is preferred; a replaced one keeps
+    /// its flag until duplicates are re-ranked.
+    ///
+    /// # Errors
+    ///
+    /// The track's path isn't UTF-8, or SQLite fails.
+    pub fn put_track(
+        &self,
+        source: SourceId,
+        track: &Track,
+        token: ChangeToken,
+        album_artist: &AlbumArtist,
+    ) -> Result<TrackId, DbError> {
+        let artist_id = self.artist(&album_artist.name, album_artist.sort_name.as_deref())?;
+        let title = track.display_album().unwrap_or_default();
+        let album_key = format!(
+            "{}{SEPARATOR}{}",
+            normalize(&album_artist.name),
+            normalize(&title)
+        );
+        let album_id: i64 = self
+            .tx
+            .prepare_cached(
+                "INSERT INTO albums (key, artist_id, title, sort_title, year, mb_release_group_id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT (key) DO UPDATE SET year = coalesce(albums.year, excluded.year) \
+             RETURNING id",
+            )?
+            .query_row(
+                params![
+                    album_key,
+                    artist_id,
+                    title,
+                    track.sort_album,
+                    track.year,
+                    track.musicbrainz.release_group,
+                ],
+                |row| row.get(0),
+            )?;
+
+        let Locator::File(path) = &track.locator;
+        let identity = TrackIdentity::of(track);
+        let directory = path.parent().map(columns::path_text).transpose()?;
+        let track_id: i64 = self.tx.prepare_cached(&upsert_track_sql())?.query_row(
+            params![
+                source.0,
+                album_id,
+                columns::path_text(path)?,
+                directory.unwrap_or_default(),
+                columns::time_ns(token.modified),
+                i64::try_from(token.size).unwrap_or(i64::MAX),
+                identity.key,
+                identity.recording,
+                QualityScore::of(&track.audio).as_i64(),
+                track.title,
+                track.artist,
+                track.album_artist,
+                track.album,
+                track.genre,
+                track.year,
+                track.track_no,
+                track.track_total,
+                track.disc_no,
+                track.disc_total,
+                track.compilation,
+                track.sort_artist,
+                track.sort_album_artist,
+                track.sort_album,
+                track.sort_title,
+                track.musicbrainz.release,
+                track.musicbrainz.release_group,
+                track.replay_gain.track,
+                track.replay_gain.album,
+                track.duration.map(columns::duration_ms),
+                columns::codec_text(&track.audio.codec),
+                columns::bitrate_mode_text(track.audio.bitrate_mode),
+                track.audio.bitrate_kbps,
+                track.audio.sample_rate,
+                track.audio.bit_depth,
+                track.audio.channels.map(columns::channels_text),
+            ],
+            |row| row.get(0),
+        )?;
+
+        self.tx
+            .prepare_cached("DELETE FROM track_artists WHERE track_id = ?1")?
+            .execute([track_id])?;
+        // A sort tag names one artist, so it only applies when one is credited.
+        let sort = (track.artists.len() == 1)
+            .then_some(track.sort_artist.as_deref())
+            .flatten();
+        for (position, name) in (0_i64..).zip(&track.artists) {
+            let artist_id = self.artist(name, sort)?;
+            self.tx
+                .prepare_cached(
+                    "INSERT INTO track_artists (track_id, artist_id, position) VALUES (?1, ?2, ?3)",
+                )?
+                .execute(params![track_id, artist_id, position])?;
+        }
+        Ok(TrackId(track_id))
+    }
+
+    /// Saves the changes.
+    ///
+    /// # Errors
+    ///
+    /// SQLite can't commit.
+    pub fn commit(self) -> Result<(), DbError> {
+        Ok(self.tx.commit()?)
+    }
+
+    /// The artist row for `name`, adding it if needed. A sort name fills in one that's missing.
+    fn artist(&self, name: &str, sort_name: Option<&str>) -> Result<i64, DbError> {
+        Ok(self
+            .tx
+            .prepare_cached(
+                "INSERT INTO artists (key, name, sort_name) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (key) DO UPDATE SET sort_name = coalesce(sort_name, excluded.sort_name) \
+                 RETURNING id",
+            )?
+            .query_row(params![normalize(name), name, sort_name], |row| row.get(0))?)
+    }
+}
+
+/// `INSERT … ON CONFLICT (locator) DO UPDATE` for every column in [`TRACK_COLUMNS`].
+fn upsert_track_sql() -> String {
+    let columns = TRACK_COLUMNS.join(", ");
+    let values: Vec<String> = (1..=TRACK_COLUMNS.len() + 2)
+        .map(|n| format!("?{n}"))
+        .collect();
+    let updates: Vec<String> = ["source_id", "album_id"]
+        .iter()
+        .chain(&TRACK_COLUMNS[1..])
+        .map(|column| format!("{column} = excluded.{column}"))
+        .collect();
+    format!(
+        "INSERT INTO tracks (source_id, album_id, {columns}) VALUES ({}) \
+         ON CONFLICT (locator) DO UPDATE SET {} RETURNING id",
+        values.join(", "),
+        updates.join(", ")
+    )
+}
+
+#[cfg(test)]
+mod tests;

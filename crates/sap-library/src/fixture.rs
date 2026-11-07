@@ -23,19 +23,16 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use rusqlite::{OptionalExtension as _, params};
-use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
+use rusqlite::params;
 use sap_core::model::{AudioProperties, Codec, Locator, SourceId, Track, TrackId};
+use sap_core::ports::ChangeToken;
 use tempfile::TempDir;
 
-use crate::db::{DbError, LibraryDb, columns};
+use crate::album_artist;
+pub use crate::album_artist::VARIOUS_ARTISTS;
+use crate::db::{DbError, LibraryDb};
 use crate::read::ReadConn;
-
-/// The album artist of a compilation without an album artist tag (DESIGN.md §3.6).
-pub const VARIOUS_ARTISTS: &str = "Various Artists";
-
-/// Separates the parts of an album key.
-const SEPARATOR: char = '\u{1F}';
+use crate::sources::FOLDER_KIND;
 
 /// When the fixture's sources were added.
 const ADDED_AT: SystemTime = SystemTime::UNIX_EPOCH;
@@ -45,7 +42,6 @@ const ADDED_AT: SystemTime = SystemTime::UNIX_EPOCH;
 #[derive(Debug)]
 pub struct LibraryFixture {
     db: LibraryDb,
-    sources: i64,
     _dir: TempDir,
 }
 
@@ -69,11 +65,7 @@ impl LibraryFixture {
             source,
         }));
         let db = ok(LibraryDb::open(&dir.path().join("library.db")));
-        Self {
-            db,
-            sources: 0,
-            _dir: dir,
-        }
+        Self { db, _dir: dir }
     }
 
     /// The database.
@@ -96,116 +88,26 @@ impl LibraryFixture {
 
     /// Adds a folder source, after the ones before it.
     pub fn source(&mut self, name: &str, location: &str) -> SourceId {
-        self.sources += 1;
-        ok(self.db.conn().execute(
-            "INSERT INTO sources (kind, name, location, priority, added_at) \
-             VALUES ('folder', ?1, ?2, ?3, ?4)",
-            params![name, location, self.sources, columns::time_ns(ADDED_AT)],
-        ));
-        SourceId(self.db.conn().last_insert_rowid())
+        let write = ok(self.db.write());
+        let id = ok(write.add_source(FOLDER_KIND, name, location, ADDED_AT));
+        ok(write.commit());
+        id
     }
 
-    /// Adds a track from `source`, with its album, album artist and credited artists
-    /// (`track.artists`). Artists and albums are shared by normalized name across sources. The album artist is the album artist
-    /// tag, then *Various Artists* for a compilation, then the track artist. The track is
-    /// preferred.
+    /// Adds a track from `source` through [`WriteConn::put_track`], as a scan of a directory
+    /// holding only this track would: the album artist is the album artist tag, then *Various
+    /// Artists* for a compilation, then the track artist. The track is preferred.
     pub fn add(&mut self, source: SourceId, track: impl Into<Track>) -> TrackId {
         let track = track.into();
-        let conn = self.db.conn();
-        let (album_artist, album_artist_sort) = match &track.album_artist {
-            Some(name) => (name.as_str(), track.sort_album_artist.as_deref()),
-            None if track.compilation => (VARIOUS_ARTISTS, None),
-            None => (
-                track.artist.as_deref().unwrap_or_default(),
-                track.sort_artist.as_deref(),
-            ),
+        let album_artist = album_artist::resolve(std::slice::from_ref(&track)).remove(0);
+        let token = ChangeToken {
+            size: 0,
+            modified: SystemTime::UNIX_EPOCH,
         };
-        let artist_id = self.artist(album_artist, album_artist_sort);
-        let title = track.display_album().unwrap_or_default();
-        let album_key = format!(
-            "{}{SEPARATOR}{}",
-            normalize(album_artist),
-            normalize(&title)
-        );
-        let album_id: i64 = ok(conn.query_row(
-            "INSERT INTO albums (key, artist_id, title, sort_title, year, mb_release_group_id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
-             ON CONFLICT (key) DO UPDATE SET year = coalesce(albums.year, excluded.year) \
-             RETURNING id",
-            params![
-                album_key,
-                artist_id,
-                title,
-                track.sort_album,
-                track.year,
-                track.musicbrainz.release_group,
-            ],
-            |row| row.get(0),
-        ));
-
-        let Locator::File(path) = &track.locator;
-        let identity = TrackIdentity::of(&track);
-        let directory = path.parent().map(columns::path_text).transpose();
-        ok(conn.execute(
-            "INSERT INTO tracks (source_id, album_id, locator, directory, mtime, size, \
-             identity_key, recording_id, quality, title, artist, album_artist, album, genre, \
-             year, track_no, track_total, disc_no, disc_total, compilation, sort_artist, \
-             sort_album_artist, sort_album, sort_title, mb_release_id, mb_release_group_id, \
-             rg_track_gain, rg_album_gain, duration_ms, codec, bitrate_mode, bitrate_kbps, \
-             sample_rate, bit_depth, channels) \
-             VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
-             ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, \
-             ?32, ?33)",
-            params![
-                source.0,
-                album_id,
-                ok(columns::path_text(path)),
-                ok(directory).unwrap_or_default(),
-                identity.key,
-                identity.recording,
-                QualityScore::of(&track.audio).as_i64(),
-                track.title,
-                track.artist,
-                track.album_artist,
-                track.album,
-                track.genre,
-                track.year,
-                track.track_no,
-                track.track_total,
-                track.disc_no,
-                track.disc_total,
-                track.compilation,
-                track.sort_artist,
-                track.sort_album_artist,
-                track.sort_album,
-                track.sort_title,
-                track.musicbrainz.release,
-                track.musicbrainz.release_group,
-                track.replay_gain.track,
-                track.replay_gain.album,
-                track.duration.map(columns::duration_ms),
-                columns::codec_text(&track.audio.codec),
-                columns::bitrate_mode_text(track.audio.bitrate_mode),
-                track.audio.bitrate_kbps,
-                track.audio.sample_rate,
-                track.audio.bit_depth,
-                track.audio.channels.map(columns::channels_text),
-            ],
-        ));
-        let track_id = conn.last_insert_rowid();
-
-        let credited: Vec<&str> = track.artists.iter().map(String::as_str).collect();
-        let sort = (credited.len() == 1)
-            .then_some(track.sort_artist.as_deref())
-            .flatten();
-        for (position, name) in (0_i64..).zip(credited) {
-            let artist_id = self.artist(name, sort);
-            ok(self.db.conn().execute(
-                "INSERT INTO track_artists (track_id, artist_id, position) VALUES (?1, ?2, ?3)",
-                params![track_id, artist_id, position],
-            ));
-        }
-        TrackId(track_id)
+        let write = ok(self.db.write());
+        let id = ok(write.put_track(source, &track, token, &album_artist));
+        ok(write.commit());
+        id
     }
 
     /// Marks a copy as preferred or as a hidden alternate.
@@ -241,29 +143,6 @@ impl LibraryFixture {
                     row.get(0)
                 }));
         count.unsigned_abs()
-    }
-
-    /// The artist row for `name`, adding it if needed. A sort name fills in one that's missing.
-    fn artist(&self, name: &str, sort_name: Option<&str>) -> i64 {
-        let conn = self.db.conn();
-        let key = normalize(name);
-        let existing: Option<i64> = ok(conn
-            .query_row("SELECT id FROM artists WHERE key = ?1", [&key], |row| {
-                row.get(0)
-            })
-            .optional());
-        if let Some(id) = existing {
-            ok(conn.execute(
-                "UPDATE artists SET sort_name = coalesce(sort_name, ?2) WHERE id = ?1",
-                params![id, sort_name],
-            ));
-            return id;
-        }
-        ok(conn.execute(
-            "INSERT INTO artists (key, name, sort_name) VALUES (?1, ?2, ?3)",
-            params![key, name, sort_name],
-        ));
-        conn.last_insert_rowid()
     }
 }
 

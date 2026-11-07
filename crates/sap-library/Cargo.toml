@@ -20,6 +20,7 @@ rusqlite.workspace = true
 rusqlite_migration.workspace = true
 sap-core.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

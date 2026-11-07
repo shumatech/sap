@@ -6,13 +6,18 @@
 //! SQLite schema and queries, source adapters and scanning, tag reading, duplicate resolution,
 //! artwork lookup and the playlist store.
 
+pub mod album_artist;
 pub mod db;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 mod read;
+pub mod scanner;
 pub mod sources;
 mod tags;
+mod write;
 
 pub use db::{DbError, LibraryDb};
 pub use read::ReadConn;
+pub use scanner::{Failed, ScanError, ScanProgress, ScanReport, Scanner};
 pub use tags::{TagError, TagReader};
+pub use write::WriteConn;

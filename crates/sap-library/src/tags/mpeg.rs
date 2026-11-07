@@ -9,7 +9,14 @@ use std::io::{self, Read, Seek, SeekFrom};
 use sap_core::model::BitrateMode;
 
 /// How far past the ID3v2 tags to look for the first frame.
-const SCAN_LIMIT: u64 = 64 * 1024;
+const SCAN_LIMIT: usize = 64 * 1024;
+
+/// How much is read at a time while looking for it: the first frame normally starts right after
+/// the tags, and reading less matters on a network mount.
+const CHUNK: u64 = 4 * 1024;
+
+/// Bytes needed from the start of a frame to see its Xing, Info or VBRI header.
+const HEADER_BYTES: usize = 4 + 32 + 4;
 
 /// What the first frame says about the bitrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +47,15 @@ pub(super) fn bitrate(reader: &mut (impl Read + Seek)) -> io::Result<Bitrate> {
     }
     reader.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
-    reader.take(SCAN_LIMIT).read_to_end(&mut bytes)?;
+    loop {
+        let before = bytes.len();
+        reader.by_ref().take(CHUNK).read_to_end(&mut bytes)?;
+        let found =
+            first_frame(&bytes).is_some_and(|frame| bytes.len() >= frame.offset + HEADER_BYTES);
+        if found || bytes.len() == before || bytes.len() >= SCAN_LIMIT {
+            break;
+        }
+    }
     Ok(bitrate_in(&bytes))
 }
 
@@ -190,6 +205,16 @@ mod tests {
         bytes.extend_from_slice(b"junk");
         bytes.extend_from_slice(&frame(STEREO, 32, b"Info"));
         assert_eq!(mode(bytes), BitrateMode::Constant);
+    }
+
+    #[test]
+    fn frames_after_more_than_one_chunk_of_junk_are_found() {
+        let mut bytes = vec![0; 10_000];
+        bytes.extend_from_slice(&frame(STEREO, 32, b"Xing"));
+        assert_eq!(mode(bytes), BitrateMode::Variable);
+        let mut beyond = vec![0; SCAN_LIMIT + 10];
+        beyond.extend_from_slice(&frame(STEREO, 32, b"Xing"));
+        assert_eq!(mode(beyond), BitrateMode::Unknown, "past the limit");
     }
 
     #[test]

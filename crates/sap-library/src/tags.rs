@@ -26,6 +26,12 @@ use sap_core::model::{
 
 use normalize::{clean, joined};
 
+/// The read buffer. lofty seeks between many small atoms and frames, and each seek refills the
+/// buffer, so a small one reads far less from a network mount: over sshfs, 1 KB transfers about
+/// 21 KB per `.m4a` against 44 KB with the usual 8 KB, and scans twice as fast. Local scans are
+/// the same speed either way.
+const READ_BUFFER: usize = 1024;
+
 /// Why a file's tags couldn't be read.
 #[derive(Debug, thiserror::Error)]
 pub enum TagError {
@@ -95,7 +101,8 @@ impl TagReader {
             source,
         };
         let file = File::open(path).map_err(io_error)?;
-        let probe = Probe::new(BufReader::new(file))
+        advise_random(&file);
+        let probe = Probe::new(BufReader::with_capacity(READ_BUFFER, file))
             .options(self.options)
             .guess_file_type()
             .map_err(io_error)?;
@@ -136,6 +143,18 @@ impl TagReader {
         Ok(track(path, &file, format))
     }
 }
+
+/// Tells the kernel not to read ahead. lofty seeks over most of a file (the audio, and cover art
+/// with the patched lofty), and read-ahead would fetch those parts anyway, which costs on a network
+/// mount: about 60 KB per `.m4a` over sshfs. Advice only, so a failure changes nothing.
+#[cfg(target_os = "linux")]
+fn advise_random(file: &File) {
+    let _ = rustix::fs::fadvise(file, 0, None, rustix::fs::Advice::Random);
+}
+
+/// Read-ahead advice is Linux-only.
+#[cfg(not(target_os = "linux"))]
+fn advise_random(_: &File) {}
 
 /// What the format-specific properties add to lofty's common ones.
 struct Format {
