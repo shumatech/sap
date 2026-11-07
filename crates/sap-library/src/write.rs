@@ -11,6 +11,7 @@ use rusqlite::{OptionalExtension as _, Transaction, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
 use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
+use sap_core::text::fold;
 
 use crate::album_artist::AlbumArtist;
 use crate::db::{DbError, LibraryDb, columns};
@@ -30,7 +31,7 @@ pub struct Stored {
 const SEPARATOR: char = '\u{1F}';
 
 /// The `tracks` columns [`WriteConn::put_track`] writes, after `source_id` and `album_id`.
-const WRITTEN_COLUMNS: [&str; 33] = [
+const WRITTEN_COLUMNS: [&str; 34] = [
     "locator",
     "directory",
     "mtime",
@@ -64,6 +65,7 @@ const WRITTEN_COLUMNS: [&str; 33] = [
     "sample_rate",
     "bit_depth",
     "channels",
+    "search",
 ];
 
 impl LibraryDb {
@@ -186,6 +188,7 @@ impl WriteConn<'_> {
                 track.audio.sample_rate,
                 track.audio.bit_depth,
                 track.audio.channels.map(columns::channels_text),
+                search_text(track, &album_artist.name),
             ],
             |row| row.get(0),
         )?;
@@ -510,6 +513,26 @@ impl WriteConn<'_> {
             )?
             .query_row(params![normalize(name), name, sort_name], |row| row.get(0))?)
     }
+}
+
+/// What a bare word in the filter matches: the title, the track artist and every credited one,
+/// the album artist as tagged and as resolved, and the album, each folded and joined by the
+/// separator, which folding removes from the fields themselves.
+fn search_text(track: &Track, album_artist: &str) -> String {
+    let album = track.display_album().unwrap_or_default();
+    let fields = [track.title.as_deref(), track.artist.as_deref()]
+        .into_iter()
+        .chain(track.artists.iter().map(|artist| Some(artist.as_str())))
+        .chain([
+            track.album_artist.as_deref(),
+            Some(album_artist),
+            Some(album.as_ref()),
+        ])
+        .flatten()
+        .map(fold)
+        .filter(|field| !field.is_empty())
+        .collect::<Vec<_>>();
+    fields.join(&SEPARATOR.to_string())
 }
 
 /// An album row as a lookup sees it: id, year and release group.

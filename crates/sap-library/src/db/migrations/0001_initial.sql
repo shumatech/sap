@@ -66,6 +66,9 @@ CREATE TABLE tracks (
     preferred           INTEGER NOT NULL DEFAULT 1 CHECK (preferred IN (0, 1)),
     -- In a group of two or more copies, the preferred copy's id; NULL for a track with no copies.
     copy_group          INTEGER,
+    -- What a bare word in the filter matches (DESIGN.md §3.6): the title, artists, album artist and
+    -- album, each folded (case and accents) and separated by U+001F so a match can't span two.
+    search              TEXT    NOT NULL DEFAULT '',
     -- The tags as written.
     title               TEXT,
     artist              TEXT,

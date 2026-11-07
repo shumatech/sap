@@ -7,7 +7,16 @@ use sap_core::ports::{ArtistScope, Browse, LibraryRead as _, TrackSet};
 use super::*;
 use crate::fixture::{LibraryFixture, TrackBuilder, track};
 
-const ALL: Browse = Browse { all_copies: true };
+/// No filter, as a constant.
+const NO_FILTER: sap_core::filter::Query = sap_core::filter::Query {
+    terms: Vec::new(),
+    spans: Vec::new(),
+};
+
+const ALL: Browse = Browse {
+    all_copies: true,
+    filter: NO_FILTER,
+};
 
 fn flac() -> AudioProperties {
     AudioProperties {

@@ -36,7 +36,8 @@ ratatui-image = { version = "11.1.0", default-features = false, features = ["cro
 rustix = { version = "1.1.6", features = ["event", "termios"] }
 # SQLite is compiled in, so there is no system library to match (DESIGN.md §5.2).
 # 0.40, not 0.41: rusqlite_migration 2.6 needs 0.40.
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+# `functions` for `sap_fold`, the filter's case- and accent-insensitive matching.
+rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
 rusqlite_migration = "2.6.0"
 serde = { version = "1.0.229", features = ["derive"] }
 # Reports the config keys sap doesn't know, so they warn instead of failing.

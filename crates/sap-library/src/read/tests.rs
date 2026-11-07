@@ -6,6 +6,12 @@ use sap_core::model::{BitrateMode, Codec, SourceStatus};
 use super::*;
 use crate::fixture::{LibraryFixture, track};
 
+/// No filter, as a constant.
+const NO_FILTER: sap_core::filter::Query = sap_core::filter::Query {
+    terms: Vec::new(),
+    spans: Vec::new(),
+};
+
 /// A small library over two sources, with sort tags, an ignored article, a compilation, a guest
 /// artist, untagged files and a hidden copy.
 struct Library {
@@ -197,8 +203,14 @@ fn add_others(fixture: &mut LibraryFixture, music: SourceId) -> TrackId {
     overture
 }
 
-const ALL: Browse = Browse { all_copies: false };
-const EVERY_COPY: Browse = Browse { all_copies: true };
+const ALL: Browse = Browse {
+    all_copies: false,
+    filter: NO_FILTER,
+};
+const EVERY_COPY: Browse = Browse {
+    all_copies: true,
+    filter: NO_FILTER,
+};
 
 fn names(rows: &[ArtistRow]) -> Vec<&str> {
     rows.iter().map(|row| row.name.as_str()).collect()

@@ -7,6 +7,7 @@
 use std::error::Error;
 use std::time::Duration;
 
+use crate::filter::Query;
 use crate::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, SourceRow, Track, TrackId, TrackRow};
 
 /// Why the library couldn't be read.
@@ -65,6 +66,9 @@ pub struct Browse {
     /// Every copy of a duplicate track rather than only the preferred one
     /// (`library.duplicates = "all"`).
     pub all_copies: bool,
+    /// The filter bar's query; empty matches everything. It narrows the artists, albums, tracks
+    /// and totals alike, but not an explicit [`TrackSet::Tracks`].
+    pub filter: Query,
 }
 
 /// Totals for a scope: the filter bar's summary and the *All* entries.

@@ -227,8 +227,8 @@ fn paths_that_arent_utf8_are_refused() {
 #[test]
 fn the_upsert_names_every_column_once() {
     let sql = upsert_track_sql();
-    assert!(sql.contains("?35)"), "{sql}");
-    assert!(!sql.contains("?36"));
+    assert!(sql.contains("?36)"), "{sql}");
+    assert!(!sql.contains("?37"));
     assert!(
         !sql.contains("locator = excluded"),
         "the conflict key isn't updated"

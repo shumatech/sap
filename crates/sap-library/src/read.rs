@@ -24,6 +24,7 @@ use sap_core::ports::{
 use sap_core::text::{SortKey, without_article};
 
 use crate::db::{DbError, columns};
+use crate::query::SqlQuery;
 
 /// How long a read waits for the writer's lock before giving up.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -48,6 +49,7 @@ impl ReadConn {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
+        crate::query::register(&conn)?;
         Ok(Self { conn, articles })
     }
 
@@ -101,9 +103,10 @@ impl ReadConn {
                  JOIN tracks t ON t.id = ta.track_id"
             }
         };
-        let sql = format!("{sql} WHERE {} GROUP BY ar.id", preferred(browse));
+        let (browsed, params) = browse_condition(browse);
+        let sql = format!("{sql} WHERE {browsed} GROUP BY ar.id");
         let mut statement = self.conn.prepare_cached(&sql)?;
-        let mut rows = statement.query([])?;
+        let mut rows = statement.query(params_from_iter(params))?;
         let mut artists = Vec::new();
         while let Some(row) = rows.next()? {
             let sort_name: Option<String> = row.get(2)?;
@@ -129,16 +132,17 @@ impl ReadConn {
 
     fn album_rows(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, DbError> {
         let (condition, params) = scope_condition(scope);
+        let (browsed, mut browse_params) = browse_condition(browse);
         let sql = format!(
             "SELECT al.id, ar.name, ar.sort_name, al.title, al.sort_title, al.year, \
                count(t.id), coalesce(sum(t.duration_ms), 0), ar.id \
              FROM albums al JOIN artists ar ON ar.id = al.artist_id \
              JOIN tracks t ON t.album_id = al.id \
-             WHERE {} AND {condition} GROUP BY al.id",
-            preferred(browse)
+             WHERE {browsed} AND {condition} GROUP BY al.id"
         );
+        browse_params.extend(params);
         let mut statement = self.conn.prepare_cached(&sql)?;
-        let mut rows = statement.query(params_from_iter(params))?;
+        let mut rows = statement.query(params_from_iter(browse_params))?;
         let mut albums = Vec::new();
         while let Some(row) = rows.next()? {
             let artist_sort: Option<String> = row.get(2)?;
@@ -181,15 +185,19 @@ impl ReadConn {
         let (condition, params) = match set {
             TrackSet::Album { album, artist } => {
                 let (condition, mut params) = scope_condition(*artist);
+                let (browsed, browse_params) = browse_condition(browse);
                 params.insert(0, Value::Integer(album.0));
+                params.extend(browse_params);
                 (
-                    format!("t.album_id = ? AND {condition} AND {}", preferred(browse)),
+                    format!("t.album_id = ? AND {condition} AND {browsed}"),
                     params,
                 )
             }
             TrackSet::AllAlbums(scope) => {
-                let (condition, params) = scope_condition(*scope);
-                (format!("{condition} AND {}", preferred(browse)), params)
+                let (condition, mut params) = scope_condition(*scope);
+                let (browsed, browse_params) = browse_condition(browse);
+                params.extend(browse_params);
+                (format!("{condition} AND {browsed}"), params)
             }
             TrackSet::Tracks(ids) => {
                 let list = ids.iter().map(|id| id.0.to_string()).collect::<Vec<_>>();
@@ -259,10 +267,11 @@ impl ReadConn {
         scope: ArtistScope,
         browse: &Browse,
     ) -> Result<Totals, DbError> {
-        let (condition, params) = scope_condition(scope);
+        let (condition, scope_params) = scope_condition(scope);
+        let (browsed, mut params) = browse_condition(browse);
+        params.extend(scope_params);
         let filter = format!(
-            "FROM tracks t JOIN albums al ON al.id = t.album_id WHERE {} AND {condition}",
-            preferred(browse)
+            "FROM tracks t JOIN albums al ON al.id = t.album_id WHERE {browsed} AND {condition}"
         );
         let artists = match view {
             ArtistView::Album => "count(DISTINCT al.artist_id)".to_owned(),
@@ -275,7 +284,7 @@ impl ReadConn {
             "SELECT {artists}, count(DISTINCT t.album_id), count(*), \
                coalesce(sum(t.duration_ms), 0) {filter}"
         );
-        // The track-artist count repeats the scope's parameters.
+        // The track-artist count repeats the condition's parameters.
         let repeat = if view == ArtistView::Track { 2 } else { 1 };
         let params = std::iter::repeat_n(params, repeat).flatten();
         let mut statement = self.conn.prepare_cached(&sql)?;
@@ -395,6 +404,15 @@ fn preferred(browse: &Browse) -> &'static str {
     } else {
         "t.preferred = 1"
     }
+}
+
+/// The condition every Library query applies to `tracks t`: preferred copies and the filter.
+fn browse_condition(browse: &Browse) -> (String, Vec<Value>) {
+    let filter = SqlQuery::new(&browse.filter);
+    (
+        format!("{} AND ({})", preferred(browse), filter.condition),
+        filter.params,
+    )
 }
 
 /// The condition on `t` (tracks) and `al` (albums) for an Artists entry.

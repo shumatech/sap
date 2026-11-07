@@ -73,11 +73,7 @@ impl SortKey {
                 Chunk::Text(text) => {
                     key.push(TEXT);
                     let mut buffer = [0; 4];
-                    let folded = text
-                        .nfd()
-                        .filter(|&c| !is_combining_mark(c) && !c.is_control())
-                        .flat_map(char::to_lowercase);
-                    for c in folded {
+                    for c in folded(text) {
                         key.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
                     }
                 }
@@ -85,6 +81,21 @@ impl SortKey {
         }
         Self(key.into_boxed_slice())
     }
+}
+
+/// `text` with case and accents folded, for matching: decomposed (NFD), combining marks and
+/// control characters dropped, and lowercased. `Björk` and `bjork` fold the same; `ø` and `ß`,
+/// which aren't accented base letters, stay as they are. [`SortKey`] folds text the same way.
+#[must_use]
+pub fn fold(text: &str) -> String {
+    folded(text).collect()
+}
+
+/// The characters of [`fold`].
+fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.nfd()
+        .filter(|&c| !is_combining_mark(c) && !c.is_control())
+        .flat_map(char::to_lowercase)
 }
 
 /// `name` without a leading article from `articles`, compared case-insensitively and followed by
@@ -244,6 +255,15 @@ mod tests {
             "ø isn't an o plus a mark"
         );
         assert_eq!(SortKey::new("a\u{7}b"), SortKey::new("ab"));
+    }
+
+    #[test]
+    fn folding_drops_case_and_accents() {
+        assert_eq!(fold("Björk & Sigur Rós"), "bjork & sigur ros");
+        assert_eq!(fold("ÉMILIE"), "emilie");
+        assert_eq!(fold("Røyksopp"), "røyksopp");
+        assert_eq!(fold("a\u{7}b"), "ab");
+        assert_eq!(fold(""), "");
     }
 
     #[test]
