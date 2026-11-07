@@ -205,6 +205,109 @@ fn a_truncated_file_is_a_parse_error() {
     assert!(error.to_string().contains("cut.flac"));
 }
 
+/// Counts the distinct bytes read through it: what a network mount transfers, since re-reads
+/// after a seek come from the page cache.
+struct DistinctBytes {
+    file: std::fs::File,
+    position: u64,
+    ranges: Vec<(u64, u64)>,
+}
+
+impl std::io::Read for DistinctBytes {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.file.read(buf)?;
+        let end = self.position + read as u64;
+        self.ranges.push((self.position, end));
+        self.position = end;
+        Ok(read)
+    }
+}
+
+impl std::io::Seek for DistinctBytes {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.position = self.file.seek(pos)?;
+        Ok(self.position)
+    }
+}
+
+impl DistinctBytes {
+    fn total(mut self) -> u64 {
+        self.ranges.sort_unstable();
+        let (mut total, mut covered) = (0, 0);
+        for (start, end) in self.ranges {
+            let start = start.max(covered);
+            if end > start {
+                total += end - start;
+                covered = end;
+            }
+        }
+        total
+    }
+}
+
+/// Reading tags skips embedded covers instead of reading them, which matters on network mounts.
+/// This relies on the lofty fork (`[patch.crates-io]` in the workspace manifest): with upstream
+/// lofty 0.25.5 only FLAC passes.
+#[test]
+fn covers_are_skipped_not_read() {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile as _, TaggedFileExt as _};
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::tag::Tag;
+
+    const COVER: usize = 256 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in [
+        "audio/same-song-aac.m4a",
+        "audio/same-song-320.mp3",
+        "audio/id3-chunk.wav",
+        "audio/same-song.aiff",
+        "audio/same-song.flac",
+    ] {
+        let path = dir.path().join(fixture.rsplit('/').next().unwrap());
+        std::fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+        let mut file = lofty::read_from_path(&path).unwrap();
+        let tag_type = file.primary_tag_type();
+        if file.tag(tag_type).is_none() {
+            file.insert_tag(Tag::new(tag_type));
+        }
+        let picture = Picture::unchecked(vec![0xAB; COVER])
+            .pic_type(PictureType::CoverFront)
+            .mime_type(MimeType::Jpeg)
+            .build();
+        file.tag_mut(tag_type).unwrap().push_picture(picture);
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        let written = lofty::read_from_path(&path).unwrap();
+        assert!(
+            written
+                .tag(tag_type)
+                .is_some_and(|tag| tag.pictures().iter().any(|p| p.data().len() == COVER)),
+            "{fixture}: the cover was written"
+        );
+
+        let mut reader = std::io::BufReader::new(DistinctBytes {
+            file: std::fs::File::open(&path).unwrap(),
+            position: 0,
+            ranges: Vec::new(),
+        });
+        lofty::probe::Probe::new(&mut reader)
+            .options(TagReader::new().options)
+            .guess_file_type()
+            .unwrap()
+            .read()
+            .unwrap();
+        let read = reader.into_inner().total();
+        assert!(
+            read < COVER as u64 / 4,
+            "{fixture}: read {read} bytes with a {COVER}-byte cover"
+        );
+        assert!(
+            TagReader::new().read(&path).unwrap().title.is_some(),
+            "{fixture}"
+        );
+    }
+}
+
 /// Tests over the local sample library (`cargo xtask sample-library`).
 mod sample {
     use std::path::{Path, PathBuf};

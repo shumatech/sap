@@ -57,6 +57,12 @@ serde_json = "1.0.154"
 sha2 = "0.11.1"
 tempfile = "3.27.0"
 
+[patch.crates-io]
+# Until upstream has it: seeks over cover art when `read_cover_art` is off, instead of reading it,
+# so scanning a network share doesn't transfer every cover (DESIGN.md §5.2, IMPLEMENTATION.md
+# step 14a′). Pinned to a commit on the `skip-cover-art` branch, which is based on 0.25.5.
+lofty = { git = "https://github.com/shumatech/lofty-rs", rev = "c56d2ef9a8c1ea681d2621540ef2349cb23f5c6d" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
