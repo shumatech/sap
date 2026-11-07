@@ -337,3 +337,167 @@ fn merging_moves_tracks_and_takes_the_best_priority() {
         "rows are moved, not re-added"
     );
 }
+
+/// A track to write: path, album artist, album, year and release group.
+type Written<'a> = (&'a str, &'a str, &'a str, Option<i32>, Option<&'a str>);
+
+/// Writes each track to source 1, then lists the albums as `title year (tracks)`, sorted.
+fn albums_after(tracks: &[Written<'_>]) -> Vec<String> {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    for (path, album_artist, album, year, group) in tracks {
+        let mut written: Track = track(path)
+            .artist(album_artist)
+            .album(album)
+            .title(path)
+            .into();
+        written.year = *year;
+        written.musicbrainz.release_group = group.map(str::to_owned);
+        write
+            .put_track(source, &written, token(1, 1), &artist(album_artist))
+            .unwrap();
+    }
+    write.commit().unwrap();
+    let mut albums = rows(
+        &db,
+        "SELECT albums.title || ' ' || coalesce(albums.year, '-') || ' (' || count(tracks.id) || ')' \
+         FROM albums JOIN tracks ON tracks.album_id = albums.id GROUP BY albums.id",
+    );
+    albums.sort();
+    albums
+}
+
+#[test]
+fn albums_by_different_artists_stay_apart() {
+    assert_eq!(
+        albums_after(&[
+            ("/m/a/1.flac", "Queen", "Greatest Hits", Some(1981), None),
+            ("/m/b/1.flac", "ABBA", "Greatest Hits", Some(1975), None),
+            ("/m/c/1.flac", "Queen", "Greatest Hits", Some(1981), None),
+        ]),
+        ["Greatest Hits 1975 (1)", "Greatest Hits 1981 (2)"]
+    );
+}
+
+#[test]
+fn albums_of_different_years_stay_apart() {
+    assert_eq!(
+        albums_after(&[
+            (
+                "/m/1/1.flac",
+                "Peter Gabriel",
+                "Peter Gabriel",
+                Some(1977),
+                None
+            ),
+            (
+                "/m/2/1.flac",
+                "Peter Gabriel",
+                "Peter Gabriel",
+                Some(1978),
+                None
+            ),
+            (
+                "/m/3/1.flac",
+                "Peter Gabriel",
+                "Peter Gabriel",
+                Some(1980),
+                None
+            ),
+            (
+                "/m/4/1.flac",
+                "Peter Gabriel",
+                "Peter Gabriel",
+                Some(1982),
+                None
+            ),
+            (
+                "/m/3/2.mp3",
+                "peter gabriel",
+                "PETER GABRIEL",
+                Some(1980),
+                None
+            ),
+        ]),
+        [
+            "Peter Gabriel 1977 (1)",
+            "Peter Gabriel 1978 (1)",
+            "Peter Gabriel 1980 (2)",
+            "Peter Gabriel 1982 (1)"
+        ]
+    );
+}
+
+#[test]
+fn copies_without_a_year_join_their_album() {
+    assert_eq!(
+        albums_after(&[
+            ("/m/flac/1.flac", "Pink Floyd", "Animals", Some(1977), None),
+            ("/m/mp3/1.mp3", "Pink Floyd", "Animals", None, None),
+        ]),
+        ["Animals 1977 (2)"]
+    );
+    assert_eq!(
+        albums_after(&[
+            ("/m/mp3/1.mp3", "Pink Floyd", "Animals", None, None),
+            ("/m/flac/1.flac", "Pink Floyd", "Animals", Some(1977), None),
+        ]),
+        ["Animals 1977 (2)"],
+        "the album takes the year"
+    );
+    assert_eq!(
+        albums_after(&[
+            (
+                "/m/1/1.flac",
+                "Peter Gabriel",
+                "Peter Gabriel",
+                Some(1978),
+                None
+            ),
+            (
+                "/m/2/1.flac",
+                "Peter Gabriel",
+                "Peter Gabriel",
+                Some(1977),
+                None
+            ),
+            ("/m/x/1.mp3", "Peter Gabriel", "Peter Gabriel", None, None),
+        ]),
+        ["Peter Gabriel 1977 (1)", "Peter Gabriel 1978 (2)"],
+        "with several to choose from, the first added"
+    );
+}
+
+#[test]
+fn release_groups_merge_and_separate() {
+    assert_eq!(
+        albums_after(&[
+            (
+                "/m/a/1.flac",
+                "The Beatles",
+                "Abbey Road",
+                Some(1969),
+                Some("rg-1")
+            ),
+            (
+                "/m/b/1.flac",
+                "The Beatles",
+                "Abbey Road (Remastered 2009)",
+                Some(1969),
+                Some("rg-1")
+            ),
+        ]),
+        ["Abbey Road 1969 (2)"],
+        "one release group is one album, whatever the titles"
+    );
+    assert_eq!(
+        albums_after(&[
+            ("/m/a/1.flac", "X", "Same", Some(2000), Some("rg-1")),
+            ("/m/b/1.flac", "X", "Same", Some(2000), Some("rg-2")),
+            ("/m/c/1.flac", "X", "Same", Some(2000), None),
+        ]),
+        ["Same 2000 (1)", "Same 2000 (2)"],
+        "different release groups stay apart; a copy without one joins the first"
+    );
+}

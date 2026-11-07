@@ -123,3 +123,4 @@ CREATE INDEX tracks_genre ON tracks (genre COLLATE NOCASE);
 CREATE INDEX tracks_year ON tracks (year);
 CREATE INDEX track_artists_artist ON track_artists (artist_id);
 CREATE INDEX albums_artist ON albums (artist_id);
+CREATE INDEX albums_release_group ON albums (mb_release_group_id);

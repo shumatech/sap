@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use rusqlite::{Transaction, params};
+use rusqlite::{OptionalExtension as _, Transaction, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
 use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
@@ -136,31 +136,7 @@ impl WriteConn<'_> {
         album_artist: &AlbumArtist,
     ) -> Result<TrackId, DbError> {
         let artist_id = self.artist(&album_artist.name, album_artist.sort_name.as_deref())?;
-        let title = track.display_album().unwrap_or_default();
-        let album_key = format!(
-            "{}{SEPARATOR}{}",
-            normalize(&album_artist.name),
-            normalize(&title)
-        );
-        let album_id: i64 = self
-            .tx
-            .prepare_cached(
-                "INSERT INTO albums (key, artist_id, title, sort_title, year, mb_release_group_id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
-             ON CONFLICT (key) DO UPDATE SET year = coalesce(albums.year, excluded.year) \
-             RETURNING id",
-            )?
-            .query_row(
-                params![
-                    album_key,
-                    artist_id,
-                    title,
-                    track.sort_album,
-                    track.year,
-                    track.musicbrainz.release_group,
-                ],
-                |row| row.get(0),
-            )?;
+        let album_id = self.album(artist_id, &album_artist.name, track)?;
 
         let Locator::File(path) = &track.locator;
         let identity = TrackIdentity::of(track);
@@ -398,6 +374,94 @@ impl WriteConn<'_> {
         Ok(())
     }
 
+    /// The album `track` belongs to (DESIGN.md §4.7), added if needed:
+    ///
+    /// 1. The album with its MusicBrainz release group.
+    /// 2. Otherwise an album with the same normalized album artist and title whose year agrees
+    ///    (equal, or unknown on either side, preferring equal) and whose release group doesn't
+    ///    differ. Different known years stay apart, so same-titled albums by one artist don't
+    ///    merge, while a copy without a year joins its album.
+    ///
+    /// A found album fills in a year or release group it lacked.
+    fn album(&self, artist_id: i64, artist: &str, track: &Track) -> Result<i64, DbError> {
+        let title = track.display_album().unwrap_or_default();
+        let base = format!("{}{SEPARATOR}{}", normalize(artist), normalize(&title));
+        let year = track.year;
+        let group = track.musicbrainz.release_group.as_deref();
+
+        let mut found: Option<AlbumMatch> = None;
+        if let Some(group) = group {
+            found = self
+                .tx
+                .prepare_cached(
+                    "SELECT id, year, mb_release_group_id FROM albums \
+                     WHERE mb_release_group_id = ?1 ORDER BY id LIMIT 1",
+                )?
+                .query_row([group], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .optional()?;
+        }
+        if found.is_none() {
+            // Every key that starts with `base` and the separator: the separator sorts just
+            // below a space.
+            let mut statement = self.tx.prepare_cached(
+                "SELECT id, year, mb_release_group_id FROM albums \
+                 WHERE key >= ?1 AND key < ?2 ORDER BY id",
+            )?;
+            let candidates = statement
+                .query_map(
+                    params![format!("{base}{SEPARATOR}"), format!("{base} ")],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?
+                .collect::<Result<Vec<AlbumMatch>, _>>()?;
+            let compatible = |(_, album_year, album_group): &&AlbumMatch| {
+                album_year.zip(year).is_none_or(|(a, b)| a == b)
+                    && album_group
+                        .as_deref()
+                        .zip(group)
+                        .is_none_or(|(a, b)| a == b)
+            };
+            found = candidates
+                .iter()
+                .filter(compatible)
+                .find(|(_, album_year, _)| album_year.is_some() && *album_year == year)
+                .or_else(|| candidates.iter().find(compatible))
+                .cloned();
+        }
+
+        if let Some((id, album_year, album_group)) = found {
+            let year = album_year.or(year);
+            let group = album_group.as_deref().or(group);
+            if year != album_year || group != album_group.as_deref() {
+                self.tx
+                    .prepare_cached(
+                        "UPDATE albums SET year = ?2, mb_release_group_id = ?3, \
+                         key = CASE WHEN EXISTS (SELECT 1 FROM albums WHERE key = ?4) \
+                                    THEN key ELSE ?4 END \
+                         WHERE id = ?1",
+                    )?
+                    .execute(params![id, year, group, album_key(&base, year, group)])?;
+            }
+            return Ok(id);
+        }
+        Ok(self
+            .tx
+            .prepare_cached(
+                "INSERT INTO albums (key, artist_id, title, sort_title, year, mb_release_group_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+            )?
+            .query_row(
+                params![
+                    album_key(&base, year, group),
+                    artist_id,
+                    title,
+                    track.sort_album,
+                    year,
+                    group,
+                ],
+                |row| row.get(0),
+            )?)
+    }
+
     /// Saves the changes.
     ///
     /// # Errors
@@ -418,6 +482,19 @@ impl WriteConn<'_> {
             )?
             .query_row(params![normalize(name), name, sort_name], |row| row.get(0))?)
     }
+}
+
+/// An album row as a lookup sees it: id, year and release group.
+type AlbumMatch = (i64, Option<i32>, Option<String>);
+
+/// An album's unique key: the normalized artist and title, then the year and release group,
+/// which keep apart albums that share the rest.
+fn album_key(base: &str, year: Option<i32>, group: Option<&str>) -> String {
+    let year = year.map(|year| year.to_string()).unwrap_or_default();
+    format!(
+        "{base}{SEPARATOR}{year}{SEPARATOR}{}",
+        group.unwrap_or_default()
+    )
 }
 
 /// `INSERT … ON CONFLICT (locator) DO UPDATE` for every column in [`WRITTEN_COLUMNS`].
