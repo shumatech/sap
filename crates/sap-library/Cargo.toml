@@ -22,6 +22,10 @@ sap-core.workspace = true
 thiserror.workspace = true
 tempfile = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# `statfs`, to tell network mounts from local disks.
+rustix = { workspace = true, features = ["fs"] }
+
 [dev-dependencies]
 sap-fixtures.workspace = true
 tempfile.workspace = true
