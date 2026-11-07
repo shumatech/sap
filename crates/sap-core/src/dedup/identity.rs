@@ -1,0 +1,262 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! When two files are the same track (DESIGN.md §3.10).
+
+use std::time::Duration;
+
+use unicode_normalization::UnicodeNormalization as _;
+
+use crate::model::Track;
+
+/// Durations closer than this count as the same recording.
+pub const DURATION_TOLERANCE: Duration = Duration::from_secs(2);
+
+/// Separates the parts of an identity key. It can't survive normalization of tag text.
+const SEPARATOR: char = '\u{1F}';
+
+/// What decides whether two files are the same track.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TrackIdentity {
+    /// The normalized artist, album and title, or `None` if any of them is missing.
+    pub key: Option<String>,
+    /// The MusicBrainz recording ID.
+    pub recording: Option<String>,
+    /// The disc number.
+    pub disc: Option<u32>,
+    /// The track number.
+    pub track: Option<u32>,
+    /// The length.
+    pub duration: Option<Duration>,
+}
+
+impl TrackIdentity {
+    /// The identity of a track. The artist is the album artist, falling back to the track
+    /// artist.
+    #[must_use]
+    pub fn of(track: &Track) -> Self {
+        let parts = [
+            track.album_artist_or_artist(),
+            track.album.as_deref(),
+            track.title.as_deref(),
+        ];
+        let key = parts
+            .iter()
+            .map(|part| part.map(normalize).filter(|part| !part.is_empty()))
+            .collect::<Option<Vec<String>>>()
+            .map(|parts| parts.join(&SEPARATOR.to_string()));
+        Self {
+            key,
+            recording: track
+                .musicbrainz
+                .recording
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_ascii_lowercase),
+            disc: track.disc_no,
+            track: track.track_no,
+            duration: track.duration,
+        }
+    }
+
+    /// Whether two files are the same track:
+    ///
+    /// 1. If both have a MusicBrainz recording ID, the IDs decide.
+    /// 2. Otherwise the normalized artist, album and title must match, the disc and track numbers
+    ///    must match where both files have them, and the lengths must be within
+    ///    [`DURATION_TOLERANCE`] where both are known.
+    /// 3. A file missing its artist, album or title is never a duplicate by tags.
+    #[must_use]
+    pub fn same_track(&self, other: &Self) -> bool {
+        if let (Some(a), Some(b)) = (&self.recording, &other.recording) {
+            return a == b;
+        }
+        let (Some(a), Some(b)) = (&self.key, &other.key) else {
+            return false;
+        };
+        let agree = |a: Option<u32>, b: Option<u32>| a.zip(b).is_none_or(|(a, b)| a == b);
+        let close = self
+            .duration
+            .zip(other.duration)
+            .is_none_or(|(a, b)| a.abs_diff(b) <= DURATION_TOLERANCE);
+        a == b && agree(self.disc, other.disc) && agree(self.track, other.track) && close
+    }
+}
+
+/// Normalizes tag text for comparison: NFKC, lowercase, typographic quotes and dashes folded to
+/// ASCII, and whitespace trimmed and collapsed. `Don’t  Stop` and `don't stop` come out the same.
+#[must_use]
+pub fn normalize(text: &str) -> String {
+    let folded: String = text
+        .nfkc()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '‘' | '’' | '‚' | '‛' | '′' | '`' | '´' => '\'',
+            '“' | '”' | '„' | '‟' | '″' => '"',
+            '‐' | '‑' | '‒' | '–' | '—' | '―' | '−' | '﹘' | '﹣' => '-',
+            other => other,
+        })
+        .collect();
+    folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Groups copies of the same track: every pair that matches ends up in one group, even through
+/// other copies. Returns the groups as indices into `identities`, each in ascending order, ordered
+/// by their first index. Copies that match nothing are groups of one.
+#[must_use]
+pub fn group(identities: &[TrackIdentity]) -> Vec<Vec<usize>> {
+    /// The representative of `index`'s group, halving paths on the way.
+    fn root(parent: &mut [usize], mut index: usize) -> usize {
+        while parent[index] != index {
+            parent[index] = parent[parent[index]];
+            index = parent[index];
+        }
+        index
+    }
+    let mut parent: Vec<usize> = (0..identities.len()).collect();
+    for a in 0..identities.len() {
+        for b in a + 1..identities.len() {
+            if identities[a].same_track(&identities[b]) {
+                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                parent[ra.max(rb)] = ra.min(rb);
+            }
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut slot = vec![usize::MAX; identities.len()];
+    for index in 0..identities.len() {
+        let root = root(&mut parent, index);
+        if slot[root] == usize::MAX {
+            slot[root] = groups.len();
+            groups.push(Vec::new());
+        }
+        groups[slot[root]].push(index);
+    }
+    groups
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::model::{AudioProperties, Codec, Locator};
+
+    fn track(artist: &str, album: &str, title: &str) -> Track {
+        let mut track = Track::untagged(
+            Locator::File(PathBuf::from("/a.flac")),
+            AudioProperties::new(Codec::Flac),
+        );
+        let text = |value: &str| (!value.is_empty()).then(|| value.to_owned());
+        track.artist = text(artist);
+        track.album = text(album);
+        track.title = text(title);
+        track
+    }
+
+    fn identity(artist: &str, album: &str, title: &str) -> TrackIdentity {
+        TrackIdentity::of(&track(artist, album, title))
+    }
+
+    #[test]
+    fn normalization() {
+        assert_eq!(normalize("Don’t  Stop"), normalize("don't stop"));
+        assert_eq!(normalize("  Pink   Floyd\t"), "pink floyd");
+        assert_eq!(normalize("“Heroes”"), "\"heroes\"");
+        assert_eq!(
+            normalize("Paranoid Android – Live"),
+            "paranoid android - live"
+        );
+        // NFKC: full-width letters, ligatures and composed forms.
+        assert_eq!(normalize("ＡＢＣ"), "abc");
+        assert_eq!(normalize("ﬁre"), "fire");
+        assert_eq!(normalize("Cafe\u{301}"), normalize("Café"));
+        assert_eq!(normalize("…"), "...");
+        assert_eq!(normalize("ÆTHER"), "æther");
+    }
+
+    #[test]
+    fn tags_decide_without_musicbrainz_ids() {
+        let a = identity("Pink Floyd", "The Wall", "Comfortably Numb");
+        assert!(a.same_track(&identity("pink floyd", "the wall", "comfortably  numb")));
+        assert!(!a.same_track(&identity("Pink Floyd", "Pulse", "Comfortably Numb")));
+        assert!(!a.same_track(&identity("Pink Floyd", "The Wall", "Hey You")));
+    }
+
+    #[test]
+    fn the_album_artist_comes_first() {
+        let mut compilation = track("Various Artists", "Hits", "Song");
+        compilation.album_artist = Some("Various Artists".to_owned());
+        compilation.artist = Some("Someone".to_owned());
+        let plain = track("Various Artists", "Hits", "Song");
+        assert!(TrackIdentity::of(&compilation).same_track(&TrackIdentity::of(&plain)));
+    }
+
+    #[test]
+    fn missing_tags_never_match() {
+        let blank = identity("", "Album", "Title");
+        assert_eq!(blank.key, None);
+        assert!(!blank.same_track(&blank.clone()));
+        assert!(!identity("A", "", "T").same_track(&identity("A", "", "T")));
+        assert!(!identity("A", "B", "   ").same_track(&identity("A", "B", "   ")));
+    }
+
+    #[test]
+    fn numbers_must_agree_where_both_have_them() {
+        let mut a = identity("A", "B", "T");
+        let mut b = a.clone();
+        a.track = Some(3);
+        assert!(a.same_track(&b), "only one has a track number");
+        b.track = Some(4);
+        assert!(!a.same_track(&b));
+        b.track = Some(3);
+        a.disc = Some(1);
+        b.disc = Some(2);
+        assert!(!a.same_track(&b));
+    }
+
+    #[test]
+    fn the_duration_guard() {
+        let mut a = identity("A", "B", "T");
+        let mut b = a.clone();
+        a.duration = Some(Duration::from_secs(300));
+        assert!(a.same_track(&b), "only one length is known");
+        b.duration = Some(Duration::from_secs(302));
+        assert!(a.same_track(&b));
+        b.duration = Some(Duration::from_millis(302_001));
+        assert!(!a.same_track(&b), "a live version tagged onto the album");
+    }
+
+    #[test]
+    fn musicbrainz_ids_decide_when_both_have_one() {
+        let mut a = identity("A", "B", "T");
+        let mut b = identity("Other", "Tags", "Entirely");
+        a.recording = Some("id-1".to_owned());
+        b.recording = Some("id-1".to_owned());
+        assert!(a.same_track(&b));
+        let mut c = a.clone();
+        c.recording = Some("id-2".to_owned());
+        assert!(!a.same_track(&c), "same tags, different recordings");
+        // With only one ID, the tags decide.
+        c.recording = None;
+        assert!(a.same_track(&c));
+        let mut track = track("", "", "");
+        track.musicbrainz.recording = Some(" ID-1 ".to_owned());
+        assert_eq!(TrackIdentity::of(&track).recording.as_deref(), Some("id-1"));
+    }
+
+    #[test]
+    fn groups_follow_matches_through_other_copies() {
+        let mut ids = vec![
+            identity("A", "B", "T"),
+            identity("X", "Y", "Z"),
+            identity("a", "b", "t"),
+            identity("Other", "Tags", "Here"),
+        ];
+        ids[2].recording = Some("r".to_owned());
+        ids[3].recording = Some("r".to_owned());
+        assert_eq!(group(&ids), vec![vec![0, 2, 3], vec![1]]);
+        assert_eq!(group(&[]), Vec::<Vec<usize>>::new());
+    }
+}
