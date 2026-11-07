@@ -4,4 +4,4 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 # Proper names that doc comments use without backticks; ".." keeps the defaults.
-doc-valid-idents = ["iTerm2", "MusicBrainz", "ReplayGain", "WezTerm", ".."]
+doc-valid-idents = ["iTerm2", "MusicBrainz", "PipeWire", "PulseAudio", "ReplayGain", "WezTerm", ".."]

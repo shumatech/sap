@@ -23,6 +23,8 @@ sap-ui = { path = "crates/sap-ui", version = "0.1.0" }
 # Third-party crates (DESIGN.md §5)
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
+directories = "6.0.0"
+humantime-serde = "1.1.1"
 # Only the decoders sap needs: the defaults add many formats and an AVIF encoder (DESIGN.md §5.2).
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 lru = "0.18.5"  # The version ratatui uses, so it builds once.
@@ -32,8 +34,13 @@ ratatui = "0.30.2"
 ratatui-image = { version = "11.1.0", default-features = false, features = ["crossterm"] }
 rustix = { version = "1.1.6", features = ["event", "termios"] }
 serde = { version = "1.0.229", features = ["derive"] }
+# Reports the config keys sap doesn't know, so they warn instead of failing.
+serde_ignored = "0.1.14"
 thiserror = "2.0.21"
 toml = "1.2.0"
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"

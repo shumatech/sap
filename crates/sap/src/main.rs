@@ -3,10 +3,17 @@
 
 //! sap, the Simple Audio Player: a terminal music player and library manager.
 
-mod cli;
+use std::process::ExitCode;
 
 use clap::Parser as _;
 
-fn main() {
-    let _cli = cli::Cli::parse();
+fn main() -> ExitCode {
+    let cli = sap::cli::Cli::parse();
+    match sap::run(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("sap: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
 }

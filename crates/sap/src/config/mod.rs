@@ -1,0 +1,528 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The configuration file (DESIGN.md §3.15). Every key is optional and has a default. Keys sap
+//! doesn't know are reported and otherwise ignored, so a config written for a newer version still
+//! loads.
+
+mod template;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context as _, bail};
+use serde::{Deserialize, Serialize};
+
+pub use template::DEFAULT_FILE;
+
+/// The whole configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// `[ui]`
+    pub ui: Ui,
+    /// `[player]`
+    pub player: Player,
+    /// `[playback]`
+    pub playback: Playback,
+    /// `[library]`
+    pub library: Library,
+    /// `[sources]`
+    pub sources: Sources,
+    /// `[playlists]`
+    pub playlists: Playlists,
+    /// `[keys]`: key binding overrides by action name, checked when the keymap is built.
+    pub keys: BTreeMap<String, Binding>,
+}
+
+/// `[ui]`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ui {
+    /// The theme name: built in, or a file in the themes directory.
+    pub theme: String,
+    /// The display mode at startup.
+    pub start: Start,
+    /// How artwork is drawn.
+    pub artwork: Artwork,
+    /// The icon set.
+    pub icons: Icons,
+    /// The key binding preset.
+    pub keymap: KeymapPreset,
+    /// Mouse support, in full screen only.
+    pub mouse: bool,
+    /// What inline mode leaves behind when sap exits.
+    pub inline_exit: InlineExit,
+    /// Whether inline mode keeps a line of history per track played.
+    pub inline_history: bool,
+    /// How every progress bar is drawn.
+    pub progress_style: ProgressStyle,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self {
+            theme: "default".to_owned(),
+            start: Start::default(),
+            artwork: Artwork::default(),
+            icons: Icons::default(),
+            keymap: KeymapPreset::default(),
+            mouse: true,
+            inline_exit: InlineExit::default(),
+            inline_history: false,
+            progress_style: ProgressStyle::default(),
+        }
+    }
+}
+
+/// `[player]`
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Player {
+    /// The player panel's layout.
+    pub layout: PlayerLayout,
+    /// What the time on the right of the progress bar shows.
+    pub time_right: TimeRight,
+}
+
+/// `[playback]`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playback {
+    /// The audio backend.
+    pub backend: Backend,
+    /// The output device name, or `default`.
+    pub device: String,
+    /// How far the small seek keys move.
+    #[serde(with = "humantime_serde")]
+    pub seek_small: Duration,
+    /// How far the large seek keys move.
+    #[serde(with = "humantime_serde")]
+    pub seek_large: Duration,
+    /// Whether tracks play back to back with no gap.
+    pub gapless: bool,
+    /// Which ReplayGain values are applied.
+    pub replaygain: ReplayGain,
+    /// Whether the last position is restored at startup, and how.
+    pub resume: Resume,
+}
+
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            backend: Backend::default(),
+            device: "default".to_owned(),
+            seek_small: Duration::from_secs(10),
+            seek_large: Duration::from_mins(1),
+            gapless: true,
+            replaygain: ReplayGain::default(),
+            resume: Resume::default(),
+        }
+    }
+}
+
+/// `[library]`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    /// Where the library database lives. Empty means the platform data directory.
+    pub db_path: PathBuf,
+    /// What ⏎ does in the Library.
+    pub enter: Enter,
+    /// Which copies of duplicate tracks the Library shows.
+    pub duplicates: Duplicates,
+    /// What the Artists pane lists.
+    pub artists: ArtistsView,
+    /// Leading words skipped when sorting names that have no sort tag.
+    pub ignore_articles: Vec<String>,
+    /// Image file names (without extension) taken as album covers.
+    pub cover_names: Vec<String>,
+    /// Image file names (without extension) taken as artist images.
+    pub artist_images: Vec<String>,
+    /// Whether embedded art wins over a cover file in the folder.
+    pub prefer_embedded_art: bool,
+    /// How deleted files are removed.
+    pub delete: Delete,
+}
+
+impl Default for Library {
+    fn default() -> Self {
+        let strings = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+        Self {
+            db_path: PathBuf::new(),
+            enter: Enter::default(),
+            duplicates: Duplicates::default(),
+            artists: ArtistsView::default(),
+            ignore_articles: strings(&["The"]),
+            cover_names: strings(&["cover", "folder", "front", "album", "albumart"]),
+            artist_images: strings(&["artist"]),
+            prefer_embedded_art: false,
+            delete: Delete::default(),
+        }
+    }
+}
+
+/// `[sources]`
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sources {
+    /// Whether folder sources are rescanned when their files change.
+    pub watch: bool,
+}
+
+/// `[playlists]`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playlists {
+    /// The playlist directory. Empty means `Playlists` in the system music folder.
+    pub dir: PathBuf,
+    /// How saved playlists write track paths.
+    pub paths: PlaylistPaths,
+    /// Whether an entry that's an alternate copy plays the preferred copy instead.
+    pub upgrade: bool,
+}
+
+impl Default for Playlists {
+    fn default() -> Self {
+        Self {
+            dir: PathBuf::new(),
+            paths: PlaylistPaths::default(),
+            upgrade: true,
+        }
+    }
+}
+
+/// The keys bound to one action: one key or a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Binding {
+    /// `action = "key"`
+    One(String),
+    /// `action = ["key", "key"]`
+    Many(Vec<String>),
+}
+
+impl Binding {
+    /// The keys, in order.
+    #[must_use]
+    pub fn keys(&self) -> &[String] {
+        match self {
+            Self::One(key) => std::slice::from_ref(key),
+            Self::Many(keys) => keys,
+        }
+    }
+}
+
+/// Declares a config enum whose TOML values are the lowercase variant names, unless renamed.
+macro_rules! setting {
+    ($(#[$meta:meta])* $name:ident { $($(#[$variant_meta:meta])* $variant:ident),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum $name {
+            $($(#[$variant_meta])* $variant),+
+        }
+    };
+}
+
+setting! {
+    /// `ui.start`: the display mode at startup.
+    Start {
+        /// The mode sap was in when it last exited.
+        #[default]
+        Last,
+        /// Full screen.
+        Fullscreen,
+        /// Inline, below the prompt.
+        Inline,
+    }
+}
+
+setting! {
+    /// `ui.artwork`: how artwork is drawn.
+    Artwork {
+        /// The best the terminal supports.
+        #[default]
+        Auto,
+        /// kitty images.
+        Kitty,
+        /// Sixel images.
+        Sixel,
+        /// iTerm2 images.
+        Iterm2,
+        /// Block and sextant symbols.
+        Blocks,
+        /// A glyph placeholder.
+        Ascii,
+        /// No artwork.
+        Off,
+    }
+}
+
+setting! {
+    /// `ui.icons`: the icon set.
+    Icons {
+        /// Unicode symbols.
+        #[default]
+        Unicode,
+        /// Plain ASCII.
+        Ascii,
+        /// Nerd Font glyphs.
+        Nerd,
+    }
+}
+
+setting! {
+    /// `ui.keymap`: the key binding preset.
+    KeymapPreset {
+        /// The standard bindings.
+        #[default]
+        #[serde(rename = "default")]
+        Standard,
+        /// Vim-style movement.
+        Vim,
+    }
+}
+
+setting! {
+    /// `ui.inline_exit`: what inline mode leaves behind.
+    InlineExit {
+        /// Nothing: the player is erased.
+        #[default]
+        Clear,
+        /// The last frame stays on screen.
+        Keep,
+    }
+}
+
+setting! {
+    /// `ui.progress_style`: how progress bars are drawn.
+    ProgressStyle {
+        /// A row of dots.
+        #[default]
+        Dots,
+        /// A thin line.
+        Line,
+        /// Solid blocks.
+        Blocks,
+        /// Plain ASCII.
+        Ascii,
+    }
+}
+
+setting! {
+    /// `player.layout`: the player panel's layout.
+    PlayerLayout {
+        /// The short layout.
+        #[default]
+        Compact,
+        /// The tall layout with more detail.
+        Expanded,
+    }
+}
+
+setting! {
+    /// `player.time_right`: the time on the right of the progress bar.
+    TimeRight {
+        /// The track's length.
+        #[default]
+        Total,
+        /// The time left.
+        Remaining,
+    }
+}
+
+setting! {
+    /// `playback.backend`: the audio backend.
+    Backend {
+        /// The platform's default.
+        #[default]
+        Auto,
+        /// PipeWire.
+        Pipewire,
+        /// PulseAudio.
+        Pulseaudio,
+        /// ALSA.
+        Alsa,
+        /// JACK.
+        Jack,
+        /// Core Audio (macOS).
+        Coreaudio,
+        /// WASAPI (Windows).
+        Wasapi,
+    }
+}
+
+setting! {
+    /// `playback.replaygain`: which ReplayGain values are applied.
+    ReplayGain {
+        /// None.
+        #[default]
+        Off,
+        /// Each track's own gain.
+        Track,
+        /// The album's gain, keeping the levels between its tracks.
+        Album,
+    }
+}
+
+setting! {
+    /// `playback.resume`: whether the last position is restored at startup.
+    Resume {
+        /// Restored and paused.
+        #[default]
+        Paused,
+        /// Restored and playing.
+        Playing,
+        /// Not restored.
+        None,
+    }
+}
+
+setting! {
+    /// `library.enter`: what ⏎ does in the Library.
+    Enter {
+        /// Adds to the end of the queue.
+        #[default]
+        Append,
+        /// Replaces the queue.
+        Replace,
+        /// Inserts after the current track.
+        Next,
+    }
+}
+
+setting! {
+    /// `library.duplicates`: which copies of duplicate tracks the Library shows.
+    Duplicates {
+        /// Only the preferred copy.
+        #[default]
+        Best,
+        /// Every copy.
+        All,
+    }
+}
+
+setting! {
+    /// `library.artists`: what the Artists pane lists.
+    ArtistsView {
+        /// Album artists.
+        #[default]
+        Album,
+        /// Track artists.
+        Track,
+    }
+}
+
+setting! {
+    /// `library.delete`: how deleted files are removed.
+    Delete {
+        /// Moved to the trash.
+        #[default]
+        Trash,
+        /// Deleted for good.
+        Permanent,
+    }
+}
+
+setting! {
+    /// `playlists.paths`: how saved playlists write track paths.
+    PlaylistPaths {
+        /// Relative to the playlist file.
+        #[default]
+        Relative,
+        /// Absolute.
+        Absolute,
+    }
+}
+
+/// A config file as loaded.
+#[derive(Debug)]
+pub struct Loaded {
+    /// The configuration.
+    pub config: Config,
+    /// The keys sap doesn't know, such as `ui.colour`. They're ignored.
+    pub unknown_keys: Vec<String>,
+    /// Whether the file didn't exist and the commented default was written.
+    pub created: bool,
+}
+
+impl Config {
+    /// Parses config text, collecting the keys sap doesn't know.
+    ///
+    /// # Errors
+    ///
+    /// Invalid TOML, or a known key with a value of the wrong type or outside its choices. The
+    /// error shows the line.
+    pub fn parse(text: &str) -> Result<(Self, Vec<String>), toml::de::Error> {
+        let mut unknown = Vec::new();
+        let deserializer = toml::Deserializer::parse(text)?;
+        let config =
+            serde_ignored::deserialize(deserializer, |path| unknown.push(path.to_string()))?;
+        Ok((config, unknown))
+    }
+
+    /// Loads the config file at `path`. If it doesn't exist and `create` is set, the commented
+    /// default is written there first (creating its directory), and the defaults are returned.
+    ///
+    /// # Errors
+    ///
+    /// The file can't be read or written, it doesn't exist and `create` isn't set, or it doesn't
+    /// parse.
+    pub fn load(path: &Path, create: bool) -> anyhow::Result<Loaded> {
+        let created = match fs::read_to_string(path) {
+            Ok(text) => {
+                let (config, unknown_keys) =
+                    Self::parse(&text).with_context(|| format!("in {}", path.display()))?;
+                return Ok(Loaded {
+                    config,
+                    unknown_keys,
+                    created: false,
+                });
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound && create => write_default(path)
+                .with_context(|| format!("can't write the default config {}", path.display()))?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                bail!("config file {} not found", path.display())
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("can't read {}", path.display()));
+            }
+        };
+        Ok(Loaded {
+            config: Self::default(),
+            unknown_keys: Vec::new(),
+            created,
+        })
+    }
+}
+
+/// Writes [`DEFAULT_FILE`] to `path`, creating its directory. Returns `false` if another process
+/// wrote the file first, which leaves it alone.
+///
+/// # Errors
+///
+/// The directory or file can't be created or written.
+pub fn write_default(path: &Path) -> io::Result<bool> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => {
+            file.write_all(DEFAULT_FILE.as_bytes())?;
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests;

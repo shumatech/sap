@@ -1,0 +1,92 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The commented default config file, written on first run. A test checks that it spells out
+//! every key with its default value.
+
+/// The default `config.toml`.
+pub const DEFAULT_FILE: &str = r#"# sap configuration
+#
+# Every key is optional: delete any you don't change, and sap uses its default. The values below
+# are the defaults. Keys sap doesn't know are ignored with a warning.
+
+[ui]
+# The theme: a built-in name or a file in the themes directory, without ".toml".
+theme = "default"
+# The display mode at startup: last | fullscreen | inline.
+start = "last"
+# How album art is drawn: auto | kitty | sixel | iterm2 | blocks | ascii | off.
+# auto picks the terminal's image protocol, then blocks on a true-color terminal, then ascii.
+artwork = "auto"
+# The icon set: unicode | ascii | nerd (needs a Nerd Font).
+icons = "unicode"
+# The key binding preset: default | vim.
+keymap = "default"
+# Mouse support, in full screen only.
+mouse = true
+# What inline mode leaves when sap exits: clear | keep.
+inline_exit = "clear"
+# Whether inline mode leaves a line in the scrollback for each track played.
+inline_history = false
+# How every progress bar is drawn: dots | line | blocks | ascii.
+progress_style = "dots"
+
+[player]
+# The player panel: compact | expanded. Ctrl-P toggles it, and the choice is remembered.
+layout = "compact"
+# The time on the right of the progress bar: total | remaining.
+time_right = "total"
+
+[playback]
+# The audio backend: auto | pipewire | pulseaudio | alsa | jack (or coreaudio / wasapi).
+backend = "auto"
+# The output device name, or "default".
+device = "default"
+# How far the seek keys move, such as "10s", "1m" or "1m 30s".
+seek_small = "10s"
+seek_large = "1m"
+# Play tracks back to back with no gap.
+gapless = true
+# Apply ReplayGain: off | track | album.
+replaygain = "off"
+# Restore the last position at startup: paused | playing | none.
+resume = "paused"
+
+[library]
+# The library database. Empty means the platform data directory
+# (~/.local/share/sap/library.db on Linux).
+db_path = ""
+# What Enter does in the Library: append | replace | next.
+enter = "append"
+# Duplicate tracks: best shows only the best copy, all shows every copy.
+duplicates = "best"
+# What the Artists pane lists: album (album artists) | track (track artists). t toggles it.
+artists = "album"
+# Leading words skipped when sorting names that have no sort tag.
+ignore_articles = ["The"]
+# Image file names, without extension, taken as album covers and artist images.
+cover_names = ["cover", "folder", "front", "album", "albumart"]
+artist_images = ["artist"]
+# Use art embedded in the files even when the folder has a cover image.
+prefer_embedded_art = false
+# How deleting files removes them: trash | permanent.
+delete = "trash"
+
+[sources]
+# Rescan folder sources automatically when their files change.
+watch = false
+
+[playlists]
+# The playlist directory. Empty means Playlists in your music folder (~/Music/Playlists), or
+# ~/.local/share/sap/playlists without one.
+dir = ""
+# How saved playlists write track paths: relative (to the playlist) | absolute.
+paths = "relative"
+# Play the best copy when a playlist entry is a duplicate.
+upgrade = true
+
+[keys]
+# Key binding overrides: action = key, or action = [keys]. For example:
+# "queue.move_up" = ["alt-up", "K"]
+# "global.next"   = [".", ">", "n"]
+"#;
