@@ -1,13 +1,14 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! [`ThumbCache`]: artwork shrunk once and kept on disk.
+//! [`ThumbCache`]: artwork shrunk once and kept on disk, least recently used first out.
 
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, Cursor};
+use std::io::{self, Cursor, Read as _};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -19,23 +20,59 @@ use sha2::{Digest as _, Sha256};
 /// encoding it for the terminal.
 pub const THUMB_MAX_SIDE: u32 = 640;
 
+/// The default size limit of the cache (`library.art_cache_size`): about 2,000–4,000 covers.
+pub const DEFAULT_CACHE_LIMIT: u64 = 200_000_000;
+
 /// JPEG quality for thumbnails: indistinguishable at terminal sizes, and about 50–100 KB each.
 const QUALITY: u8 = 85;
+
+/// The extension of thumbnails. Other files in the directory are left alone.
+const EXTENSION: &str = "jpg";
+
+/// The prefix of a thumbnail being written.
+const TEMPORARY: &str = ".tmp-";
+
+/// A thumbnail used again is marked as recently used when it was last marked longer ago than
+/// this, so that showing the same covers over and over doesn't write to the disk each time.
+const TOUCH_AFTER: Duration = Duration::from_hours(1);
+
+/// A temporary file older than this was left by a crash, and is deleted.
+const STALE_TEMPORARY: Duration = Duration::from_hours(1);
 
 /// Artwork shrunk to [`THUMB_MAX_SIDE`] and stored as JPEG, keyed by the source file's path,
 /// mtime and size, so a changed file gets a new thumbnail. The source is an image file, or an
 /// audio file whose embedded cover was extracted. After the first view, a cover is never read or
 /// decoded at full size again, which matters most on a network share. Safe to delete.
-#[derive(Debug, Clone)]
+///
+/// The cache keeps to a size limit. A thumbnail's mtime records when it was last used; when a new
+/// thumbnail takes the total over the limit, the least recently used are deleted until it's at
+/// 90% of the limit, so eviction runs once per several new thumbnails rather than for each one.
+/// The total is counted from the directory on the first write and kept up to date after that.
+#[derive(Debug)]
 pub struct ThumbCache {
     dir: PathBuf,
+    limit: u64,
+    /// The bytes of thumbnails on disk, once counted.
+    used: Mutex<Option<u64>>,
+}
+
+/// A thumbnail on disk, as eviction sees it.
+struct Entry {
+    path: PathBuf,
+    used: SystemTime,
+    len: u64,
 }
 
 impl ThumbCache {
-    /// A cache in `dir`, created when the first thumbnail is written.
+    /// A cache in `dir`, created when the first thumbnail is written, holding at most `limit`
+    /// bytes. A limit of 0 keeps nothing.
     #[must_use]
-    pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+    pub fn new(dir: impl Into<PathBuf>, limit: u64) -> Self {
+        Self {
+            dir: dir.into(),
+            limit,
+            used: Mutex::new(None),
+        }
     }
 
     /// The thumbnail for `source`. On a miss, `load` supplies the full-size image (the file's
@@ -50,7 +87,7 @@ impl ThumbCache {
         load: impl FnOnce() -> Result<Option<Vec<u8>>, ArtError>,
     ) -> Result<Option<Vec<u8>>, ArtError> {
         let path = self.path_for(source)?;
-        match fs::read(&path) {
+        match read_and_touch(&path) {
             Ok(bytes) => return Ok(Some(bytes)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -82,25 +119,119 @@ impl ThumbCache {
             // Writing to a String can't fail.
             let _ = write!(name, "{byte:02x}");
         }
-        name.push_str(".jpg");
+        name.push('.');
+        name.push_str(EXTENSION);
         Ok(self.dir.join(name))
     }
 
-    /// Writes a thumbnail through a temporary file, so a reader never sees half of one.
+    /// Writes a thumbnail through a temporary file, so a reader never sees half of one, then
+    /// evicts if the cache is over its limit.
     fn store(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        if self.limit == 0 {
+            return Ok(());
+        }
         fs::create_dir_all(&self.dir)?;
-        let mut temporary = tempfile_in(&self.dir)?;
-        io::Write::write_all(&mut temporary.1, bytes)?;
-        temporary.1.sync_all()?;
-        drop(temporary.1);
-        fs::rename(&temporary.0, path)
+        let (temporary, mut file) = tempfile_in(&self.dir)?;
+        io::Write::write_all(&mut file, bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, path)?;
+
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        let total = match *used {
+            Some(total) => total + bytes.len() as u64,
+            // Counting the directory includes the new thumbnail.
+            None => self.entries()?.iter().map(|entry| entry.len).sum(),
+        };
+        *used = Some(if total > self.limit {
+            self.evict()?
+        } else {
+            total
+        });
+        Ok(())
     }
+
+    /// Deletes the least recently used thumbnails until the cache is at 90% of its limit, and
+    /// returns what's left.
+    fn evict(&self) -> io::Result<u64> {
+        let mut entries = self.entries()?;
+        entries.sort_by_key(|entry| entry.used);
+        let target = self.limit / 10 * 9;
+        let mut total: u64 = entries.iter().map(|entry| entry.len).sum();
+        let mut evicted = 0_usize;
+        for entry in entries {
+            if total <= target {
+                break;
+            }
+            match fs::remove_file(&entry.path) {
+                Ok(()) => {
+                    total -= entry.len;
+                    evicted += 1;
+                }
+                // Another sap evicted it.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => total -= entry.len,
+                Err(error) => return Err(error),
+            }
+        }
+        tracing::debug!(evicted, total, "trimmed the artwork cache");
+        Ok(total)
+    }
+
+    /// The thumbnails on disk. Temporary files left by a crash are deleted on the way.
+    fn entries(&self) -> io::Result<Vec<Entry>> {
+        let now = SystemTime::now();
+        let mut entries = Vec::new();
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let Ok(metadata) = entry.metadata() else {
+                // Deleted meanwhile.
+                continue;
+            };
+            if !metadata.is_file() {
+                continue;
+            }
+            let used = metadata.modified().unwrap_or(UNIX_EPOCH);
+            if entry.file_name().to_string_lossy().starts_with(TEMPORARY) {
+                if now
+                    .duration_since(used)
+                    .is_ok_and(|age| age > STALE_TEMPORARY)
+                {
+                    let _ = fs::remove_file(&path);
+                }
+            } else if path.extension().is_some_and(|ext| ext == EXTENSION) {
+                entries.push(Entry {
+                    path,
+                    used,
+                    len: metadata.len(),
+                });
+            }
+        }
+        Ok(entries)
+    }
+}
+
+/// A cached thumbnail's bytes, marking it as recently used.
+fn read_and_touch(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let now = SystemTime::now();
+    let stale = file
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|used| now.duration_since(used).is_ok_and(|age| age > TOUCH_AFTER));
+    if stale && let Err(error) = file.set_modified(now) {
+        // Only the eviction order suffers.
+        tracing::debug!(path = %path.display(), %error, "couldn't mark a thumbnail as used");
+    }
+    Ok(bytes)
 }
 
 /// A new file in `dir` with a unique name.
 fn tempfile_in(dir: &Path) -> io::Result<(PathBuf, fs::File)> {
     for attempt in 0..100_u32 {
-        let path = dir.join(format!(".tmp-{}-{attempt}", std::process::id()));
+        let path = dir.join(format!("{TEMPORARY}{}-{attempt}", std::process::id()));
         match fs::File::options().write(true).create_new(true).open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -129,3 +260,6 @@ fn shrink(original: &[u8]) -> Result<Vec<u8>, ArtError> {
         .map_err(unreadable)?;
     Ok(jpeg)
 }
+
+#[cfg(test)]
+mod tests;

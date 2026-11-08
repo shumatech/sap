@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use sap_core::model::GenericArt;
@@ -62,9 +61,81 @@ impl Setup {
         ArtResolver::open(self.library.path(), self.cache.path(), settings).unwrap()
     }
 
-    /// The album's cover as `width×height`, or `none`.
+    /// The album's cover as `width×height`, or `none`, searched for afresh.
     fn cover(&self, album: AlbumId, settings: ArtSettings) -> String {
+        self.forget();
         size(self.resolver(settings).load(&ArtKey::Album(album)).unwrap())
+    }
+
+    /// The artist's image as `width×height`, or `none`, searched for afresh.
+    fn artist_image(&self, name: &str) -> String {
+        self.forget();
+        let key = ArtKey::Artist(self.artist(name));
+        size(self.resolver(ArtSettings::default()).load(&key).unwrap())
+    }
+
+    /// Forgets every remembered result.
+    fn forget(&self) {
+        self.sql(
+            "UPDATE albums SET art_path = NULL, art_source = NULL; \
+             UPDATE artists SET image_path = NULL;",
+        );
+    }
+
+    fn sql(&self, sql: &str) {
+        self.library.db().conn().execute_batch(sql).unwrap();
+    }
+
+    fn artist(&self, name: &str) -> ArtistId {
+        ArtistId(
+            self.library
+                .db()
+                .conn()
+                .query_row("SELECT id FROM artists WHERE name = ?1", [name], |row| {
+                    row.get(0)
+                })
+                .unwrap(),
+        )
+    }
+
+    /// What the library remembers about an album's cover: `source path`, with the path relative
+    /// to the music folder, or `-` when not searched for.
+    fn remembered(&self, album: AlbumId) -> String {
+        let (path, source): (Option<String>, Option<String>) = self
+            .library
+            .db()
+            .conn()
+            .query_row(
+                "SELECT art_path, art_source FROM albums WHERE id = ?1",
+                [album.0],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let path = path.map(|path| {
+            Path::new(&path)
+                .strip_prefix(self.music.path())
+                .unwrap()
+                .display()
+                .to_string()
+        });
+        match (source, path) {
+            (None, _) => "-".to_owned(),
+            (Some(source), None) => source,
+            (Some(source), Some(path)) => format!("{source} {path}"),
+        }
+    }
+
+    /// What the library remembers about an artist's image, as stored.
+    fn remembered_image(&self, name: &str) -> Option<String> {
+        self.library
+            .db()
+            .conn()
+            .query_row(
+                "SELECT image_path FROM artists WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .unwrap()
     }
 }
 
@@ -249,66 +320,6 @@ fn large_images_are_shrunk() {
 }
 
 #[test]
-fn the_cache_is_used_until_the_source_changes() {
-    let music = tempfile::tempdir().unwrap();
-    let cache_dir = tempfile::tempdir().unwrap();
-    let source = music.path().join("cover.jpg");
-    fs::copy(sap_fixtures::path("images/cover.jpg"), &source).unwrap();
-    let cache = ThumbCache::new(cache_dir.path().join("art"));
-    let loads = AtomicUsize::new(0);
-    let load = || {
-        loads.fetch_add(1, Ordering::Relaxed);
-        Ok(Some(fs::read(&source)?))
-    };
-    let first = cache.get(&source, load).unwrap();
-    let second = cache.get(&source, load).unwrap();
-    assert_eq!(first, second);
-    assert_eq!(
-        loads.load(Ordering::Relaxed),
-        1,
-        "the second came from the cache"
-    );
-
-    let later = SystemTime::now() + Duration::from_secs(60);
-    fs::File::options()
-        .write(true)
-        .open(&source)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
-    cache.get(&source, load).unwrap();
-    assert_eq!(
-        loads.load(Ordering::Relaxed),
-        2,
-        "a new mtime makes a new thumbnail"
-    );
-
-    let names: Vec<String> = fs::read_dir(cache_dir.path().join("art"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(names.len(), 2);
-    assert!(
-        names
-            .iter()
-            .all(|name| Path::new(name).extension().is_some_and(|ext| ext == "jpg")),
-        "{names:?}"
-    );
-}
-
-#[test]
-fn a_missing_image_from_the_loader_is_not_cached() {
-    let music = tempfile::tempdir().unwrap();
-    let cache_dir = tempfile::tempdir().unwrap();
-    let source = music.path().join("song.flac");
-    fs::copy(sap_fixtures::path("audio/no-tags.flac"), &source).unwrap();
-    let cache = ThumbCache::new(cache_dir.path());
-    assert_eq!(cache.get(&source, || Ok(None)).unwrap(), None);
-    assert!(cache.get(&source, || Ok(Some(b"junk".to_vec()))).is_err());
-    assert_eq!(fs::read_dir(cache_dir.path()).unwrap().count(), 0);
-}
-
-#[test]
 #[ignore = "needs the sample library (cargo xtask sample-library)"]
 fn sample_art_trees_resolve_as_expected() {
     use sap_core::ports::{ArtistScope, Browse, CancelToken, LibraryRead as _};
@@ -358,4 +369,268 @@ fn sample_art_trees_resolve_as_expected() {
         let cover = resolver.load(&ArtKey::Album(albums[0].id)).unwrap();
         assert_eq!(cover.is_some(), found, "{tree}");
     }
+}
+
+#[test]
+fn artist_images_are_found_up_the_tree() {
+    let mut setup = Setup::new();
+    setup.track("audio/no-tags.flac", "X/A/CD1/1.flac", 1);
+    assert_eq!(setup.artist_image("X"), "none");
+    setup.copy("images/tall.png", "X/Artist.PNG");
+    assert_eq!(
+        setup.artist_image("X"),
+        "300×600",
+        "two levels up, any case"
+    );
+    setup.copy("images/wide.jpg", "X/A/artist.jpg");
+    assert_eq!(setup.artist_image("X"), "640×360", "the nearest first");
+    fs::remove_file(setup.path("X/A/artist.jpg")).unwrap();
+    fs::remove_file(setup.path("X/Artist.PNG")).unwrap();
+    setup.copy("images/tall.png", "artist.png");
+    assert_eq!(
+        setup.artist_image("X"),
+        "300×600",
+        "the top of the source is searched"
+    );
+}
+
+#[test]
+fn artist_images_are_not_searched_above_the_source() {
+    let mut setup = Setup::new();
+    let inner = setup
+        .library
+        .source("Inner", &setup.path("Inner").display().to_string());
+    setup.copy("audio/no-tags.flac", "Inner/Y/1.flac");
+    setup.copy("images/tall.png", "artist.png");
+    let path = setup.path("Inner/Y/1.flac").display().to_string();
+    setup
+        .library
+        .add(inner, track(&path).artist("Y").album("B").title("T"));
+    assert_eq!(setup.artist_image("Y"), "none");
+}
+
+#[test]
+fn credited_artists_have_images_too() {
+    let mut setup = Setup::new();
+    setup.copy("audio/no-tags.flac", "Guest/Duets/1.flac");
+    setup.copy("images/tall.png", "Guest/artist.jpg");
+    let path = setup.path("Guest/Duets/1.flac").display().to_string();
+    let source = setup.source;
+    setup.library.add(
+        source,
+        track(&path)
+            .artists(&["Guest"])
+            .album_artist("Someone Else")
+            .album("Duets")
+            .title("T"),
+    );
+    assert_eq!(setup.artist_image("Guest"), "300×600");
+}
+
+#[test]
+fn results_are_remembered() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/same-song.flac", "X/A/1.flac", 1);
+    assert_eq!(setup.remembered(album), "-");
+    let resolver = setup.resolver(ArtSettings::default());
+    let key = ArtKey::Album(album);
+    assert_eq!(size(resolver.load(&key).unwrap()), "300×300");
+    assert_eq!(setup.remembered(album), "embedded X/A/1.flac");
+
+    // A cover file that would now win isn't searched for: the remembered track is used.
+    setup.copy("images/wide.jpg", "X/A/cover.jpg");
+    assert_eq!(size(resolver.load(&key).unwrap()), "300×300");
+    assert_eq!(
+        size(setup.resolver(ArtSettings::default()).load(&key).unwrap()),
+        "300×300",
+        "remembered across resolvers"
+    );
+
+    setup.forget();
+    assert_eq!(size(resolver.load(&key).unwrap()), "640×360");
+    assert_eq!(setup.remembered(album), "file X/A/cover.jpg");
+
+    setup.copy("images/tall.png", "X/artist.png");
+    let artist = ArtKey::Artist(setup.artist("X"));
+    assert_eq!(size(resolver.load(&artist).unwrap()), "300×600");
+    let image = setup.path("X/artist.png").display().to_string();
+    assert_eq!(setup.remembered_image("X"), Some(image));
+}
+
+#[test]
+fn nothing_found_is_remembered_too() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/no-tags.flac", "X/A/1.flac", 1);
+    let resolver = setup.resolver(ArtSettings::default());
+    let key = ArtKey::Album(album);
+    assert_eq!(resolver.load(&key).unwrap(), None);
+    assert_eq!(setup.remembered(album), "none");
+    let artist = ArtKey::Artist(setup.artist("X"));
+    assert_eq!(resolver.load(&artist).unwrap(), None);
+    assert_eq!(setup.remembered_image("X"), Some(String::new()));
+
+    setup.copy("images/wide.jpg", "X/A/cover.jpg");
+    setup.copy("images/wide.jpg", "X/artist.jpg");
+    assert_eq!(resolver.load(&key).unwrap(), None, "until forgotten");
+    assert_eq!(resolver.load(&artist).unwrap(), None);
+}
+
+#[test]
+fn a_remembered_file_thats_gone_is_searched_for_again() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/same-song.flac", "X/A/1.flac", 1);
+    setup.copy("images/wide.jpg", "X/A/cover.jpg");
+    setup.copy("images/wide.jpg", "X/artist.jpg");
+    let resolver = setup.resolver(ArtSettings::default());
+    let key = ArtKey::Album(album);
+    let artist = ArtKey::Artist(setup.artist("X"));
+    assert_eq!(size(resolver.load(&key).unwrap()), "640×360");
+    assert_eq!(size(resolver.load(&artist).unwrap()), "640×360");
+
+    fs::remove_file(setup.path("X/A/cover.jpg")).unwrap();
+    fs::remove_file(setup.path("X/artist.jpg")).unwrap();
+    assert_eq!(size(resolver.load(&key).unwrap()), "300×300", "embedded");
+    assert_eq!(setup.remembered(album), "embedded X/A/1.flac");
+    assert_eq!(resolver.load(&artist).unwrap(), None);
+    assert_eq!(setup.remembered_image("X"), Some(String::new()));
+}
+
+#[test]
+fn new_settings_forget_what_was_found() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/same-song.flac", "X/A/1.flac", 1);
+    setup.copy("images/wide.jpg", "X/A/cover.jpg");
+    let key = ArtKey::Album(album);
+    let load = |settings| size(setup.resolver(settings).load(&key).unwrap());
+    assert_eq!(load(ArtSettings::default()), "640×360");
+    let prefer = ArtSettings {
+        prefer_embedded: true,
+        ..ArtSettings::default()
+    };
+    assert_eq!(load(prefer.clone()), "300×300");
+    assert_eq!(load(prefer), "300×300");
+    let bigger = ArtSettings {
+        cache_limit: DEFAULT_CACHE_LIMIT * 2,
+        ..ArtSettings::default()
+    };
+    assert_eq!(load(bigger), "640×360");
+    setup.copy("images/tall.png", "X/A/front.png");
+    let renamed = ArtSettings {
+        cover_names: vec!["front".to_owned()],
+        ..ArtSettings::default()
+    };
+    assert_eq!(load(renamed), "300×600");
+}
+
+#[test]
+fn removing_a_source_forgets_the_art_it_held() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/same-song.flac", "X/A/1.flac", 1);
+    let nas = setup.library.source("NAS", "/nonexistent-nas");
+    setup.library.add(
+        nas,
+        track("/nonexistent-nas/X/A/1.flac")
+            .artist("X")
+            .album("A")
+            .title("T2")
+            .number(2),
+    );
+    let resolver = setup.resolver(ArtSettings::default());
+    resolver.load(&ArtKey::Album(album)).unwrap();
+    resolver.load(&ArtKey::Artist(setup.artist("X"))).unwrap();
+    assert_ne!(setup.remembered(album), "-");
+    let write = setup.library.write();
+    write.remove_source(nas).unwrap();
+    write.commit().unwrap();
+    assert_eq!(setup.remembered(album), "-");
+    assert_eq!(setup.remembered_image("X"), None);
+}
+
+#[test]
+fn a_rescan_forgets_the_art_of_the_directories_it_rewrites() {
+    use sap_core::ports::CancelToken;
+
+    use crate::LibraryDb;
+    use crate::scanner::{ScanMode, Scanner};
+    use crate::sources::FolderSource;
+
+    let music = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    for (fixture, relative) in [
+        ("audio/same-song.flac", "X/A/1.flac"),
+        ("audio/no-tags.flac", "X/B/1.flac"),
+    ] {
+        let to = music.path().join(relative);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(sap_fixtures::path(fixture), to).unwrap();
+    }
+    let db_path = data.path().join("library.db");
+    let mut db = LibraryDb::open(&db_path).unwrap();
+    let write = db.write().unwrap();
+    let root = music.path().display().to_string();
+    let source = write
+        .add_source("folder", "Music", &root, SystemTime::UNIX_EPOCH)
+        .unwrap();
+    write.commit().unwrap();
+    let scan = |db: &mut LibraryDb| {
+        Scanner::new()
+            .scan(
+                db,
+                source,
+                &FolderSource::new(music.path()),
+                ScanMode::Incremental,
+                &CancelToken::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+    };
+    scan(&mut db);
+    let album = |relative: &str| {
+        let locator = music.path().join(relative).display().to_string();
+        AlbumId(
+            db.conn()
+                .query_row(
+                    "SELECT album_id FROM tracks WHERE locator = ?1",
+                    [locator],
+                    |row| row.get(0),
+                )
+                .unwrap(),
+        )
+    };
+    let (a, b) = (album("X/A/1.flac"), album("X/B/1.flac"));
+    assert_ne!(a, b);
+    let resolver =
+        ArtResolver::open(&db_path, &data.path().join("art"), ArtSettings::default()).unwrap();
+    let cover = |album| size(resolver.load(&ArtKey::Album(album)).unwrap());
+    assert_eq!((cover(a), cover(b)), ("300×300".into(), "none".into()));
+
+    fs::copy(
+        sap_fixtures::path("images/wide.jpg"),
+        music.path().join("X/A/cover.jpg"),
+    )
+    .unwrap();
+    fs::copy(
+        sap_fixtures::path("images/tall.png"),
+        music.path().join("X/B/cover.png"),
+    )
+    .unwrap();
+    assert_eq!(scan(&mut db).updated, 0);
+    assert_eq!(
+        (cover(a), cover(b)),
+        ("300×300".into(), "none".into()),
+        "no audio changed, so nothing was rewritten"
+    );
+
+    fs::File::options()
+        .write(true)
+        .open(music.path().join("X/A/1.flac"))
+        .unwrap()
+        .set_modified(SystemTime::now() + Duration::from_mins(1))
+        .unwrap();
+    assert_eq!(scan(&mut db).updated, 1);
+    assert_eq!(
+        (cover(a), cover(b)),
+        ("640×360".into(), "none".into()),
+        "only the rewritten directory"
+    );
 }

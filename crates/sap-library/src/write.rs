@@ -246,6 +246,8 @@ impl WriteConn<'_> {
     /// SQLite fails.
     pub fn remove_source(&self, source: SourceId) -> Result<(), DbError> {
         self.touch_where("t.source_id = ?1", source.0)?;
+        // Its files may have held the art of albums and artists that stay.
+        self.forget_art_where("t.source_id = ?1", &[&source.0])?;
         // Tracks and their credits go with it (`ON DELETE CASCADE`).
         self.tx
             .execute("DELETE FROM sources WHERE id = ?1", [source.0])?;
@@ -281,6 +283,8 @@ impl WriteConn<'_> {
         )?;
         // The source priorities of these copies changed.
         self.touch_where("t.source_id = ?1", into.0)?;
+        // Art is now also searched for up to the top of `into`.
+        self.forget_art_where("t.source_id = ?1", &[&into.0])?;
         self.renumber_priorities()
     }
 
@@ -476,6 +480,47 @@ impl WriteConn<'_> {
                 ],
                 |row| row.get(0),
             )?)
+    }
+
+    /// Forgets the art found for the albums and artists of the tracks in `directory` of
+    /// `source` (DESIGN.md §3.6), to be searched for again: a scan calls it when it rewrites a
+    /// directory, before and after, so albums leaving the directory and albums entering it are
+    /// both covered.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn forget_directory_art(&self, source: SourceId, directory: &str) -> Result<(), DbError> {
+        self.forget_art_where(
+            "t.source_id = ?1 AND t.directory = ?2",
+            &[&source.0, &directory],
+        )
+    }
+
+    /// Forgets the art found for the albums and artists of the tracks matching `condition` (on
+    /// `tracks t`, with `params`).
+    fn forget_art_where(
+        &self,
+        condition: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<(), DbError> {
+        self.tx
+            .prepare_cached(&format!(
+                "UPDATE albums SET art_path = NULL, art_source = NULL \
+                 WHERE art_source IS NOT NULL \
+                   AND id IN (SELECT t.album_id FROM tracks t WHERE {condition})"
+            ))?
+            .execute(params)?;
+        self.tx
+            .prepare_cached(&format!(
+                "UPDATE artists SET image_path = NULL WHERE image_path IS NOT NULL AND ( \
+                   id IN (SELECT al.artist_id FROM albums al \
+                          JOIN tracks t ON t.album_id = al.id WHERE {condition}) \
+                   OR id IN (SELECT ta.artist_id FROM track_artists ta \
+                             JOIN tracks t ON t.id = ta.track_id WHERE {condition}))"
+            ))?
+            .execute(params)?;
+        Ok(())
     }
 
     /// Saves the changes.

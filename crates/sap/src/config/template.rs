@@ -69,6 +69,9 @@ cover_names = ["cover", "folder", "front", "album", "albumart"]
 artist_images = ["artist"]
 # Use art embedded in the files even when the folder has a cover image.
 prefer_embedded_art = false
+# The most disk space artwork thumbnails take (B, KB, MB, GB, KiB, MiB, GiB). The least
+# recently shown are deleted first. 0 keeps none.
+art_cache_size = "200 MB"
 # How deleting files removes them: trash | permanent.
 delete = "trash"
 

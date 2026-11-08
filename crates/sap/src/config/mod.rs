@@ -5,6 +5,7 @@
 //! doesn't know are reported and otherwise ignored, so a config written for a newer version still
 //! loads.
 
+mod size;
 mod template;
 
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use serde::{Deserialize, Serialize};
 
+pub use size::{ByteSize, InvalidSize};
 pub use template::DEFAULT_FILE;
 
 /// The whole configuration.
@@ -144,6 +146,8 @@ pub struct Library {
     pub artist_images: Vec<String>,
     /// Whether embedded art wins over a cover file in the folder.
     pub prefer_embedded_art: bool,
+    /// The most disk space the artwork thumbnails take; the least recently used go first.
+    pub art_cache_size: ByteSize,
     /// How deleted files are removed.
     pub delete: Delete,
 }
@@ -160,6 +164,7 @@ impl Default for Library {
             cover_names: strings(&["cover", "folder", "front", "album", "albumart"]),
             artist_images: strings(&["artist"]),
             prefer_embedded_art: false,
+            art_cache_size: ByteSize(200_000_000),
             delete: Delete::default(),
         }
     }

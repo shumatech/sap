@@ -414,8 +414,10 @@ fn write_directory(
     stored: &HashMap<String, Stored>,
     report: &mut ScanReport,
 ) -> Result<(), ScanError> {
+    let directory = columns::path_text(directory)?;
+    write.forget_directory_art(source, directory)?;
     let mut tracks: BTreeMap<String, (Track, ChangeToken)> = write
-        .directory_tracks(source, columns::path_text(directory)?)?
+        .directory_tracks(source, directory)?
         .into_iter()
         .filter(|(track, _)| !track.id.is_some_and(|id| work.removed.contains(&id)))
         .map(|(track, token)| (locator_key(&track.locator), (track, token)))
@@ -448,6 +450,7 @@ fn write_directory(
         write.put_track(source, track, token, artist)?;
     }
     write.remove_tracks(&work.removed)?;
+    write.forget_directory_art(source, directory)?;
     report.removed += work.removed.len();
     Ok(())
 }

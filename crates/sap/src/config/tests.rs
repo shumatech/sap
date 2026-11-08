@@ -39,6 +39,7 @@ fn some_defaults() {
     assert_eq!(config.playback.seek_large, Duration::from_secs(60));
     assert_eq!(config.library.ignore_articles, ["The"]);
     assert_eq!(config.library.db_path, PathBuf::new());
+    assert_eq!(config.library.art_cache_size.to_string(), "200 MB");
     assert!(config.playlists.upgrade);
     assert!(config.keys.is_empty());
 }
@@ -61,6 +62,7 @@ fn values_are_read() {
         [library]
         db_path = "~/music.db"
         ignore_articles = ["The", "A", "Die"]
+        art_cache_size = "1 GiB"
         "#,
     );
     assert_eq!(unknown, Vec::<String>::new());
@@ -74,6 +76,7 @@ fn values_are_read() {
     assert_eq!(config.playback.resume, Resume::None);
     assert_eq!(config.library.db_path, PathBuf::from("~/music.db"));
     assert_eq!(config.library.ignore_articles, ["The", "A", "Die"]);
+    assert_eq!(config.library.art_cache_size, ByteSize(1 << 30));
 }
 
 #[test]
@@ -119,6 +122,11 @@ fn bad_values_are_errors_with_the_line() {
 
     let error = Config::parse("[playback]\nseek_small = \"soon\"\n").unwrap_err();
     assert!(error.to_string().contains("line 2"), "{error}");
+    let error = Config::parse("[library]\nart_cache_size = \"lots\"\n").unwrap_err();
+    assert!(
+        error.to_string().contains("200 MB"),
+        "names the format: {error}"
+    );
     assert!(Config::parse("[ui]\nmouse = \"yes\"\n").is_err());
     assert!(Config::parse("[ui\n").is_err());
 }
