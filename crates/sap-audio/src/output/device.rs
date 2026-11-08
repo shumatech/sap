@@ -4,6 +4,7 @@
 //! Real devices through cpal.
 
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -18,6 +19,16 @@ mod tests;
 
 /// Frames rendered at a time into the conversion buffer.
 const SCRATCH_FRAMES: usize = 4096;
+
+/// The sample formats sap writes, best first after f32 (which needs no conversion).
+const WRITABLE: [SampleFormat; 6] = [
+    SampleFormat::F32,
+    SampleFormat::I32,
+    SampleFormat::I24,
+    SampleFormat::F64,
+    SampleFormat::I16,
+    SampleFormat::U16,
+];
 
 /// The audio system to play through: `playback.backend`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -148,7 +159,11 @@ impl OutputBackend for CpalOutput {
             .collect())
     }
 
-    fn open(&self, wanted: Option<&str>) -> Result<Box<dyn OutputDevice>, OutputError> {
+    fn open(
+        &self,
+        wanted: Option<&str>,
+        rate: Option<u32>,
+    ) -> Result<Box<dyn OutputDevice>, OutputError> {
         let host = self.host()?;
         let wanted = wanted.filter(|name| *name != "default");
         let device = match wanted {
@@ -169,20 +184,31 @@ impl OutputBackend for CpalOutput {
         let name = describe(&device).1;
         let default = device.default_output_config()?;
         let channels = default.channels();
-        let sample_rate = default.sample_rate();
-        // f32 needs no conversion; take it at the default rate and channels when offered.
-        let has_f32 = default.sample_format() == SampleFormat::F32
-            || device.supported_output_configs()?.any(|range| {
-                range.sample_format() == SampleFormat::F32
-                    && range.channels() == channels
-                    && (range.min_sample_rate()..=range.max_sample_rate()).contains(&sample_rate)
-            });
-        let sample_format = if has_f32 {
-            SampleFormat::F32
-        } else {
-            default.sample_format()
-        };
-        tracing::info!(device = %name, sample_rate, channels, %sample_format, "opened the audio device");
+        // What it offers at its default channel count, in formats sap writes.
+        let offered: Vec<(SampleFormat, RangeInclusive<u32>)> = device
+            .supported_output_configs()?
+            .filter(|range| {
+                range.channels() == channels && WRITABLE.contains(&range.sample_format())
+            })
+            .map(|range| {
+                let rates = range.min_sample_rate()..=range.max_sample_rate();
+                (range.sample_format(), rates)
+            })
+            .collect();
+        let mut rates: Vec<(u32, u32)> = offered
+            .iter()
+            .map(|(_, rates)| (*rates.start(), *rates.end()))
+            .collect();
+        rates.sort_unstable();
+        rates.dedup();
+        let rates: Vec<RangeInclusive<u32>> =
+            rates.into_iter().map(|(low, high)| low..=high).collect();
+        let sample_rate = super::rate_for(&rates, default.sample_rate(), rate);
+        let sample_format = pick_format(&offered, sample_rate, &default);
+        tracing::info!(
+            device = %name, sample_rate, channels, %sample_format, asked = ?rate,
+            "opened the audio device"
+        );
         Ok(Box::new(CpalDevice {
             device,
             name,
@@ -192,7 +218,33 @@ impl OutputBackend for CpalOutput {
                 buffer_size: cpal::BufferSize::Default,
             },
             sample_format,
+            rates,
+            default_rate: default.sample_rate(),
         }))
+    }
+}
+
+/// The sample format to play at `rate`, from what's `offered`: f32 if it can, else the
+/// device's default format, else the best other one offered at that rate.
+fn pick_format(
+    offered: &[(SampleFormat, RangeInclusive<u32>)],
+    rate: u32,
+    default: &cpal::SupportedStreamConfig,
+) -> SampleFormat {
+    let offers = |format: SampleFormat| {
+        offered
+            .iter()
+            .any(|(offered, rates)| *offered == format && rates.contains(&rate))
+    };
+    if offers(SampleFormat::F32) {
+        SampleFormat::F32
+    } else if offers(default.sample_format()) || rate == default.sample_rate() {
+        default.sample_format()
+    } else {
+        WRITABLE
+            .into_iter()
+            .find(|format| offers(*format))
+            .unwrap_or(default.sample_format())
     }
 }
 
@@ -201,6 +253,8 @@ struct CpalDevice {
     name: String,
     config: StreamConfig,
     sample_format: SampleFormat,
+    rates: Vec<RangeInclusive<u32>>,
+    default_rate: u32,
 }
 
 impl OutputDevice for CpalDevice {
@@ -213,6 +267,14 @@ impl OutputDevice for CpalDevice {
 
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn rates(&self) -> Vec<RangeInclusive<u32>> {
+        self.rates.clone()
+    }
+
+    fn default_rate(&self) -> u32 {
+        self.default_rate
     }
 
     fn start(self: Box<Self>, renderer: Renderer) -> Result<Box<dyn OutputStream>, OutputError> {

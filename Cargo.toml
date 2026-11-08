@@ -78,6 +78,10 @@ tempfile = "3.27.0"
 # so scanning a network share doesn't transfer every cover (DESIGN.md §5.2, IMPLEMENTATION.md
 # step 14a′). Pinned to a commit on the `skip-cover-art` branch, which is based on 0.25.5.
 lofty = { git = "https://github.com/shumatech/lofty-rs", rev = "c56d2ef9a8c1ea681d2621540ef2349cb23f5c6d" }
+# Until a release has upstream's ec35008: the PipeWire host sets `node.rate`, so PipeWire runs the
+# device at the stream's rate instead of resampling (DESIGN.md §5.3, IMPLEMENTATION.md step 22c).
+# Pinned to a commit on the `pipewire-node-rate` branch, which is 0.18.2 plus that commit.
+cpal = { git = "https://github.com/shumatech/cpal", rev = "14b3f78385d37085a03b2d73b3deb18f189ff73f" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

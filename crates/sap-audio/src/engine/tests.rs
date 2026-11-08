@@ -106,7 +106,19 @@ impl Harness {
 
     /// An engine at `volume`, after `setup` prepares the capture device.
     fn with(setup: impl FnOnce(&Capture), volume: u8) -> Self {
-        let (output, capture) = CaptureOutput::new(DEVICE);
+        Self::on(CaptureOutput::new(DEVICE), setup, volume)
+    }
+
+    /// An engine on a device that plays `rates` as well as 48 kHz.
+    fn with_rates(rates: &[u32], setup: impl FnOnce(&Capture)) -> Self {
+        Self::on(CaptureOutput::with_rates(DEVICE, rates), setup, 100)
+    }
+
+    fn on(
+        (output, capture): (CaptureOutput, Capture),
+        setup: impl FnOnce(&Capture),
+        volume: u8,
+    ) -> Self {
         setup(&capture);
         let events = Events::default();
         let options = EngineOptions {
@@ -118,7 +130,7 @@ impl Harness {
         };
         let engine = AudioEngine::spawn(options, events.sink()).unwrap();
         let mut queue = PlayQueue::new();
-        let tracks = (0..4)
+        let tracks = (0..6)
             .map(|_| {
                 Arc::new(Track::untagged(
                     Locator::File("unused".into()),
@@ -471,4 +483,98 @@ fn dropping_the_engine_stops_it() {
     harness.load(0, "audio/chirp.flac", false);
     drop(harness);
     assert_eq!(handle.send(PlayerCommand::Play), Err(Stopped));
+}
+
+/// The samples of the fixture at `path`, decoded.
+fn decoded(path: &str) -> Vec<f32> {
+    let locator = Locator::File(sap_fixtures::path(path));
+    let mut decoder = TrackDecoder::open(&Files, &locator).unwrap();
+    let mut samples = Vec::new();
+    while let Some(block) = decoder.next_block().unwrap() {
+        samples.extend_from_slice(block.samples);
+    }
+    samples
+}
+
+#[test]
+fn the_device_plays_at_the_tracks_rate_when_it_can() {
+    let harness = Harness::with_rates(&[44_100, 96_000], |_| {});
+    assert_eq!(harness.capture.rates(), [48_000], "opened at its default");
+
+    // Reopened at 44.1 kHz: the decoded samples, untouched once the fade-in is done.
+    harness.load(0, "audio/same-song.flac", false);
+    harness.finished(0);
+    assert_eq!(harness.capture.rates(), [48_000, 44_100]);
+    let played = harness.capture.take();
+    let source = decoded("audio/same-song.flac");
+    assert_eq!(played.len(), source.len(), "44,100 frames");
+    let after = 882 * 2;
+    assert!(
+        played[after..]
+            .iter()
+            .zip(&source[after..])
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+    );
+
+    // Reopened at 96 kHz, and not again for another track at that rate.
+    harness.load(1, "audio/same-song-24-96.flac", false);
+    harness.finished(1);
+    harness.load(2, "audio/same-song-24-96.flac", false);
+    harness.finished(2);
+    assert_eq!(harness.capture.rates(), [48_000, 44_100, 96_000]);
+    assert_eq!(harness.capture.take().len(), 2 * 96_000 * 2);
+
+    // 22.05 kHz isn't a rate it plays: back to its default, and resampled.
+    harness.load(3, "audio/mono.mp3", false);
+    harness.finished(3);
+    harness.load(4, "audio/mono.mp3", false);
+    harness.finished(4);
+    assert_eq!(harness.capture.rates(), [48_000, 44_100, 96_000, 48_000]);
+    assert_eq!(harness.capture.take().len(), 2 * 48_000 * 2);
+}
+
+#[test]
+fn a_device_that_plays_one_rate_is_never_reopened() {
+    let harness = Harness::new();
+    harness.load(0, "audio/same-song.flac", false);
+    harness.finished(0);
+    harness.load(1, "audio/same-song-24-96.flac", false);
+    harness.finished(1);
+    assert_eq!(harness.capture.rates(), [48_000]);
+    assert_eq!(
+        harness.capture.frames(),
+        2 * 48_000,
+        "both resampled to 48 kHz"
+    );
+}
+
+#[test]
+fn a_failed_reopen_at_a_new_rate_is_retried() {
+    let harness = Harness::with_rates(&[44_100], |_| {});
+    harness.capture.refuse_opens(1);
+    harness.load(0, "audio/same-song.flac", false);
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::DeviceLost { .. }));
+    harness.finished(0);
+    assert_eq!(harness.capture.rates(), [48_000, 44_100]);
+    assert_eq!(harness.capture.frames(), 44_100, "all of it, at its rate");
+    assert!(harness.events.all().contains(&PlayerEvent::DeviceChanged {
+        name: "Capture".to_owned()
+    }));
+}
+
+#[test]
+fn a_lost_device_comes_back_at_the_tracks_rate() {
+    let harness = Harness::with_rates(&[44_100], |capture| capture.hold(true));
+    harness.load(0, "audio/chirp.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.lose("unplugged");
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::DeviceChanged { .. }));
+    harness.capture.hold(false);
+    harness.finished(0);
+    assert_eq!(harness.capture.rates(), [48_000, 44_100, 44_100]);
+    assert_eq!(harness.capture.frames(), 88_200);
 }

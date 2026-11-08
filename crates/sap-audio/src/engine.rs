@@ -3,13 +3,16 @@
 
 //! The audio engine thread (DESIGN.md §4.3, §4.4): decodes the loaded track, maps its channels
 //! and resamples it to the device's format, and keeps the device's ring about 200 ms full. The
-//! device callback applies the volume, so volume changes are heard at once.
+//! device callback applies the volume, so volume changes are heard at once. The device plays at
+//! the track's sample rate when it can, so a track is resampled only when the device can't play
+//! its rate.
 //!
 //! It takes [`PlayerCommand`]s through a [`PlayerHandle`], reports [`PlayerEvent`]s to a sink,
 //! and publishes a [`PlayerStatus`] the handle reads. A lost device is reopened with backoff,
 //! and playback carries on from where it was heard.
 
 use std::io;
+use std::ops::RangeInclusive;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -22,7 +25,9 @@ use sap_core::status::{PlayState, PlayerStatus};
 
 use crate::decode::{AudioFormat, DecodeError, TrackDecoder};
 use crate::dsp::{ChannelMapper, ResampleError, Resampler, volume_gain};
-use crate::output::{DeviceFormat, Feeder, OutputBackend, OutputError, OutputStream, ring};
+use crate::output::{
+    DeviceFormat, Feeder, OutputBackend, OutputError, OutputStream, rate_for, ring,
+};
 
 #[cfg(test)]
 mod tests;
@@ -221,7 +226,7 @@ impl AudioEngine {
             .spawn(move || {
                 // The device is opened here: a cpal stream stays on the thread that made it.
                 let mut worker = Worker::new(options, sink, status);
-                let result = worker.open_output();
+                let result = worker.open_output(None);
                 let started = result.is_ok();
                 let _ = opened.send(result);
                 if started {
@@ -263,6 +268,9 @@ impl Drop for AudioEngine {
 struct Output {
     stream: Box<dyn OutputStream>,
     feeder: Feeder,
+    /// The rates it can play, and the one it plays unless asked.
+    rates: Vec<RangeInclusive<u32>>,
+    default_rate: u32,
 }
 
 /// The loaded track and its way to the device.
@@ -451,6 +459,7 @@ impl Worker {
             }
         };
         let format = decoder.format();
+        self.match_rate(format.sample_rate);
         let duration = decoder
             .frames()
             .map(|frames| frames_to_time(frames, format.sample_rate));
@@ -596,13 +605,47 @@ impl Worker {
         current.base + frames_to_time(frames, self.format.sample_rate)
     }
 
-    /// Opens the device and starts its stream, then carries on with the loaded track from
-    /// where it was heard, in the new device's format. Returns the device's name.
-    fn open_output(&mut self) -> Result<String, OutputError> {
+    /// Reopens the device at `rate`, a track's, if it can play that and isn't already, or at
+    /// its default rate if it can't and isn't. Nothing is loaded, so nothing carries on.
+    fn match_rate(&mut self, rate: u32) {
+        let Some(output) = &self.output else {
+            // Reopening a lost device asks for the loaded track's rate.
+            return;
+        };
+        if rate_for(&output.rates, output.default_rate, Some(rate)) == self.format.sample_rate {
+            return;
+        }
+        self.output = None;
+        match self.open_output(Some(rate)) {
+            Ok(_) => tracing::debug!(
+                rate = self.format.sample_rate,
+                "reopened at the track's rate"
+            ),
+            Err(error) => {
+                let reason = error.to_string();
+                tracing::warn!(%reason, "lost the audio device");
+                self.emit(PlayerEvent::DeviceLost { reason });
+                self.retry = Some((Instant::now() + FIRST_RETRY, FIRST_RETRY));
+            }
+        }
+    }
+
+    /// The loaded track's sample rate.
+    fn track_rate(&self) -> Option<u32> {
+        self.current
+            .as_ref()
+            .map(|current| current.decoder.format().sample_rate)
+    }
+
+    /// Opens the device, at `rate` if it can play it, and starts its stream, then carries on
+    /// with the loaded track from where it was heard, in the new device's format. Returns the
+    /// device's name.
+    fn open_output(&mut self, rate: Option<u32>) -> Result<String, OutputError> {
         let resume_at = self.position();
-        let device = self.backend.open(self.device.as_deref())?;
+        let device = self.backend.open(self.device.as_deref(), rate)?;
         let format = device.format();
         let name = device.name().to_owned();
+        let (rates, default_rate) = (device.rates(), device.default_rate());
         let frames =
             usize::try_from(time_to_frames(RING, format.sample_rate)).unwrap_or(usize::MAX);
         let (feeder, renderer) = ring(format, frames);
@@ -611,24 +654,43 @@ impl Worker {
             feeder.pause_now();
         }
         let stream = device.start(renderer)?;
-        self.output = Some(Output { stream, feeder });
+        self.output = Some(Output {
+            stream,
+            feeder,
+            rates,
+            default_rate,
+        });
         self.format = format;
         self.retry = None;
         if let Some(current) = &mut self.current {
             // What was in the old ring is gone: decode it again from what was heard.
-            let rate = current.decoder.format().sample_rate;
-            match current.decoder.seek(time_to_frames(resume_at, rate)) {
-                Ok(frame) => current.base = frames_to_time(frame, rate),
+            let from = current.decoder.format();
+            match current
+                .decoder
+                .seek(time_to_frames(resume_at, from.sample_rate))
+            {
+                Ok(frame) => current.base = frames_to_time(frame, from.sample_rate),
                 // An unseekable stream carries on from where decoding was.
                 Err(_) => current.base = resume_at,
             }
             current.played_at = 0;
             current.resampler.reset();
+            // The device may play another rate or channel count now.
+            let prepared = current.prepare(from, format);
             current.pending.clear();
             current.pushed = 0;
             current.drained = false;
+            if let Err(error) = prepared {
+                let entry = current.entry;
+                self.current = None;
+                self.state = PlayState::Stopped;
+                self.emit(PlayerEvent::Error {
+                    entry,
+                    message: error.to_string(),
+                });
+            }
         }
-        tracing::info!(device = %name, "audio device ready");
+        tracing::info!(device = %name, rate = format.sample_rate, "audio device ready");
         Ok(name)
     }
 
@@ -666,7 +728,7 @@ impl Worker {
         if Instant::now() < when {
             return;
         }
-        match self.open_output() {
+        match self.open_output(self.track_rate()) {
             Ok(name) => self.emit(PlayerEvent::DeviceChanged { name }),
             Err(error) => {
                 tracing::debug!(%error, "the audio device is still unavailable");

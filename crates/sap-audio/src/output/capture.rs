@@ -3,6 +3,7 @@
 
 //! A device for tests that records what it's given.
 
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -25,9 +26,9 @@ struct Recorded {
     /// Frames the device may still take ([`Capture::hold`], [`Capture::allow`]); `usize::MAX`
     /// for no limit.
     allowance: AtomicUsize,
-    /// Opens to refuse, then opens made.
+    /// Opens to refuse, then the rate of each open made.
     refuse: AtomicUsize,
-    opens: AtomicUsize,
+    opens: Mutex<Vec<u32>>,
 }
 
 impl Default for Recorded {
@@ -37,7 +38,7 @@ impl Default for Recorded {
             failure: Mutex::default(),
             allowance: AtomicUsize::new(usize::MAX),
             refuse: AtomicUsize::new(0),
-            opens: AtomicUsize::new(0),
+            opens: Mutex::default(),
         }
     }
 }
@@ -52,6 +53,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug, Clone)]
 pub struct CaptureOutput {
     format: DeviceFormat,
+    default_rate: u32,
+    /// The rates it plays besides its default.
+    rates: Arc<[u32]>,
     recorded: Arc<Recorded>,
 }
 
@@ -63,15 +67,28 @@ pub struct Capture {
 }
 
 impl CaptureOutput {
-    /// A capture device playing `format`, and the handle to what it records.
+    /// A capture device playing `format` and no other rate, and the handle to what it
+    /// records.
     #[must_use]
     pub fn new(format: DeviceFormat) -> (Self, Capture) {
+        Self::with_rates(format, &[])
+    }
+
+    /// A capture device playing `format`, or any of `rates` when asked for one.
+    #[must_use]
+    pub fn with_rates(format: DeviceFormat, rates: &[u32]) -> (Self, Capture) {
         let recorded = Arc::new(Recorded::default());
         let capture = Capture {
             recorded: Arc::clone(&recorded),
             channels: usize::from(format.channels.max(1)),
         };
-        (Self { format, recorded }, capture)
+        let output = Self {
+            format,
+            default_rate: format.sample_rate,
+            rates: rates.into(),
+            recorded,
+        };
+        (output, capture)
     }
 }
 
@@ -132,7 +149,13 @@ impl Capture {
     /// The number of times the device was opened.
     #[must_use]
     pub fn opens(&self) -> usize {
-        self.recorded.opens.load(Ordering::Acquire)
+        lock(&self.recorded.opens).len()
+    }
+
+    /// The rate the device was opened at, each time.
+    #[must_use]
+    pub fn rates(&self) -> Vec<u32> {
+        lock(&self.recorded.opens).clone()
     }
 }
 
@@ -145,7 +168,11 @@ impl OutputBackend for CaptureOutput {
         }])
     }
 
-    fn open(&self, _device: Option<&str>) -> Result<Box<dyn OutputDevice>, OutputError> {
+    fn open(
+        &self,
+        _device: Option<&str>,
+        rate: Option<u32>,
+    ) -> Result<Box<dyn OutputDevice>, OutputError> {
         let refused = self
             .recorded
             .refuse
@@ -156,10 +183,17 @@ impl OutputBackend for CaptureOutput {
         if refused {
             return Err(OutputError::NoDevice("capture".to_owned()));
         }
-        self.recorded.opens.fetch_add(1, Ordering::AcqRel);
+        let sample_rate = super::rate_for(&self.rates(), self.default_rate, rate);
+        lock(&self.recorded.opens).push(sample_rate);
         // A new stream starts healthy.
         *lock(&self.recorded.failure) = None;
-        Ok(Box::new(self.clone()))
+        Ok(Box::new(Self {
+            format: DeviceFormat {
+                sample_rate,
+                ..self.format
+            },
+            ..self.clone()
+        }))
     }
 }
 
@@ -170,6 +204,17 @@ impl OutputDevice for CaptureOutput {
 
     fn name(&self) -> &'static str {
         "Capture"
+    }
+
+    fn rates(&self) -> Vec<RangeInclusive<u32>> {
+        std::iter::once(self.default_rate)
+            .chain(self.rates.iter().copied())
+            .map(|rate| rate..=rate)
+            .collect()
+    }
+
+    fn default_rate(&self) -> u32 {
+        self.default_rate
     }
 
     fn start(

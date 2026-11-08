@@ -3,6 +3,7 @@
 
 //! A device that plays nothing, in real time.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
@@ -17,17 +18,24 @@ mod tests;
 /// How often the null device takes frames.
 const PERIOD: Duration = Duration::from_millis(10);
 
+/// The rates it plays.
+const RATES: RangeInclusive<u32> = 8_000..=384_000;
+
 /// A device that takes frames at its rate and discards them, as a real one would play them.
 #[derive(Debug, Clone, Copy)]
 pub struct NullOutput {
     format: DeviceFormat,
+    default_rate: u32,
 }
 
 impl NullOutput {
-    /// A null device playing `format`.
+    /// A null device playing `format`, or any other rate it's asked for.
     #[must_use]
     pub fn new(format: DeviceFormat) -> Self {
-        Self { format }
+        Self {
+            format,
+            default_rate: format.sample_rate,
+        }
     }
 }
 
@@ -40,8 +48,19 @@ impl OutputBackend for NullOutput {
         }])
     }
 
-    fn open(&self, _device: Option<&str>) -> Result<Box<dyn OutputDevice>, OutputError> {
-        Ok(Box::new(*self))
+    fn open(
+        &self,
+        _device: Option<&str>,
+        rate: Option<u32>,
+    ) -> Result<Box<dyn OutputDevice>, OutputError> {
+        let sample_rate = super::rate_for(&[RATES], self.default_rate, rate);
+        Ok(Box::new(Self {
+            format: DeviceFormat {
+                sample_rate,
+                ..self.format
+            },
+            ..*self
+        }))
     }
 }
 
@@ -52,6 +71,14 @@ impl OutputDevice for NullOutput {
 
     fn name(&self) -> &'static str {
         "Null"
+    }
+
+    fn rates(&self) -> Vec<RangeInclusive<u32>> {
+        vec![RATES]
+    }
+
+    fn default_rate(&self) -> u32 {
+        self.default_rate
     }
 
     fn start(

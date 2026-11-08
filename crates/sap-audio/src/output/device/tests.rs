@@ -60,13 +60,34 @@ fn devices_are_found_by_id_or_name() {
 fn an_unbuilt_backend_is_unavailable() {
     #[cfg(not(feature = "jack"))]
     assert!(matches!(
-        CpalOutput::new(Backend::Jack).open(None),
+        CpalOutput::new(Backend::Jack).open(None, None),
         Err(OutputError::HostUnavailable(_))
     ));
 }
 
+#[test]
+fn the_format_is_f32_else_the_default_else_the_best_offered() {
+    use cpal::{SupportedBufferSize, SupportedStreamConfig};
+
+    let default =
+        SupportedStreamConfig::new(2, 48_000, SupportedBufferSize::Unknown, SampleFormat::I16);
+    let offered = [
+        (SampleFormat::I16, 44_100..=48_000),
+        (SampleFormat::I24, 44_100..=96_000),
+        (SampleFormat::F32, 48_000..=48_000),
+    ];
+    assert_eq!(pick_format(&offered, 48_000, &default), SampleFormat::F32);
+    assert_eq!(pick_format(&offered, 44_100, &default), SampleFormat::I16);
+    assert_eq!(pick_format(&offered, 96_000, &default), SampleFormat::I24);
+    assert_eq!(
+        pick_format(&[], 48_000, &default),
+        SampleFormat::I16,
+        "nothing offered: the default"
+    );
+}
+
 /// Plays a quiet 440 Hz tone for a second on the default device of each backend this build
-/// has, for listening.
+/// has, for listening, asking for 44.1 kHz: a device that shows its rate should show that.
 #[test]
 #[ignore = "plays sound on the default audio device"]
 fn a_tone_plays_on_the_default_device() {
@@ -77,7 +98,7 @@ fn a_tone_plays_on_the_default_device() {
         Backend::Alsa,
     ] {
         let output = CpalOutput::new(backend);
-        let Ok(device) = output.open(None) else {
+        let Ok(device) = output.open(None, Some(44_100)) else {
             eprintln!("{backend}: not available");
             continue;
         };
@@ -109,11 +130,14 @@ fn a_tone_plays_on_the_default_device() {
 #[test]
 fn a_stream_plays_on_the_alsa_null_device() {
     let output = CpalOutput::new(Backend::Alsa);
-    let Ok(device) = output.open(Some("alsa:null")) else {
+    let Ok(device) = output.open(Some("alsa:null"), Some(44_100)) else {
         eprintln!("no ALSA null device here");
         return;
     };
     let format = device.format();
+    if device.rates().iter().any(|rates| rates.contains(&44_100)) {
+        assert_eq!(format.sample_rate, 44_100, "the rate asked for");
+    }
     let frames = format.sample_rate as usize / 5;
     let (mut feeder, renderer) = ring(format, frames);
     feeder.push(&vec![0.0; frames * usize::from(format.channels)]);
