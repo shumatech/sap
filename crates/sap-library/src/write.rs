@@ -295,6 +295,19 @@ impl WriteConn<'_> {
         self.renumber_priorities()
     }
 
+    /// Marks sources left `scanning` by a sap that was killed or crashed as `ok`, and returns
+    /// how many there were.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn reset_interrupted_scans(&self) -> Result<usize, DbError> {
+        Ok(self.tx.execute(
+            "UPDATE sources SET status = 'ok' WHERE status = 'scanning'",
+            [],
+        )?)
+    }
+
     /// Renames a source. An empty name (after trimming) goes back to its location.
     ///
     /// # Errors

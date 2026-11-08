@@ -549,3 +549,19 @@ fn walk_count(dir: &Path, extension: &str) -> usize {
         })
         .sum()
 }
+
+#[test]
+fn a_scan_interrupted_by_a_killed_sap_is_reset() {
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("library.db");
+    let mut conn = LibraryDb::open(&db).unwrap();
+    let write = conn.write().unwrap();
+    let source = write
+        .add_source("folder", "Music", "/music", SystemTime::now())
+        .unwrap();
+    write.set_status(source, SourceStatus::Scanning).unwrap();
+    write.commit().unwrap();
+    let _service = LibraryService::spawn(&db, Arc::new(|_| {})).unwrap();
+    let rows = ReadConn::open(&db, Vec::new()).unwrap().sources().unwrap();
+    assert_eq!(rows[0].status, SourceStatus::Ok);
+}

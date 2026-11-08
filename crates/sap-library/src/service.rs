@@ -244,7 +244,8 @@ pub struct LibraryService {
 }
 
 impl LibraryService {
-    /// Starts the service on the library at `db`, sending events to `sink`.
+    /// Starts the service on the library at `db`, sending events to `sink`. Sources still
+    /// marked `scanning`, by a sap that was killed mid-scan, are reset to `ok`.
     ///
     /// # Errors
     ///
@@ -263,7 +264,13 @@ impl LibraryService {
         options: ServiceOptions,
         sink: EventSink,
     ) -> Result<Self, StartError> {
-        let conn = LibraryDb::open(db)?;
+        let mut conn = LibraryDb::open(db)?;
+        let write = conn.write()?;
+        let reset = write.reset_interrupted_scans()?;
+        write.commit()?;
+        if reset > 0 {
+            tracing::info!(sources = reset, "reset sources whose scan was interrupted");
+        }
         let reader = ReadConn::open(db, Vec::new())?;
         let (sender, receiver) = mpsc::channel();
         let handle = LibraryHandle {
