@@ -23,6 +23,8 @@ sap-ui = { path = "crates/sap-ui", version = "0.1.0" }
 # Third-party crates (DESIGN.md §5)
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
+# Audio output: ALSA always, PipeWire and PulseAudio natively (DESIGN.md §5.2, §6.2).
+cpal = "0.18.2"
 directories = "6.0.0"
 humantime-serde = "1.1.1"
 # Only the decoders sap needs: the defaults add many formats and an AVIF encoder (DESIGN.md §5.2).
@@ -41,6 +43,8 @@ rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
 rusqlite_migration = "2.6.0"
 # Sample-rate conversion to the device rate (DESIGN.md §5.2).
 rubato = "5.0.1"
+# The wait-free ring buffer from the engine to the device callback.
+rtrb = "0.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 # Only the formats and codecs sap plays (DESIGN.md §5.2, A12). Tags are read by lofty, but the
 # metadata readers let the probe step over a leading ID3v2 tag instead of scanning through it.

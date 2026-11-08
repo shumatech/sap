@@ -11,11 +11,17 @@ license.workspace = true
 authors.workspace = true
 
 [features]
-default = ["opus"]
+default = ["opus", "pipewire", "pulseaudio"]
 # Opus through libopus (DESIGN.md §6.2).
 opus = ["dep:symphonia-adapter-libopus"]
+# cpal's native hosts; ALSA is always there (DESIGN.md §6.2).
+pipewire = ["cpal/pipewire"]
+pulseaudio = ["cpal/pulseaudio"]
+jack = ["cpal/jack"]
 
 [dependencies]
+cpal.workspace = true
+rtrb.workspace = true
 rubato.workspace = true
 sap-core.workspace = true
 symphonia.workspace = true

@@ -1,0 +1,203 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! A device for tests that records what it's given.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use super::{DeviceFormat, DeviceInfo, OutputBackend, OutputDevice, OutputError, OutputStream};
+use crate::output::Renderer;
+
+#[cfg(test)]
+mod tests;
+
+/// Frames taken at a time.
+const BLOCK: usize = 1024;
+
+#[derive(Debug, Default)]
+struct Recorded {
+    samples: Mutex<Vec<f32>>,
+    /// Set by [`Capture::lose`]: the playing stream fails.
+    failure: Mutex<Option<String>>,
+    /// Opens to refuse, then opens made.
+    refuse: AtomicUsize,
+    opens: AtomicUsize,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A device that takes frames as fast as they arrive and records them, so a test sees exactly
+/// what would have played, without waiting for it. Only frames from the ring are recorded:
+/// nothing while the ring is empty or paused.
+#[derive(Debug, Clone)]
+pub struct CaptureOutput {
+    format: DeviceFormat,
+    recorded: Arc<Recorded>,
+}
+
+/// A test's view of a [`CaptureOutput`].
+#[derive(Debug, Clone)]
+pub struct Capture {
+    recorded: Arc<Recorded>,
+    channels: usize,
+}
+
+impl CaptureOutput {
+    /// A capture device playing `format`, and the handle to what it records.
+    #[must_use]
+    pub fn new(format: DeviceFormat) -> (Self, Capture) {
+        let recorded = Arc::new(Recorded::default());
+        let capture = Capture {
+            recorded: Arc::clone(&recorded),
+            channels: usize::from(format.channels.max(1)),
+        };
+        (Self { format, recorded }, capture)
+    }
+}
+
+impl Capture {
+    /// Everything recorded, interleaved.
+    #[must_use]
+    pub fn samples(&self) -> Vec<f32> {
+        lock(&self.recorded.samples).clone()
+    }
+
+    /// The number of frames recorded.
+    #[must_use]
+    pub fn frames(&self) -> usize {
+        lock(&self.recorded.samples).len() / self.channels
+    }
+
+    /// Takes the recording, leaving it empty.
+    #[must_use]
+    pub fn take(&self) -> Vec<f32> {
+        std::mem::take(&mut *lock(&self.recorded.samples))
+    }
+
+    /// Waits until at least `frames` frames are recorded; false if `timeout` passes first.
+    #[must_use]
+    pub fn wait_for(&self, frames: usize, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while self.frames() < frames {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        true
+    }
+
+    /// Makes the playing stream fail with `reason`, as an unplugged device does.
+    pub fn lose(&self, reason: &str) {
+        *lock(&self.recorded.failure) = Some(reason.to_owned());
+    }
+
+    /// Makes the next `count` opens fail.
+    pub fn refuse_opens(&self, count: usize) {
+        self.recorded.refuse.store(count, Ordering::Release);
+    }
+
+    /// The number of times the device was opened.
+    #[must_use]
+    pub fn opens(&self) -> usize {
+        self.recorded.opens.load(Ordering::Acquire)
+    }
+}
+
+impl OutputBackend for CaptureOutput {
+    fn devices(&self) -> Result<Vec<DeviceInfo>, OutputError> {
+        Ok(vec![DeviceInfo {
+            id: "capture".to_owned(),
+            name: "Capture".to_owned(),
+            is_default: true,
+        }])
+    }
+
+    fn open(&self, _device: Option<&str>) -> Result<Box<dyn OutputDevice>, OutputError> {
+        let refused = self
+            .recorded
+            .refuse
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        if refused {
+            return Err(OutputError::NoDevice("capture".to_owned()));
+        }
+        self.recorded.opens.fetch_add(1, Ordering::AcqRel);
+        // A new stream starts healthy.
+        *lock(&self.recorded.failure) = None;
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl OutputDevice for CaptureOutput {
+    fn format(&self) -> DeviceFormat {
+        self.format
+    }
+
+    fn name(&self) -> &'static str {
+        "Capture"
+    }
+
+    fn start(
+        self: Box<Self>,
+        mut renderer: Renderer,
+    ) -> Result<Box<dyn OutputStream>, OutputError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let recorded = Arc::clone(&self.recorded);
+        let channels = renderer.channels();
+        let thread = thread::Builder::new()
+            .name("sap-capture-output".to_owned())
+            .spawn(move || {
+                let mut block = vec![0.0; BLOCK * channels];
+                while !stopped.load(Ordering::Acquire) {
+                    if lock(&recorded.failure).is_some() {
+                        thread::sleep(Duration::from_millis(1));
+                        continue;
+                    }
+                    let frames = renderer.render(&mut block);
+                    if frames == 0 {
+                        thread::sleep(Duration::from_millis(1));
+                    } else {
+                        lock(&recorded.samples).extend_from_slice(&block[..frames * channels]);
+                    }
+                }
+            })
+            .map_err(|error| {
+                OutputError::HostUnavailable(format!("the capture device ({error})"))
+            })?;
+        Ok(Box::new(CaptureStream {
+            stop,
+            thread: Some(thread),
+            recorded: Arc::clone(&self.recorded),
+        }))
+    }
+}
+
+struct CaptureStream {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    recorded: Arc<Recorded>,
+}
+
+impl OutputStream for CaptureStream {
+    fn failure(&self) -> Option<String> {
+        lock(&self.recorded.failure).clone()
+    }
+}
+
+impl Drop for CaptureStream {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}

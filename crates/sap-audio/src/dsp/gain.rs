@@ -58,6 +58,12 @@ impl Gain {
         self.current
     }
 
+    /// Frames until the target is reached.
+    #[must_use]
+    pub fn ramp_left(&self) -> usize {
+        usize::from(self.left)
+    }
+
     /// Ramps to `gain` from wherever the gain is now.
     pub fn set(&mut self, gain: f32) {
         self.target = gain;
