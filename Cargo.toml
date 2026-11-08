@@ -39,6 +39,8 @@ rustix = { version = "1.1.6", features = ["event", "termios"] }
 # `functions` for `sap_fold`, the filter's case- and accent-insensitive matching.
 rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
 rusqlite_migration = "2.6.0"
+# Sample-rate conversion to the device rate (DESIGN.md §5.2).
+rubato = "5.0.1"
 serde = { version = "1.0.229", features = ["derive"] }
 # Only the formats and codecs sap plays (DESIGN.md §5.2, A12). Tags are read by lofty, but the
 # metadata readers let the probe step over a leading ID3v2 tag instead of scanning through it.

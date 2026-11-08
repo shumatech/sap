@@ -6,5 +6,6 @@
 //! Decoding, resampling, gain, output devices, gapless sequencing and the playback clock.
 
 pub mod decode;
+pub mod dsp;
 
 pub use decode::{AudioFormat, Block, DecodeError, TrackDecoder};
