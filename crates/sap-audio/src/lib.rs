@@ -4,3 +4,7 @@
 //! Playback engine for sap, the Simple Audio Player.
 //!
 //! Decoding, resampling, gain, output devices, gapless sequencing and the playback clock.
+
+pub mod decode;
+
+pub use decode::{AudioFormat, Block, DecodeError, TrackDecoder};

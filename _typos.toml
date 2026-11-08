@@ -16,3 +16,5 @@ ded = "ded"
 # ID3v2 frame names (TPE1 = track artist, TPE2 = album artist).
 TPE1 = "TPE1"
 TPE2 = "TPE2"
+# symphonia's `TimeBase` field for the numerator.
+numer = "numer"

@@ -10,7 +10,20 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+default = ["opus"]
+# Opus through libopus (DESIGN.md §6.2).
+opus = ["dep:symphonia-adapter-libopus"]
+
 [dependencies]
+sap-core.workspace = true
+symphonia.workspace = true
+symphonia-adapter-libopus = { workspace = true, optional = true }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sap-fixtures.workspace = true
 
 [lints]
 workspace = true

@@ -40,6 +40,15 @@ rustix = { version = "1.1.6", features = ["event", "termios"] }
 rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
 rusqlite_migration = "2.6.0"
 serde = { version = "1.0.229", features = ["derive"] }
+# Only the formats and codecs sap plays (DESIGN.md §5.2, A12). Tags are read by lofty, but the
+# metadata readers let the probe step over a leading ID3v2 tag instead of scanning through it.
+symphonia = { version = "0.6.1", default-features = false, features = [
+    "aac", "alac", "flac", "mp3", "pcm", "vorbis",
+    "aiff", "caf", "isomp4", "mkv", "ogg", "wav",
+    "all-meta", "opt-simd",
+] }
+# Opus, which symphonia doesn't decode; libopus is compiled in (DESIGN.md §5.2).
+symphonia-adapter-libopus = "0.3.0"
 # Reports the config keys sap doesn't know, so they warn instead of failing.
 serde_ignored = "0.1.14"
 thiserror = "2.0.21"
