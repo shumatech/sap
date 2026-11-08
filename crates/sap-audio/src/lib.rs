@@ -5,6 +5,7 @@
 //!
 //! Decoding, resampling, gain, output devices, gapless sequencing and the playback clock.
 
+pub mod clock;
 pub mod decode;
 pub mod dsp;
 pub mod engine;

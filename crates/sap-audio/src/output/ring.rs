@@ -31,6 +31,8 @@ struct Shared {
     discard_until: AtomicU64,
     /// Frames the callback has handed to the device.
     played: AtomicU64,
+    /// Samples the callback has taken from the ring, played or dropped.
+    taken: AtomicU64,
     /// The callback has faded out and stopped reading.
     silent: AtomicBool,
     /// Asks the callback to drop to silence and fade in again.
@@ -49,6 +51,7 @@ pub fn ring(format: DeviceFormat, frames: usize) -> (Feeder, Renderer) {
         pushed: AtomicU64::new(0),
         discard_until: AtomicU64::new(0),
         played: AtomicU64::new(0),
+        taken: AtomicU64::new(0),
         silent: AtomicBool::new(false),
         fade_in: AtomicBool::new(false),
     });
@@ -109,6 +112,19 @@ impl Feeder {
     #[must_use]
     pub fn frames_played(&self) -> u64 {
         self.shared.played.load(Ordering::Acquire)
+    }
+
+    /// Frames pushed in all: the ring index the next frame pushed will have.
+    #[must_use]
+    pub fn frames_pushed(&self) -> u64 {
+        self.shared.pushed.load(Ordering::Acquire) / self.channels as u64
+    }
+
+    /// Frames the callback has taken from the ring, played or dropped by a [`Feeder::clear`]:
+    /// the ring index of the next frame the device will play.
+    #[must_use]
+    pub fn frames_taken(&self) -> u64 {
+        self.shared.taken.load(Ordering::Acquire) / self.channels as u64
     }
 
     /// Sets the gain (volume × mute); the callback ramps to it.
@@ -208,6 +224,7 @@ impl Renderer {
         out[first.len()..count].copy_from_slice(second);
         chunk.commit_all();
         self.popped += count as u64;
+        self.shared.taken.store(self.popped, Ordering::Release);
         self.gain.apply(&mut out[..count], self.channels);
         let frames = count / self.channels;
         self.shared
@@ -228,6 +245,7 @@ impl Renderer {
         if let Ok(chunk) = self.consumer.read_chunk(count) {
             chunk.commit_all();
             self.popped += count as u64;
+            self.shared.taken.store(self.popped, Ordering::Release);
         }
     }
 }

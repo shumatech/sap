@@ -110,6 +110,19 @@ fn a_pause_fades_out_and_stops_taking_frames() {
 }
 
 #[test]
+fn pushed_and_taken_frames_index_the_ring() {
+    let (mut feeder, mut renderer) = ring(STEREO, 100);
+    assert_eq!((feeder.frames_pushed(), feeder.frames_taken()), (0, 0));
+    feeder.push(&counting(0, 30));
+    render(&mut renderer, 12);
+    assert_eq!((feeder.frames_pushed(), feeder.frames_taken()), (30, 12));
+    // Paused, nothing more is taken once the fade is done.
+    feeder.pause_now();
+    render(&mut renderer, 10);
+    assert_eq!(feeder.frames_taken(), 12);
+}
+
+#[test]
 fn clearing_drops_only_what_was_pushed_before() {
     let (mut feeder, mut renderer) = ring(STEREO, 100);
     feeder.push(&counting(0, 40));
@@ -118,6 +131,8 @@ fn clearing_drops_only_what_was_pushed_before() {
     feeder.push(&counting(1000, 5));
     assert_eq!(render(&mut renderer, 100), counting(1000, 5));
     assert_eq!(feeder.frames_played(), 15, "dropped frames weren't played");
+    assert_eq!(feeder.frames_pushed(), 45);
+    assert_eq!(feeder.frames_taken(), 45, "but were taken");
     // Clearing an empty ring changes nothing.
     feeder.clear();
     feeder.push(&counting(7, 1));

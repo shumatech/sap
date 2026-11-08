@@ -23,6 +23,7 @@ use sap_core::ports::StreamOpener;
 use sap_core::queue::EntryId;
 use sap_core::status::{PlayState, PlayerStatus};
 
+use crate::clock::{PlaybackClock, frames_to_time, time_to_frames};
 use crate::decode::{AudioFormat, DecodeError, TrackDecoder};
 use crate::dsp::{ChannelMapper, ResampleError, Resampler, volume_gain};
 use crate::output::{
@@ -290,9 +291,6 @@ struct Current {
     /// An error ended it, so it doesn't finish.
     failed: bool,
     duration: Option<Duration>,
-    /// The track position heard at `played_at` frames played.
-    base: Duration,
-    played_at: u64,
 }
 
 impl Current {
@@ -326,6 +324,8 @@ struct Worker {
     /// When to try reopening a lost device, and the wait after that.
     retry: Option<(Instant, Duration)>,
     current: Option<Current>,
+    /// What's heard, from the frames the device has taken.
+    clock: PlaybackClock,
     state: PlayState,
     volume: u8,
     muted: bool,
@@ -348,6 +348,7 @@ impl Worker {
             },
             retry: None,
             current: None,
+            clock: PlaybackClock::new(),
             state: PlayState::Stopped,
             volume: options.volume.min(100),
             muted: options.muted,
@@ -445,7 +446,7 @@ impl Worker {
         start_at: Duration,
         paused: bool,
     ) {
-        self.current = None;
+        self.unload();
         self.clear_when_silent = false;
         if let Some(output) = &self.output {
             output.feeder.clear();
@@ -502,9 +503,9 @@ impl Worker {
             drained: false,
             failed: false,
             duration,
-            base,
-            played_at: self.played(),
         });
+        self.clock
+            .restart(self.next_frame(), self.format.sample_rate, entry, base);
         if let Some(output) = &self.output {
             if paused {
                 output.feeder.pause_now();
@@ -547,7 +548,7 @@ impl Worker {
         if self.current.is_none() && self.state == PlayState::Stopped {
             return;
         }
-        self.current = None;
+        self.unload();
         if let Some(output) = &self.output {
             // Fade out, then drop what's left.
             output.feeder.set_paused(true);
@@ -558,7 +559,6 @@ impl Worker {
     }
 
     fn seek(&mut self, to: Duration) {
-        let played = self.played();
         let Some(current) = &mut self.current else {
             return;
         };
@@ -571,7 +571,7 @@ impl Worker {
             }
             Err(error) => {
                 let event = track_error(current.entry, &error);
-                self.current = None;
+                self.unload();
                 self.state = PlayState::Stopped;
                 self.emit(event);
                 return;
@@ -581,28 +581,48 @@ impl Worker {
         current.pending.clear();
         current.pushed = 0;
         current.drained = false;
-        current.base = frames_to_time(frame, rate);
-        current.played_at = played;
+        let entry = current.entry;
         if let Some(output) = &self.output {
             output.feeder.clear();
             output.feeder.fade_in();
         }
+        self.clock.restart(
+            self.next_frame(),
+            self.format.sample_rate,
+            entry,
+            frames_to_time(frame, rate),
+        );
     }
 
-    /// Frames the device has played.
-    fn played(&self) -> u64 {
+    /// Drops the loaded track: nothing is heard.
+    fn unload(&mut self) {
+        self.current = None;
+        self.clock.clear();
+    }
+
+    /// Frames the device has taken from the ring.
+    fn taken(&self) -> u64 {
         self.output
             .as_ref()
-            .map_or(0, |output| output.feeder.frames_played())
+            .map_or(0, |output| output.feeder.frames_taken())
+    }
+
+    /// The ring index the next frame pushed will have, once what's waiting has been pushed.
+    fn next_frame(&self) -> u64 {
+        let waiting = self.current.as_ref().map_or(0, |current| {
+            (current.pending.len() - current.pushed) / usize::from(self.format.channels.max(1))
+        });
+        self.output
+            .as_ref()
+            .map_or(0, |output| output.feeder.frames_pushed())
+            + waiting as u64
     }
 
     /// The position heard.
     fn position(&self) -> Duration {
-        let Some(current) = &self.current else {
-            return Duration::ZERO;
-        };
-        let frames = self.played().saturating_sub(current.played_at);
-        current.base + frames_to_time(frames, self.format.sample_rate)
+        self.clock
+            .heard(self.taken())
+            .map_or(Duration::ZERO, |heard| heard.position)
     }
 
     /// Reopens the device at `rate`, a track's, if it can play that and isn't already, or at
@@ -665,15 +685,16 @@ impl Worker {
         if let Some(current) = &mut self.current {
             // What was in the old ring is gone: decode it again from what was heard.
             let from = current.decoder.format();
-            match current
+            let position = match current
                 .decoder
                 .seek(time_to_frames(resume_at, from.sample_rate))
             {
-                Ok(frame) => current.base = frames_to_time(frame, from.sample_rate),
+                Ok(frame) => frames_to_time(frame, from.sample_rate),
                 // An unseekable stream carries on from where decoding was.
-                Err(_) => current.base = resume_at,
-            }
-            current.played_at = 0;
+                Err(_) => resume_at,
+            };
+            self.clock
+                .restart(0, format.sample_rate, current.entry, position);
             current.resampler.reset();
             // The device may play another rate or channel count now.
             let prepared = current.prepare(from, format);
@@ -682,7 +703,7 @@ impl Worker {
             current.drained = false;
             if let Err(error) = prepared {
                 let entry = current.entry;
-                self.current = None;
+                self.unload();
                 self.state = PlayState::Stopped;
                 self.emit(PlayerEvent::Error {
                     entry,
@@ -699,12 +720,10 @@ impl Worker {
         if self.output.is_none() {
             return;
         }
-        // Hold the position where it was heard while there's no device: with no frames
-        // played, it's `base`.
-        let position = self.position();
-        if let Some(current) = &mut self.current {
-            current.base = position;
-            current.played_at = 0;
+        // Hold the position where it was heard while there's no device, which takes no frames.
+        if let Some(heard) = self.clock.heard(self.taken()) {
+            self.clock
+                .restart(0, self.format.sample_rate, heard.entry, heard.position);
         }
         self.output = None;
         if let Some(reason) = reason {
@@ -823,7 +842,7 @@ impl Worker {
             return;
         }
         let (entry, failed) = (current.entry, current.failed);
-        self.current = None;
+        self.unload();
         self.state = PlayState::Stopped;
         if !failed {
             self.emit(PlayerEvent::Finished(entry));
@@ -833,7 +852,7 @@ impl Worker {
     fn publish(&self) {
         let status = PlayerStatus {
             state: self.state,
-            entry: self.current.as_ref().map(|current| current.entry),
+            entry: self.clock.heard(self.taken()).map(|heard| heard.entry),
             position: self.position(),
             duration: self.current.as_ref().and_then(|current| current.duration),
             volume: self.volume,
@@ -864,13 +883,4 @@ fn track_error(entry: EntryId, error: &DecodeError) -> PlayerEvent {
         entry,
         message: describe(error),
     }
-}
-
-fn time_to_frames(time: Duration, rate: u32) -> u64 {
-    u64::try_from(time.as_nanos() * u128::from(rate) / 1_000_000_000).unwrap_or(u64::MAX)
-}
-
-fn frames_to_time(frames: u64, rate: u32) -> Duration {
-    let nanos = u128::from(frames) * 1_000_000_000 / u128::from(rate.max(1));
-    Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
 }
