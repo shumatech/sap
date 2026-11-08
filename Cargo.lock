@@ -2130,12 +2130,14 @@ dependencies = [
 name = "sap-library"
 version = "0.1.0"
 dependencies = [
+ "image",
  "lofty",
  "rusqlite",
  "rusqlite_migration",
  "rustix 1.1.6",
  "sap-core",
  "sap-fixtures",
+ "sha2 0.11.1",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

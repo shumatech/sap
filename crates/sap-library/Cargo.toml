@@ -15,10 +15,12 @@ authors.workspace = true
 test-support = ["dep:tempfile"]
 
 [dependencies]
+image.workspace = true
 lofty.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true
 sap-core.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tempfile = { workspace = true, optional = true }

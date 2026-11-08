@@ -131,6 +131,7 @@ impl LibraryDb {
             .pragma_query_value(None, "user_version", |row| row.get(0))?)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }

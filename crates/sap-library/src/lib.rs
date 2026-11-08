@@ -7,6 +7,7 @@
 //! artwork lookup and the playlist store.
 
 pub mod album_artist;
+pub mod art;
 pub mod db;
 mod dedup;
 #[cfg(any(test, feature = "test-support"))]

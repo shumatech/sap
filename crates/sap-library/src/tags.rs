@@ -17,6 +17,7 @@ use lofty::error::FileParseError;
 use lofty::file::{AudioFile as _, FileType, TaggedFile, TaggedFileExt as _};
 use lofty::mp4::{AudioObjectType, Mp4Codec, Mp4File};
 use lofty::mpeg::{ChannelMode, Layer, MpegFile};
+use lofty::picture::PictureType;
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag};
 use sap_core::model::{
@@ -155,6 +156,43 @@ fn advise_random(file: &File) {
 /// Read-ahead advice is Linux-only.
 #[cfg(not(target_os = "linux"))]
 fn advise_random(_: &File) {}
+
+impl TagReader {
+    /// The file's embedded cover: the front cover if it's marked, otherwise the first picture.
+    /// `None` when it has no pictures. Reads the pictures, unlike [`TagReader::read`].
+    ///
+    /// # Errors
+    ///
+    /// The file can't be read, isn't a supported audio format, or can't be parsed.
+    pub fn read_cover(&self, path: &Path) -> Result<Option<Vec<u8>>, TagError> {
+        let file = File::open(path).map_err(|source| TagError::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        let options = ParseOptions::new().read_properties(false);
+        let probe = Probe::new(BufReader::with_capacity(READ_BUFFER, file))
+            .options(options)
+            .guess_file_type()
+            .map_err(|source| TagError::Io {
+                path: path.to_owned(),
+                source,
+            })?;
+        if probe.file_type().is_none() {
+            return Err(TagError::Unsupported {
+                path: path.to_owned(),
+            });
+        }
+        let file = probe.read().map_err(|source| TagError::Parse {
+            path: path.to_owned(),
+            source,
+        })?;
+        let pictures = || file.tags().iter().flat_map(Tag::pictures);
+        let cover = pictures()
+            .find(|picture| picture.pic_type() == PictureType::CoverFront)
+            .or_else(|| pictures().next());
+        Ok(cover.map(|picture| picture.data().to_vec()))
+    }
+}
 
 /// What the format-specific properties add to lofty's common ones.
 struct Format {
