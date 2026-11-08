@@ -1,0 +1,666 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! [`LibraryService`]: the thread that changes the library (DESIGN.md §4.3). Commands go in
+//! through a [`LibraryHandle`]; what happens comes back as [`LibraryEvent`]s.
+//!
+//! The service thread carries out source commands on its own connection, and runs scans one at a
+//! time on a scan thread with another. Scans are queued, so a source command doesn't wait for a
+//! scan to finish: their transactions take turns (each waits up to the busy timeout).
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::SystemTime;
+
+use sap_core::model::{SourceId, SourceRow};
+use sap_core::ports::{CancelToken, LibraryRead as _, SourceError, SourceProvider};
+
+use crate::db::{DbError, LibraryDb, columns};
+use crate::read::ReadConn;
+use crate::scanner::{ScanError, ScanMode, ScanProgress, ScanReport, Scanner};
+use crate::sources::{self, FOLDER_KIND, Placement, place_folder};
+
+/// What to add as a source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceSpec {
+    /// A local folder. A relative path is taken from the current directory.
+    Folder(PathBuf),
+}
+
+/// What the service is asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryCommand {
+    /// Adds a source at the bottom of the priority order and scans it. A folder containing
+    /// existing sources is refused unless `merge` is set, when they're merged into it (DESIGN.md
+    /// §3.9).
+    AddSource {
+        /// The source.
+        spec: SourceSpec,
+        /// Whether to merge the sources it contains.
+        merge: bool,
+    },
+    /// Removes a source and its tracks, cancelling its scan. Files are never touched.
+    RemoveSource(SourceId),
+    /// Renames a source; an empty name goes back to its location.
+    RenameSource(SourceId, String),
+    /// Puts the sources in this priority order; those left out follow in their current order.
+    ReorderSources(Vec<SourceId>),
+    /// Scans one source, or every source in priority order.
+    Rescan {
+        /// The source, or `None` for all.
+        source: Option<SourceId>,
+        /// Incremental or full.
+        mode: ScanMode,
+    },
+    /// Cancels the running scan and those queued. [`LibraryHandle::cancel`] also stops the
+    /// running scan at once rather than when the command is reached.
+    Cancel,
+}
+
+/// Why a source wasn't added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddRefusal {
+    /// The path isn't a directory that can be reached.
+    NotADirectory,
+    /// It's already a source.
+    AlreadyAdded(SourceId),
+    /// It's inside a source that already covers it.
+    Inside {
+        /// The source covering it.
+        source: SourceId,
+        /// That source's location, for the message.
+        location: String,
+    },
+    /// It contains these sources: send the command again with `merge` to merge them into it.
+    WouldMerge(Vec<SourceId>),
+}
+
+impl fmt::Display for AddRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotADirectory => f.write_str("it isn't a folder"),
+            Self::AlreadyAdded(_) => f.write_str("it's already a source"),
+            Self::Inside { location, .. } => write!(f, "it's already covered by {location}"),
+            Self::WouldMerge(sources) => write!(
+                f,
+                "it contains {} existing source{}, which would be merged into it",
+                sources.len(),
+                if sources.len() == 1 { "" } else { "s" }
+            ),
+        }
+    }
+}
+
+/// What the service did. Scan events come from the scan thread, so they can interleave with
+/// those of source commands.
+#[derive(Debug)]
+pub enum LibraryEvent {
+    /// A source was added (its scan is queued), with the sources merged into it.
+    SourceAdded {
+        /// The new source.
+        source: SourceId,
+        /// The sources merged into it, now removed.
+        merged: Vec<SourceId>,
+    },
+    /// A source wasn't added.
+    AddRefused {
+        /// The path asked for.
+        path: PathBuf,
+        /// Why.
+        reason: AddRefusal,
+    },
+    /// A source was removed.
+    SourceRemoved(SourceId),
+    /// A scan started.
+    ScanStarted {
+        /// The source.
+        source: SourceId,
+        /// Incremental or full.
+        mode: ScanMode,
+    },
+    /// How a scan is going.
+    ScanProgress {
+        /// The source.
+        source: SourceId,
+        /// The counts.
+        progress: ScanProgress,
+    },
+    /// A scan ended. A cancelled or failed scan keeps what it wrote.
+    ScanFinished {
+        /// The source.
+        source: SourceId,
+        /// What it did, or why it stopped.
+        result: Result<ScanReport, ScanError>,
+    },
+    /// The library changed: views query it again.
+    Changed,
+    /// A command couldn't be carried out.
+    Failed {
+        /// What went wrong.
+        error: String,
+    },
+}
+
+/// Receives the service's events, on the service and scan threads.
+pub type EventSink = Arc<dyn Fn(LibraryEvent) + Send + Sync>;
+
+/// Makes the provider for a source's kind and location: [`sources::provider`], or a fake in
+/// tests.
+pub type ProviderFactory = Arc<dyn Fn(&str, &str) -> Option<Box<dyn SourceProvider>> + Send + Sync>;
+
+/// How the service scans.
+#[derive(Clone)]
+pub struct ServiceOptions {
+    /// The scanner.
+    pub scanner: Scanner,
+    /// Where providers come from.
+    pub providers: ProviderFactory,
+}
+
+impl Default for ServiceOptions {
+    fn default() -> Self {
+        Self {
+            scanner: Scanner::new(),
+            providers: Arc::new(sources::provider),
+        }
+    }
+}
+
+impl fmt::Debug for ServiceOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServiceOptions")
+            .field("scanner", &self.scanner)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the service thread receives.
+enum Message {
+    Command(LibraryCommand),
+    /// The scan with this number ended.
+    ScanDone(u64),
+    Shutdown,
+}
+
+/// Why the service didn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The library can't be opened.
+    #[error(transparent)]
+    Db(#[from] DbError),
+    /// The thread can't be started.
+    #[error("can't start the library service: {0}")]
+    Thread(#[source] io::Error),
+}
+
+/// The service has stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the library service has stopped")]
+pub struct Stopped;
+
+/// Sends commands to the [`LibraryService`]. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct LibraryHandle {
+    sender: Sender<Message>,
+    /// The running scan's token, so cancelling doesn't wait behind queued commands.
+    running: Arc<Mutex<Option<CancelToken>>>,
+}
+
+impl LibraryHandle {
+    /// Sends a command.
+    ///
+    /// # Errors
+    ///
+    /// The service has stopped.
+    pub fn send(&self, command: LibraryCommand) -> Result<(), Stopped> {
+        self.sender
+            .send(Message::Command(command))
+            .map_err(|_| Stopped)
+    }
+
+    /// Cancels the running scan now, and the queued ones when the command is reached.
+    ///
+    /// # Errors
+    ///
+    /// The service has stopped.
+    pub fn cancel(&self) -> Result<(), Stopped> {
+        if let Some(token) = &*self.running.lock().unwrap_or_else(PoisonError::into_inner) {
+            token.cancel();
+        }
+        self.send(LibraryCommand::Cancel)
+    }
+}
+
+/// The library service thread. Dropping it cancels the running scan and waits for the thread.
+#[derive(Debug)]
+pub struct LibraryService {
+    handle: LibraryHandle,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LibraryService {
+    /// Starts the service on the library at `db`, sending events to `sink`.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be opened, or the thread can't be started.
+    pub fn spawn(db: &Path, sink: EventSink) -> Result<Self, StartError> {
+        Self::spawn_with(db, ServiceOptions::default(), sink)
+    }
+
+    /// [`LibraryService::spawn`] with other scanning options.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be opened, or the thread can't be started.
+    pub fn spawn_with(
+        db: &Path,
+        options: ServiceOptions,
+        sink: EventSink,
+    ) -> Result<Self, StartError> {
+        let conn = LibraryDb::open(db)?;
+        let reader = ReadConn::open(db, Vec::new())?;
+        let (sender, receiver) = mpsc::channel();
+        let handle = LibraryHandle {
+            sender: sender.clone(),
+            running: Arc::new(Mutex::new(None)),
+        };
+        let worker = Worker {
+            conn,
+            reader,
+            path: db.to_owned(),
+            options,
+            sink,
+            sender,
+            running_token: Arc::clone(&handle.running),
+            queue: VecDeque::new(),
+            running: None,
+            scans: 0,
+        };
+        let thread = thread::Builder::new()
+            .name("sap-library".to_owned())
+            .spawn(move || worker.run(&receiver))
+            .map_err(StartError::Thread)?;
+        Ok(Self {
+            handle,
+            thread: Some(thread),
+        })
+    }
+
+    /// A handle for sending commands.
+    #[must_use]
+    pub fn handle(&self) -> LibraryHandle {
+        self.handle.clone()
+    }
+}
+
+impl Drop for LibraryService {
+    fn drop(&mut self) {
+        if let Some(token) = &*self
+            .handle
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+        {
+            token.cancel();
+        }
+        let _ = self.handle.sender.send(Message::Shutdown);
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            tracing::error!("the library service panicked");
+        }
+    }
+}
+
+/// A scan in progress.
+struct Running {
+    number: u64,
+    source: SourceId,
+    cancel: CancelToken,
+    thread: JoinHandle<()>,
+}
+
+/// The service thread's state.
+struct Worker {
+    conn: LibraryDb,
+    reader: ReadConn,
+    path: PathBuf,
+    options: ServiceOptions,
+    sink: EventSink,
+    /// For scan threads to say they're done.
+    sender: Sender<Message>,
+    running_token: Arc<Mutex<Option<CancelToken>>>,
+    queue: VecDeque<(SourceId, ScanMode)>,
+    running: Option<Running>,
+    scans: u64,
+}
+
+impl Worker {
+    fn run(mut self, receiver: &Receiver<Message>) {
+        while let Ok(message) = receiver.recv() {
+            match message {
+                Message::Command(command) => self.command(command),
+                Message::ScanDone(number) => {
+                    if self
+                        .running
+                        .as_ref()
+                        .is_some_and(|scan| scan.number == number)
+                    {
+                        self.finish_scan();
+                    }
+                }
+                Message::Shutdown => break,
+            }
+            self.start_next_scan();
+        }
+        self.queue.clear();
+        if let Some(scan) = &self.running {
+            scan.cancel.cancel();
+            self.finish_scan();
+        }
+    }
+
+    fn emit(&self, event: LibraryEvent) {
+        (self.sink)(event);
+    }
+
+    fn fail(&self, what: &str, error: &dyn fmt::Display) {
+        tracing::warn!(%error, "can't {what}");
+        self.emit(LibraryEvent::Failed {
+            error: format!("can't {what}: {error}"),
+        });
+    }
+
+    fn command(&mut self, command: LibraryCommand) {
+        match command {
+            LibraryCommand::AddSource {
+                spec: SourceSpec::Folder(path),
+                merge,
+            } => {
+                if let Err(error) = self.add_folder(&path, merge) {
+                    self.fail("add the source", &error);
+                }
+            }
+            LibraryCommand::RemoveSource(source) => {
+                self.drop_scans(source);
+                match self.change(|write| write.remove_source(source)) {
+                    Ok(()) => {
+                        self.emit(LibraryEvent::SourceRemoved(source));
+                        self.emit(LibraryEvent::Changed);
+                    }
+                    Err(error) => self.fail("remove the source", &error),
+                }
+            }
+            LibraryCommand::RenameSource(source, name) => {
+                match self.change(|write| write.rename_source(source, &name)) {
+                    Ok(()) => self.emit(LibraryEvent::Changed),
+                    Err(error) => self.fail("rename the source", &error),
+                }
+            }
+            LibraryCommand::ReorderSources(order) => {
+                match self.change(|write| write.reorder_sources(&order)) {
+                    Ok(()) => self.emit(LibraryEvent::Changed),
+                    Err(error) => self.fail("reorder the sources", &error),
+                }
+            }
+            LibraryCommand::Rescan {
+                source: Some(source),
+                mode,
+            } => self.queue_scan(source, mode),
+            LibraryCommand::Rescan { source: None, mode } => match self.sources() {
+                Ok(sources) => {
+                    for source in sources {
+                        self.queue_scan(source.id, mode);
+                    }
+                }
+                Err(error) => self.fail("list the sources", &error),
+            },
+            LibraryCommand::Cancel => {
+                self.queue.clear();
+                if let Some(scan) = &self.running {
+                    scan.cancel.cancel();
+                }
+            }
+        }
+    }
+
+    /// Runs `change` in a transaction and commits it.
+    fn change(
+        &mut self,
+        change: impl FnOnce(&crate::WriteConn<'_>) -> Result<(), DbError>,
+    ) -> Result<(), DbError> {
+        let write = self.conn.write()?;
+        change(&write)?;
+        write.commit()
+    }
+
+    fn sources(&self) -> Result<Vec<SourceRow>, sap_core::ports::LibraryError> {
+        self.reader.sources()
+    }
+
+    /// Adds a folder source (DESIGN.md §3.9), merging the sources it contains when allowed.
+    fn add_folder(&mut self, path: &Path, merge: bool) -> Result<(), AddError> {
+        let path = clean(&std::path::absolute(path).map_err(AddError::Io)?);
+        let refuse = |reason| LibraryEvent::AddRefused {
+            path: path.clone(),
+            reason,
+        };
+        if !path.is_dir() {
+            self.emit(refuse(AddRefusal::NotADirectory));
+            return Ok(());
+        }
+        let location = columns::path_text(&path)?.to_owned();
+        let sources = self
+            .sources()
+            .map_err(|error| AddError::Read(error.to_string()))?;
+        let merged = match place_folder(&path, &sources) {
+            Placement::New => Vec::new(),
+            Placement::Same(source) => {
+                self.emit(refuse(AddRefusal::AlreadyAdded(source)));
+                return Ok(());
+            }
+            Placement::Inside { source, location } => {
+                self.emit(refuse(AddRefusal::Inside { source, location }));
+                return Ok(());
+            }
+            Placement::Contains(contained) if !merge => {
+                self.emit(refuse(AddRefusal::WouldMerge(contained)));
+                return Ok(());
+            }
+            Placement::Contains(contained) => contained,
+        };
+        for &source in &merged {
+            self.drop_scans(source);
+        }
+        let write = self.conn.write()?;
+        let source = write.add_source(FOLDER_KIND, &location, &location, SystemTime::now())?;
+        if !merged.is_empty() {
+            write.merge_sources(source, &merged)?;
+        }
+        write.commit()?;
+        tracing::info!(%location, merged = merged.len(), "added a source");
+        let changed = !merged.is_empty();
+        self.emit(LibraryEvent::SourceAdded { source, merged });
+        if changed {
+            self.emit(LibraryEvent::Changed);
+        }
+        self.queue_scan(source, ScanMode::Incremental);
+        Ok(())
+    }
+
+    /// Queues a scan, unless the same one is already queued.
+    fn queue_scan(&mut self, source: SourceId, mode: ScanMode) {
+        if !self.queue.contains(&(source, mode)) {
+            self.queue.push_back((source, mode));
+        }
+    }
+
+    /// Unqueues `source`'s scans, and cancels and waits for its running one.
+    fn drop_scans(&mut self, source: SourceId) {
+        self.queue.retain(|&(queued, _)| queued != source);
+        if let Some(scan) = &self.running
+            && scan.source == source
+        {
+            scan.cancel.cancel();
+            self.finish_scan();
+        }
+    }
+
+    /// Waits for the running scan's thread.
+    fn finish_scan(&mut self) {
+        *self
+            .running_token
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        if let Some(scan) = self.running.take()
+            && scan.thread.join().is_err()
+        {
+            tracing::error!("a scan panicked");
+        }
+    }
+
+    /// Starts the next queued scan if none is running.
+    fn start_next_scan(&mut self) {
+        if self.running.is_some() {
+            return;
+        }
+        let Some((source, mode)) = self.queue.pop_front() else {
+            return;
+        };
+        let row = match self.sources() {
+            Ok(sources) => sources.into_iter().find(|row| row.id == source),
+            Err(error) => {
+                self.fail("list the sources", &error);
+                return;
+            }
+        };
+        let Some(row) = row else {
+            // Removed since it was queued.
+            return self.start_next_scan();
+        };
+        self.scans += 1;
+        let number = self.scans;
+        let cancel = CancelToken::new();
+        *self
+            .running_token
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(cancel.clone());
+        self.emit(LibraryEvent::ScanStarted { source, mode });
+        let scan = Scan {
+            path: self.path.clone(),
+            source,
+            kind: row.kind,
+            location: row.location,
+            mode,
+            cancel: cancel.clone(),
+            options: self.options.clone(),
+            sink: Arc::clone(&self.sink),
+        };
+        let sender = self.sender.clone();
+        let spawned = thread::Builder::new()
+            .name("sap-scan".to_owned())
+            .spawn(move || {
+                scan.run();
+                let _ = sender.send(Message::ScanDone(number));
+            });
+        match spawned {
+            Ok(thread) => {
+                self.running = Some(Running {
+                    number,
+                    source,
+                    cancel,
+                    thread,
+                });
+            }
+            Err(error) => self.fail("start a scan", &error),
+        }
+    }
+}
+
+/// `path` with `.` and `..` resolved by name, as the user wrote it: symlinks are kept, so a
+/// source added as `~/Music` is shown as that even when it's a link.
+fn clean(path: &Path) -> PathBuf {
+    let mut clean = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other),
+        }
+    }
+    clean
+}
+
+/// Why adding a source failed.
+#[derive(Debug, thiserror::Error)]
+enum AddError {
+    #[error(transparent)]
+    Io(io::Error),
+    #[error(transparent)]
+    Db(#[from] DbError),
+    #[error("{0}")]
+    Read(String),
+}
+
+/// One scan, on its own thread and connection.
+struct Scan {
+    path: PathBuf,
+    source: SourceId,
+    kind: String,
+    location: String,
+    mode: ScanMode,
+    cancel: CancelToken,
+    options: ServiceOptions,
+    sink: EventSink,
+}
+
+impl Scan {
+    fn run(self) {
+        let source = self.source;
+        let result = self.scan();
+        if let Err(error) = &result {
+            tracing::warn!(location = %self.location, %error, "scan stopped");
+        }
+        (self.sink)(LibraryEvent::ScanFinished { source, result });
+        // A scan that stopped early keeps what it wrote.
+        (self.sink)(LibraryEvent::Changed);
+    }
+
+    fn scan(&self) -> Result<ScanReport, ScanError> {
+        let Some(provider) = (self.options.providers)(&self.kind, &self.location) else {
+            return Err(ScanError::Source(SourceError::Unavailable {
+                location: self.location.clone(),
+                source: io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!("this sap can't read {} sources", self.kind),
+                ),
+            }));
+        };
+        let mut db = LibraryDb::open(&self.path)?;
+        let source = self.source;
+        self.options.scanner.scan(
+            &mut db,
+            source,
+            provider.as_ref(),
+            self.mode,
+            &self.cancel,
+            &mut |progress| {
+                (self.sink)(LibraryEvent::ScanProgress {
+                    source,
+                    progress: *progress,
+                });
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -338,6 +338,54 @@ fn merging_moves_tracks_and_takes_the_best_priority() {
     );
 }
 
+#[test]
+fn sources_are_renamed_and_an_empty_name_is_the_location() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let ids = sources(&mut db, &["/a"]);
+    let write = db.write().unwrap();
+    write.rename_source(ids[0], "  Music  ").unwrap();
+    write.commit().unwrap();
+    assert_eq!(rows(&db, "SELECT name FROM sources"), ["Music"]);
+    let write = db.write().unwrap();
+    write.rename_source(ids[0], " ").unwrap();
+    write.commit().unwrap();
+    assert_eq!(rows(&db, "SELECT name FROM sources"), ["/a"]);
+}
+
+#[test]
+fn reordering_sources_reranks_their_copies() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let ids = sources(&mut db, &["/a", "/b", "/c", "/d"]);
+    let write = db.write().unwrap();
+    // Equal copies: priority decides.
+    for (index, root) in [(0, "/a"), (2, "/c")] {
+        let copy: Track = track(&format!("{root}/x/1.flac"))
+            .artist("X")
+            .album("X")
+            .title("T")
+            .into();
+        write
+            .put_track(ids[index], &copy, token(1, 1), &artist("X"))
+            .unwrap();
+    }
+    write.commit().unwrap();
+    let preferred = "SELECT locator FROM tracks WHERE preferred = 1";
+    assert_eq!(rows(&db, preferred), ["/a/x/1.flac"]);
+
+    let write = db.write().unwrap();
+    write.reorder_sources(&[ids[2], ids[1]]).unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT location || ' ' || priority FROM sources ORDER BY priority"
+        ),
+        ["/c 1", "/b 2", "/a 3", "/d 4"],
+        "the rest follow in their order"
+    );
+    assert_eq!(rows(&db, preferred), ["/c/x/1.flac"]);
+}
+
 /// A track to write: path, album artist, album, year and release group.
 type Written<'a> = (&'a str, &'a str, &'a str, Option<i32>, Option<&'a str>);
 

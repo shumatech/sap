@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use rusqlite::{OptionalExtension as _, Transaction, params};
+use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
 use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
@@ -71,12 +71,19 @@ const WRITTEN_COLUMNS: [&str; 34] = [
 impl LibraryDb {
     /// Starts a transaction for changes. Nothing is saved until [`WriteConn::commit`].
     ///
+    /// The write lock is taken at the start (`BEGIN IMMEDIATE`), waiting for another writer's
+    /// transaction to end. A transaction that took it later, on its first write after reading,
+    /// would fail at once instead of waiting if another connection had committed meanwhile.
+    ///
     /// # Errors
     ///
-    /// SQLite can't start the transaction.
+    /// SQLite can't start the transaction, or another writer holds the lock past the busy
+    /// timeout.
     pub fn write(&mut self) -> Result<WriteConn<'_>, DbError> {
         Ok(WriteConn {
-            tx: self.conn_mut().transaction()?,
+            tx: self
+                .conn_mut()
+                .transaction_with_behavior(TransactionBehavior::Immediate)?,
             touched: RefCell::new(Touched::default()),
         })
     }
@@ -286,6 +293,56 @@ impl WriteConn<'_> {
         // Art is now also searched for up to the top of `into`.
         self.forget_art_where("t.source_id = ?1", &[&into.0])?;
         self.renumber_priorities()
+    }
+
+    /// Renames a source. An empty name (after trimming) goes back to its location.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn rename_source(&self, source: SourceId, name: &str) -> Result<(), DbError> {
+        self.tx.execute(
+            "UPDATE sources SET name = CASE WHEN ?2 = '' THEN location ELSE ?2 END WHERE id = ?1",
+            params![source.0, name.trim()],
+        )?;
+        Ok(())
+    }
+
+    /// Puts the sources in `order`, highest priority first; sources it leaves out follow in
+    /// their current order. The duplicates of every source whose priority changed are re-ranked,
+    /// since priority breaks ties between copies (DESIGN.md §3.10).
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn reorder_sources(&self, order: &[SourceId]) -> Result<(), DbError> {
+        let before = self.priorities()?;
+        let count = i64::try_from(before.len()).unwrap_or(i64::MAX);
+        let mut statement = self
+            .tx
+            .prepare_cached("UPDATE sources SET priority = ?2 WHERE id = ?1")?;
+        for (id, priority) in &before {
+            let position = order.iter().position(|source| source.0 == *id);
+            let priority = match position {
+                Some(position) => i64::try_from(position).unwrap_or(i64::MAX),
+                None => count + priority,
+            };
+            statement.execute(params![id, priority])?;
+        }
+        self.renumber_priorities()?;
+        for (id, priority) in self.priorities()? {
+            if before.get(&id) != Some(&priority) {
+                self.touch_where("t.source_id = ?1", id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every source's priority, by id.
+    fn priorities(&self) -> Result<HashMap<i64, i64>, DbError> {
+        let mut statement = self.tx.prepare_cached("SELECT id, priority FROM sources")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Numbers the sources' priorities 1, 2, 3… in their current order.
