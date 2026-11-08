@@ -12,4 +12,5 @@ pub mod model;
 pub mod playlist;
 pub mod ports;
 pub mod queue;
+pub mod status;
 pub mod text;

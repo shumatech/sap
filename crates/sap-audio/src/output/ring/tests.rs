@@ -59,11 +59,24 @@ fn only_whole_frames_go_in_and_come_out() {
 }
 
 #[test]
+fn the_first_gain_is_taken_as_it_is() {
+    let (mut feeder, mut renderer) = ring(STEREO, 100);
+    feeder.set_gain(0.5);
+    feeder.push(&vec![1.0; 100 * 2]);
+    assert!(
+        render(&mut renderer, 100)
+            .iter()
+            .all(|sample| (*sample - 0.5).abs() < 1e-6)
+    );
+}
+
+#[test]
 fn the_gain_ramps() {
     let (mut feeder, mut renderer) = ring(STEREO, 4000);
     feeder.push(&vec![1.0; 4000 * 2]);
+    render(&mut renderer, 1);
     feeder.set_gain(0.5);
-    let out = render(&mut renderer, 2000);
+    let out = render(&mut renderer, 1999);
     assert!(out[0] > 0.99 && out[0] < 1.0, "from where it was");
     assert_eq!(out[(RAMP - 1) * 2], 0.5);
     assert!(
@@ -134,4 +147,16 @@ fn pausing_at_zero_gain_is_silent_at_once() {
     feeder.set_paused(true);
     assert_eq!(render(&mut renderer, 100), NOTHING);
     assert!(feeder.is_silent());
+}
+
+#[test]
+fn fading_in_starts_from_silence() {
+    let (mut feeder, mut renderer) = ring(STEREO, 4000);
+    feeder.push(&vec![1.0; 4000 * 2]);
+    render(&mut renderer, 100);
+    feeder.fade_in();
+    let out = render(&mut renderer, 2000);
+    assert!(out[0] < 0.01, "{}", out[0]);
+    assert!(out.windows(2).all(|pair| pair[1] >= pair[0]));
+    assert_eq!(out[(RAMP - 1) * 2], 1.0);
 }

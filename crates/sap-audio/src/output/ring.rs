@@ -33,6 +33,8 @@ struct Shared {
     played: AtomicU64,
     /// The callback has faded out and stopped reading.
     silent: AtomicBool,
+    /// Asks the callback to drop to silence and fade in again.
+    fade_in: AtomicBool,
 }
 
 /// Makes a ring buffer holding `frames` frames of `format`: the engine's end and the device
@@ -48,6 +50,7 @@ pub fn ring(format: DeviceFormat, frames: usize) -> (Feeder, Renderer) {
         discard_until: AtomicU64::new(0),
         played: AtomicU64::new(0),
         silent: AtomicBool::new(false),
+        fade_in: AtomicBool::new(false),
     });
     let feeder = Feeder {
         producer,
@@ -58,6 +61,7 @@ pub fn ring(format: DeviceFormat, frames: usize) -> (Feeder, Renderer) {
         consumer,
         channels,
         gain: Gain::new(1.0, format.sample_rate),
+        started: false,
         popped: 0,
         shared,
     };
@@ -133,6 +137,12 @@ impl Feeder {
         self.shared.silent.load(Ordering::Acquire)
     }
 
+    /// Fades in from silence, so audio that doesn't follow on from what played (after a seek)
+    /// doesn't start with a click.
+    pub fn fade_in(&self) {
+        self.shared.fade_in.store(true, Ordering::Release);
+    }
+
     /// Drops everything pushed so far, unplayed, as for a seek. Frames pushed afterwards play.
     pub fn clear(&self) {
         let pushed = self.shared.pushed.load(Ordering::Acquire);
@@ -146,6 +156,8 @@ pub struct Renderer {
     consumer: Consumer<f32>,
     channels: usize,
     gain: Gain,
+    /// Whether it has rendered yet: the first gain is taken as it is, not ramped to.
+    started: bool,
     /// Samples taken from the ring in all.
     popped: u64,
     shared: Arc<Shared>,
@@ -164,11 +176,15 @@ impl Renderer {
         self.discard();
         let state = self.shared.state.load(Ordering::Acquire);
         let paused = state != PLAYING;
-        if state == STOPPED {
-            self.gain.set_now(0.0);
-        }
         let gain = f32::from_bits(self.shared.gain.load(Ordering::Acquire));
         let target = if paused { 0.0 } else { gain };
+        if !self.started {
+            self.started = true;
+            self.gain.set_now(target);
+        }
+        if state == STOPPED || self.shared.fade_in.swap(false, Ordering::AcqRel) {
+            self.gain.set_now(0.0);
+        }
         if (self.gain.target() - target).abs() > f32::EPSILON {
             self.gain.set(target);
         }

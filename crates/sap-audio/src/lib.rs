@@ -7,6 +7,7 @@
 
 pub mod decode;
 pub mod dsp;
+pub mod engine;
 pub mod output;
 
 pub use decode::{AudioFormat, Block, DecodeError, TrackDecoder};

@@ -17,14 +17,29 @@ mod tests;
 /// Frames taken at a time.
 const BLOCK: usize = 1024;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Recorded {
     samples: Mutex<Vec<f32>>,
     /// Set by [`Capture::lose`]: the playing stream fails.
     failure: Mutex<Option<String>>,
+    /// Frames the device may still take ([`Capture::hold`], [`Capture::allow`]); `usize::MAX`
+    /// for no limit.
+    allowance: AtomicUsize,
     /// Opens to refuse, then opens made.
     refuse: AtomicUsize,
     opens: AtomicUsize,
+}
+
+impl Default for Recorded {
+    fn default() -> Self {
+        Self {
+            samples: Mutex::default(),
+            failure: Mutex::default(),
+            allowance: AtomicUsize::new(usize::MAX),
+            refuse: AtomicUsize::new(0),
+            opens: AtomicUsize::new(0),
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -90,6 +105,18 @@ impl Capture {
             thread::sleep(Duration::from_millis(1));
         }
         true
+    }
+
+    /// Stops the device taking frames (`true`) until released (`false`), so a test can act
+    /// while the ring holds what the engine pushed.
+    pub fn hold(&self, held: bool) {
+        let allowance = if held { 0 } else { usize::MAX };
+        self.recorded.allowance.store(allowance, Ordering::Release);
+    }
+
+    /// Lets the device take `frames` more frames, then holds it again.
+    pub fn allow(&self, frames: usize) {
+        self.recorded.allowance.store(frames, Ordering::Release);
     }
 
     /// Makes the playing stream fail with `reason`, as an unplugged device does.
@@ -158,15 +185,27 @@ impl OutputDevice for CaptureOutput {
             .spawn(move || {
                 let mut block = vec![0.0; BLOCK * channels];
                 while !stopped.load(Ordering::Acquire) {
-                    if lock(&recorded.failure).is_some() {
+                    let allowance = recorded.allowance.load(Ordering::Acquire);
+                    if allowance == 0 || lock(&recorded.failure).is_some() {
                         thread::sleep(Duration::from_millis(1));
                         continue;
                     }
-                    let frames = renderer.render(&mut block);
+                    let room = allowance.min(BLOCK) * channels;
+                    let frames = renderer.render(&mut block[..room]);
                     if frames == 0 {
                         thread::sleep(Duration::from_millis(1));
-                    } else {
-                        lock(&recorded.samples).extend_from_slice(&block[..frames * channels]);
+                        continue;
+                    }
+                    lock(&recorded.samples).extend_from_slice(&block[..frames * channels]);
+                    if allowance != usize::MAX {
+                        // Only this thread lowers it, so a test's new allowance isn't lost
+                        // unless it lands in between.
+                        let _ = recorded.allowance.compare_exchange(
+                            allowance,
+                            allowance - frames,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        );
                     }
                 }
             })

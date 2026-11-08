@@ -1,0 +1,474 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+
+use sap_core::model::{AudioProperties, Codec, Track};
+use sap_core::ports::{MediaStream, SourceError};
+use sap_core::queue::{PlayQueue, QueueOp};
+
+use super::*;
+use crate::output::{Capture, CaptureOutput};
+
+const DEVICE: DeviceFormat = DeviceFormat {
+    sample_rate: 48_000,
+    channels: 2,
+};
+
+/// 20 ms at the device rate: a fade.
+const RAMP: usize = 960;
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// A local file as a stream.
+struct FileStream(File);
+
+impl Read for FileStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Seek for FileStream {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.0.seek(pos)
+    }
+}
+
+impl MediaStream for FileStream {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.0.metadata().ok().map(|metadata| metadata.len())
+    }
+}
+
+/// Opens local files.
+struct Files;
+
+impl StreamOpener for Files {
+    fn open(&self, locator: &Locator) -> Result<Box<dyn MediaStream>, SourceError> {
+        let path = locator.as_path().unwrap();
+        let file = File::open(path).map_err(|error| SourceError::Item {
+            location: locator.to_string(),
+            source: Box::new(error),
+        })?;
+        Ok(Box::new(FileStream(file)))
+    }
+}
+
+/// The events the engine sent.
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<Vec<PlayerEvent>>>);
+
+impl Events {
+    fn sink(&self) -> EventSink {
+        let events = Arc::clone(&self.0);
+        Arc::new(move |event| events.lock().unwrap().push(event))
+    }
+
+    fn all(&self) -> Vec<PlayerEvent> {
+        self.0.lock().unwrap().clone()
+    }
+
+    /// Waits for an event matching `wanted`.
+    fn wait_for(&self, wanted: impl Fn(&PlayerEvent) -> bool) -> PlayerEvent {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(event) = self.all().into_iter().find(&wanted) {
+                return event;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no such event in {:?}",
+                self.all()
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// An engine on a capture device, with queue entries to load.
+struct Harness {
+    engine: AudioEngine,
+    capture: Capture,
+    events: Events,
+    entries: Vec<EntryId>,
+}
+
+impl Harness {
+    fn new() -> Self {
+        Self::with(|_| {}, 100)
+    }
+
+    /// An engine at `volume`, after `setup` prepares the capture device.
+    fn with(setup: impl FnOnce(&Capture), volume: u8) -> Self {
+        let (output, capture) = CaptureOutput::new(DEVICE);
+        setup(&capture);
+        let events = Events::default();
+        let options = EngineOptions {
+            backend: Box::new(output),
+            device: None,
+            opener: Arc::new(Files),
+            volume,
+            muted: false,
+        };
+        let engine = AudioEngine::spawn(options, events.sink()).unwrap();
+        let mut queue = PlayQueue::new();
+        let tracks = (0..4)
+            .map(|_| {
+                Arc::new(Track::untagged(
+                    Locator::File("unused".into()),
+                    AudioProperties::new(Codec::Flac),
+                ))
+            })
+            .collect();
+        let entries = queue.apply(QueueOp::Append(tracks));
+        Self {
+            engine,
+            capture,
+            events,
+            entries,
+        }
+    }
+
+    fn send(&self, command: PlayerCommand) {
+        self.engine.handle().send(command).unwrap();
+    }
+
+    /// Loads fixture `path` as entry `index`.
+    fn load(&self, index: usize, path: &str, paused: bool) {
+        self.load_at(index, path, Duration::ZERO, paused);
+    }
+
+    fn load_at(&self, index: usize, path: &str, start_at: Duration, paused: bool) {
+        self.send(PlayerCommand::Load {
+            entry: self.entries[index],
+            locator: Locator::File(sap_fixtures::path(path)),
+            gain: 1.0,
+            start_at,
+            paused,
+        });
+    }
+
+    fn status(&self) -> PlayerStatus {
+        self.engine.handle().status()
+    }
+
+    /// Waits until entry `index` has finished.
+    fn finished(&self, index: usize) {
+        let entry = self.entries[index];
+        self.events
+            .wait_for(|event| *event == PlayerEvent::Finished(entry));
+    }
+
+    /// Waits until the engine has done what it was sent: until the status shows `wanted`.
+    fn settle(&self, wanted: impl Fn(&PlayerStatus) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !wanted(&self.status()) {
+            assert!(Instant::now() < deadline, "{:?}", self.status());
+            thread::sleep(Duration::from_millis(1));
+        }
+        // Let it fill the ring.
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_track_plays_to_its_end_at_the_device_format() {
+    let harness = Harness::new();
+    harness.load(0, "audio/same-song.flac", false);
+    harness.finished(0);
+    assert_eq!(
+        harness.events.all()[0],
+        PlayerEvent::Started {
+            entry: harness.entries[0],
+            duration: Some(Duration::from_secs(1))
+        }
+    );
+    // 44.1 kHz resampled to exactly a second at 48 kHz.
+    assert_eq!(harness.capture.frames(), 48_000);
+    let status = harness.status();
+    assert_eq!(status.state, PlayState::Stopped);
+    assert_eq!(status.entry, None);
+
+    // Mono at 22.05 kHz plays on both channels.
+    let mono = harness.capture.take();
+    assert!(mono.iter().any(|sample| sample.abs() > 0.05));
+    harness.load(1, "audio/mono.mp3", false);
+    harness.finished(1);
+    let samples = harness.capture.take();
+    assert_eq!(samples.len(), 48_000 * 2);
+    assert!(
+        samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|[left, right]| left.to_bits() == right.to_bits())
+    );
+}
+
+#[test]
+fn a_paused_load_plays_nothing_until_play() {
+    let harness = Harness::new();
+    harness.load(0, "audio/same-song.flac", true);
+    harness.settle(|status| status.state == PlayState::Paused);
+    assert_eq!(harness.capture.frames(), 0);
+    assert_eq!(harness.status().duration, Some(Duration::from_secs(1)));
+    harness.send(PlayerCommand::Play);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 48_000);
+    assert!(harness.events.all().contains(&PlayerEvent::Resumed));
+}
+
+#[test]
+fn pausing_fades_out_and_plays_nothing_more() {
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, "audio/chirp.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.allow(1000);
+    assert!(harness.capture.wait_for(1000, WAIT));
+    harness.send(PlayerCommand::Pause);
+    harness.settle(|status| status.state == PlayState::Paused);
+    harness.capture.hold(false);
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(harness.capture.frames(), 1000 + RAMP, "then only the fade");
+    let fade = harness.capture.samples();
+    assert!(fade[fade.len() - 2].abs() < 1e-3, "ends silent");
+    // 1,960 frames at 48 kHz.
+    assert_eq!(harness.status().position, Duration::from_nanos(40_833_333));
+    harness.send(PlayerCommand::Toggle);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 96_000, "nothing lost");
+    let events = harness.events.all();
+    assert!(events.contains(&PlayerEvent::Paused) && events.contains(&PlayerEvent::Resumed));
+}
+
+#[test]
+fn stopping_fades_out_and_unloads() {
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, "audio/chirp.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.allow(1000);
+    assert!(harness.capture.wait_for(1000, WAIT));
+    harness.send(PlayerCommand::Stop);
+    harness.settle(|status| status.state == PlayState::Stopped);
+    harness.capture.hold(false);
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(harness.capture.frames(), 1000 + RAMP);
+    assert_eq!(harness.status().entry, None);
+    let events = harness.events.all();
+    assert!(events.contains(&PlayerEvent::Stopped));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, PlayerEvent::Finished(_)))
+    );
+    // Play does nothing with nothing loaded; a new load plays.
+    harness.send(PlayerCommand::Play);
+    harness.load(1, "audio/same-song.flac", false);
+    harness.finished(1);
+    assert_eq!(harness.capture.frames(), 1000 + RAMP + 48_000);
+}
+
+#[test]
+fn seeking_plays_from_there() {
+    let harness = Harness::new();
+    harness.load(0, "audio/chirp.flac", true);
+    harness.settle(|status| status.state == PlayState::Paused);
+    harness.send(PlayerCommand::Seek(Duration::from_millis(1500)));
+    harness.settle(|status| status.position == Duration::from_millis(1500));
+    assert_eq!(harness.capture.frames(), 0);
+    harness.send(PlayerCommand::Play);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 24_000, "the last half second");
+}
+
+#[test]
+fn seeking_while_playing_drops_what_was_queued() {
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, "audio/chirp.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.send(PlayerCommand::Seek(Duration::from_secs(1)));
+    harness.settle(|status| status.position == Duration::from_secs(1));
+    harness.capture.hold(false);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 48_000);
+    // It fades in from silence.
+    assert!(harness.capture.samples()[0].abs() < 1e-3);
+}
+
+#[test]
+fn loading_can_start_partway() {
+    let harness = Harness::new();
+    harness.load_at(0, "audio/chirp.flac", Duration::from_millis(500), true);
+    harness.settle(|status| status.state == PlayState::Paused);
+    let status = harness.status();
+    assert_eq!(status.position, Duration::from_millis(500));
+    assert_eq!(status.duration, Some(Duration::from_secs(2)));
+    harness.send(PlayerCommand::Play);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 72_000);
+}
+
+/// The samples of `path` played at full volume.
+fn reference(path: &str) -> Vec<f32> {
+    let harness = Harness::new();
+    harness.load(0, path, false);
+    harness.finished(0);
+    harness.capture.samples()
+}
+
+#[test]
+fn volume_and_mute_ramp_and_are_reported() {
+    let full = reference("audio/same-song.flac");
+    let quarter = volume_gain(50);
+
+    // Started at 50 %: no ramp from full volume.
+    let harness = Harness::with(|_| {}, 50);
+    assert_eq!(harness.status().volume, 50);
+    harness.load(0, "audio/same-song.flac", false);
+    harness.finished(0);
+    let quiet = harness.capture.take();
+    assert!(
+        quiet
+            .iter()
+            .zip(&full)
+            .all(|(a, b)| (a - b * quarter).abs() < 1e-5)
+    );
+
+    // Changed while playing: a ramp, then the new volume.
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, "audio/same-song.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.send(PlayerCommand::SetVolume(50));
+    harness.settle(|status| status.volume == 50);
+    harness.capture.hold(false);
+    harness.finished(0);
+    let changed = harness.capture.take();
+    let after = RAMP * 2;
+    assert!(
+        changed[after..]
+            .iter()
+            .zip(&full[after..])
+            .all(|(a, b)| (a - b * quarter).abs() < 1e-5)
+    );
+    let biggest = changed
+        .windows(4)
+        .step_by(2)
+        .map(|pair| (pair[2] - pair[0]).abs())
+        .fold(0.0, f32::max);
+    let source = full
+        .windows(4)
+        .step_by(2)
+        .map(|pair| (pair[2] - pair[0]).abs())
+        .fold(0.0, f32::max);
+    assert!(biggest <= source + 1e-3, "no jump: {biggest} vs {source}");
+
+    // Muting keeps the volume.
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, "audio/same-song.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.send(PlayerCommand::SetMute(true));
+    harness.settle(|status| status.muted);
+    assert_eq!(harness.status().volume, 100);
+    harness.capture.hold(false);
+    harness.finished(0);
+    assert!(
+        harness.capture.samples()[after..]
+            .iter()
+            .all(|sample| *sample == 0.0)
+    );
+}
+
+#[test]
+fn a_track_that_wont_play_is_an_error() {
+    let harness = Harness::new();
+    harness.load(0, "audio/gone.flac", false);
+    let entry = harness.entries[0];
+    let PlayerEvent::Error { message, .. } = harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::Error { entry: e, .. } if *e == entry))
+    else {
+        unreachable!();
+    };
+    assert!(message.contains("couldn't read"), "{message}");
+    assert_eq!(harness.status().state, PlayState::Stopped);
+
+    harness.load(1, "images/cover.jpg", false);
+    let entry = harness.entries[1];
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::Error { entry: e, .. } if *e == entry));
+    assert_eq!(harness.capture.frames(), 0);
+}
+
+#[test]
+fn a_lost_device_is_reopened_and_playback_carries_on() {
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, "audio/chirp.flac", false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.refuse_opens(2);
+    harness.capture.lose("unplugged");
+    harness.events.wait_for(|event| {
+        *event
+            == PlayerEvent::DeviceLost {
+                reason: "unplugged".to_owned(),
+            }
+    });
+    harness.events.wait_for(|event| {
+        *event
+            == PlayerEvent::DeviceChanged {
+                name: "Capture".to_owned(),
+            }
+    });
+    assert_eq!(harness.capture.opens(), 2, "two refused, then reopened");
+    harness.capture.hold(false);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 96_000, "from where it was heard");
+}
+
+#[test]
+fn another_device_can_be_chosen() {
+    let harness = Harness::new();
+    harness.load(0, "audio/chirp.flac", true);
+    harness.settle(|status| status.state == PlayState::Paused);
+    harness.send(PlayerCommand::SetDevice(Some("other".to_owned())));
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::DeviceChanged { .. }));
+    assert_eq!(harness.capture.opens(), 2);
+    assert_eq!(harness.status().state, PlayState::Paused, "still paused");
+    harness.send(PlayerCommand::Play);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 96_000);
+}
+
+#[test]
+fn no_device_at_startup_is_an_error() {
+    let (output, capture) = CaptureOutput::new(DEVICE);
+    capture.refuse_opens(1);
+    let options = EngineOptions {
+        backend: Box::new(output),
+        device: None,
+        opener: Arc::new(Files),
+        volume: 100,
+        muted: false,
+    };
+    assert!(matches!(
+        AudioEngine::spawn(options, Events::default().sink()),
+        Err(StartError::Output(OutputError::NoDevice(_)))
+    ));
+}
+
+#[test]
+fn dropping_the_engine_stops_it() {
+    let harness = Harness::new();
+    let handle = harness.engine.handle();
+    harness.load(0, "audio/chirp.flac", false);
+    drop(harness);
+    assert_eq!(handle.send(PlayerCommand::Play), Err(Stopped));
+}

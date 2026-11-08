@@ -63,3 +63,33 @@ fn faults_can_be_injected() {
     let _again = output.open(None).unwrap();
     assert_eq!(capture.opens(), 2);
 }
+
+#[test]
+fn a_held_device_takes_nothing() {
+    let (output, capture) = CaptureOutput::new(FORMAT);
+    capture.hold(true);
+    let device = output.open(None).unwrap();
+    let (mut feeder, renderer) = ring(device.format(), 1000);
+    let _stream = device.start(renderer).unwrap();
+    feeder.push(&[0.5; 2000]);
+    thread::sleep(Duration::from_millis(20));
+    assert_eq!(capture.frames(), 0);
+    capture.hold(false);
+    assert!(capture.wait_for(1000, WAIT));
+}
+
+#[test]
+fn a_device_can_be_allowed_a_number_of_frames() {
+    let (output, capture) = CaptureOutput::new(FORMAT);
+    capture.hold(true);
+    let device = output.open(None).unwrap();
+    let (mut feeder, renderer) = ring(device.format(), 5000);
+    let _stream = device.start(renderer).unwrap();
+    feeder.push(&vec![0.5; 10_000]);
+    capture.allow(1500);
+    assert!(capture.wait_for(1500, WAIT));
+    thread::sleep(Duration::from_millis(20));
+    assert_eq!(capture.frames(), 1500, "then it holds");
+    capture.hold(false);
+    assert!(capture.wait_for(5000, WAIT));
+}
