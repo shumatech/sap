@@ -3,7 +3,9 @@
 
 use std::fmt::Write as _;
 
-use crate::keymap::{KeyContext, Keymap, LabelStyle};
+use ratatui::layout::{Position, Rect};
+
+use crate::keymap::{Action, KeyContext, Keymap, LabelStyle};
 use crate::snapshot;
 use crate::theme::{Icons, Theme};
 
@@ -240,4 +242,161 @@ fn help_bars() {
         }
     }
     insta::assert_snapshot!(out);
+}
+
+/// Presses each key in `keys` (config text, space-separated) in `field`.
+fn type_keys(field: &mut TextField, keys: &str) -> Vec<Edit> {
+    crate::keymap::parse_sequence(keys)
+        .unwrap()
+        .into_iter()
+        .map(|chord| field.handle(chord))
+        .collect()
+}
+
+/// The field's text with `|` at the cursor.
+fn with_cursor(field: &TextField) -> String {
+    let column = field.cursor_column();
+    let mut text = String::new();
+    let mut at = 0;
+    let mut placed = false;
+    for grapheme in unicode_segmentation::UnicodeSegmentation::graphemes(field.value(), true) {
+        if at == column && !placed {
+            text.push('|');
+            placed = true;
+        }
+        text.push_str(grapheme);
+        at += sap_core::text::width(grapheme);
+    }
+    if !placed {
+        text.push('|');
+    }
+    text
+}
+
+#[test]
+fn text_fields_edit_with_the_usual_keys() {
+    let mut field = TextField::new();
+    let edits = type_keys(&mut field, "g e n r e = r o c k");
+    assert!(edits.iter().all(|edit| *edit == Edit::Changed));
+    assert_eq!(with_cursor(&field), "genre=rock|");
+    assert_eq!(type_keys(&mut field, "space y e a r"), [Edit::Changed; 5]);
+    assert_eq!(with_cursor(&field), "genre=rock year|");
+    assert_eq!(type_keys(&mut field, "ctrl-left"), [Edit::Moved]);
+    assert_eq!(with_cursor(&field), "genre=rock |year");
+    // Word moves stop at punctuation.
+    type_keys(&mut field, "alt-left");
+    assert_eq!(with_cursor(&field), "genre=|rock year");
+    type_keys(&mut field, "left left");
+    assert_eq!(with_cursor(&field), "genr|e=rock year");
+    type_keys(&mut field, "backspace");
+    assert_eq!(with_cursor(&field), "gen|e=rock year");
+    type_keys(&mut field, "delete");
+    assert_eq!(with_cursor(&field), "gen|=rock year");
+    type_keys(&mut field, "home");
+    assert_eq!(with_cursor(&field), "|gen=rock year");
+    assert_eq!(
+        type_keys(&mut field, "backspace left"),
+        [Edit::Unchanged; 2]
+    );
+    type_keys(&mut field, "end");
+    assert_eq!(with_cursor(&field), "gen=rock year|");
+    type_keys(&mut field, "ctrl-a alt-f");
+    assert_eq!(with_cursor(&field), "gen=|rock year", "to the next word");
+    type_keys(&mut field, "ctrl-e alt-b ctrl-k");
+    assert_eq!(with_cursor(&field), "gen=rock |");
+    type_keys(&mut field, "ctrl-y");
+    assert_eq!(with_cursor(&field), "gen=rock year|", "put back");
+    type_keys(&mut field, "alt-backspace");
+    assert_eq!(with_cursor(&field), "gen=rock |");
+    type_keys(&mut field, "home alt-d");
+    assert_eq!(with_cursor(&field), "|rock ", "up to the next word");
+
+    // Keys that aren't editing keys do nothing.
+    assert_eq!(
+        type_keys(&mut field, "enter esc up tab ctrl-r f5"),
+        [Edit::Unchanged; 6]
+    );
+    assert_eq!(field.value(), "rock ");
+}
+
+#[test]
+fn text_fields_take_the_keymaps_actions_and_pastes() {
+    // Ctrl-W takes a whole term, and the spaces before the cursor with it.
+    let mut field = TextField::with_value("artist=yes year>1970");
+    assert_eq!(field.apply(Action::DeleteWord), Edit::Changed);
+    assert_eq!(field.value(), "artist=yes ");
+    field.set_value("a b  ");
+    field.apply(Action::DeleteWord);
+    assert_eq!(field.value(), "a ");
+    field.set_value("one 日本e\u{301} two");
+    type_keys(&mut field, "alt-left left");
+    field.apply(Action::DeleteWord);
+    assert_eq!(with_cursor(&field), "one | two");
+    field.set_value("artist=yes year>1970");
+    assert_eq!(field.apply(Action::Next), Edit::Unchanged);
+    assert_eq!(field.apply(Action::ClearLine), Edit::Changed);
+    assert_eq!(field.value(), "");
+    assert_eq!(field.apply(Action::ClearLine), Edit::Unchanged);
+    assert_eq!(field.paste("pink\nfloyd\t\u{7}!"), Edit::Changed);
+    assert_eq!(field.value(), "pink floyd !");
+    assert_eq!(field.paste(""), Edit::Unchanged);
+    field.set_value("new");
+    assert_eq!(with_cursor(&field), "new|");
+    field.clear();
+    assert_eq!(field.value(), "");
+}
+
+#[test]
+fn text_fields_step_over_whole_characters() {
+    // Wide, combining and joined characters each move and delete as one.
+    let mut field = TextField::with_value("日本e\u{301}👩‍👩‍👧x");
+    assert_eq!(field.cursor_column(), 2 + 2 + 1 + 2 + 1);
+    type_keys(&mut field, "left left");
+    assert_eq!(with_cursor(&field), "日本e\u{301}|👩‍👩‍👧x");
+    type_keys(&mut field, "backspace");
+    assert_eq!(with_cursor(&field), "日本|👩‍👩‍👧x");
+    type_keys(&mut field, "delete");
+    assert_eq!(with_cursor(&field), "日本|x");
+    type_keys(&mut field, "left backspace");
+    assert_eq!(with_cursor(&field), "|本x");
+}
+
+#[test]
+fn text_fields_scroll_to_keep_the_cursor_in_view() {
+    let theme = Theme::default();
+    let mut out = String::new();
+    let area = Rect::new(0, 0, 10, 1);
+    let mut cases = vec![
+        ("empty, placeholder", TextField::new()),
+        ("fits", TextField::with_value("short")),
+        (
+            "scrolled to the end",
+            TextField::with_value("genre=rock year>=1970"),
+        ),
+        (
+            "wide characters",
+            TextField::with_value("日本語のアルバム名"),
+        ),
+    ];
+    let mut start = TextField::with_value("genre=rock year>=1970");
+    type_keys(&mut start, "home right right");
+    cases.push(("back at the start", start));
+    for (label, field) in &cases {
+        let cursor = field.cursor_position(area);
+        let _ = writeln!(out, "{label}: cursor at {}", cursor.x);
+        out.push_str(&snapshot::render(
+            field.widget(&theme, "type a filter"),
+            10,
+            1,
+        ));
+    }
+    insta::assert_snapshot!(out);
+    // The cursor always lands inside the field.
+    for (_, field) in &cases {
+        assert!(field.cursor_position(area).x < area.right());
+    }
+    assert_eq!(
+        TextField::with_value("x").cursor_position(Rect::new(5, 2, 10, 1)),
+        Position::new(6, 2)
+    );
 }

@@ -1,0 +1,20 @@
+---
+source: crates/sap-ui/src/widgets/tests.rs
+expression: out
+---
+empty, placeholder: cursor at 0
+│type a fil│
+│aaaaaaaaaa│
+a: dim
+fits: cursor at 5
+│short     │
+│..........│
+scrolled to the end: cursor at 9
+│ear>=1970 │
+│..........│
+wide characters: cursor at 8
+│ルバム名  │
+│. . . . ..│
+back at the start: cursor at 2
+│genre=rock│
+│..........│

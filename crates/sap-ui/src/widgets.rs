@@ -9,7 +9,9 @@ mod progress;
 mod tab_bar;
 #[cfg(test)]
 mod tests;
+mod text_field;
 
 pub use help_bar::{HelpBar, NARROW_ITEMS, NARROW_WIDTH};
 pub use progress::{ProgressBar, ProgressStyle};
 pub use tab_bar::{Tab, TabBar, TabStatus};
+pub use text_field::{Edit, TextField, TextFieldWidget};
