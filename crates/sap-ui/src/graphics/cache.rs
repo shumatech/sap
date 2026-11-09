@@ -430,6 +430,7 @@ pub(crate) mod tests {
             cell: None,
             tmux: false,
             true_color: true,
+            keyboard: false,
             outcome: ProbeOutcome::Answered,
             elapsed: Duration::ZERO,
         }

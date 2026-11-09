@@ -22,7 +22,13 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_millis(200);
 /// rest of its replies to be read as keypresses.
 pub const PROBE_TIMEOUT_ANSWERING: Duration = Duration::from_secs(1);
 
-/// Queries the terminal for its image protocol and cell size.
+/// Asks whether the terminal has the kitty keyboard protocol. One that has it answers
+/// `CSI ? flags u`, which ratatui-image's parser skips. It goes outside any tmux passthrough, so
+/// inside tmux it's tmux that answers (or doesn't).
+const KEYBOARD_QUERY: &str = "\x1b[?u";
+
+/// Queries the terminal for its image protocol and cell size, and whether it has the kitty
+/// keyboard protocol.
 ///
 /// Must run before anything else reads stdin. Puts the terminal in raw mode for the query and
 /// leaves it as it found it.
@@ -39,17 +45,21 @@ pub fn probe() -> GraphicsCaps {
             start.elapsed(),
         );
     }
-    let (responses, outcome) = match terminal::query(&query(hints), start) {
-        Ok(Exchange { responses, outcome }) => (responses, outcome),
-        Err(error) => (Vec::new(), ProbeOutcome::Failed(error.to_string())),
-    };
-    interpret(
-        hints,
-        &responses,
-        terminal::window_cell(),
-        outcome,
-        start.elapsed(),
-    )
+    let exchange = terminal::query(&query(hints), start).unwrap_or_else(|error| Exchange {
+        responses: Vec::new(),
+        keyboard: false,
+        outcome: ProbeOutcome::Failed(error.to_string()),
+    });
+    GraphicsCaps {
+        keyboard: exchange.keyboard,
+        ..interpret(
+            hints,
+            &exchange.responses,
+            terminal::window_cell(),
+            exchange.outcome,
+            start.elapsed(),
+        )
+    }
 }
 
 /// The query for these hints.
@@ -58,7 +68,7 @@ fn query(hints: Hints) -> String {
     if hints.skip_kitty_and_sixel {
         options.blacklist_protocols = vec![ProtocolType::Kitty, ProtocolType::Sixel];
     }
-    Parser::query(hints.tmux, options)
+    format!("{KEYBOARD_QUERY}{}", Parser::query(hints.tmux, options))
 }
 
 /// Talking to the terminal, so the exchange can be tested without one.
@@ -75,6 +85,8 @@ pub(crate) trait ProbeIo {
 #[derive(Debug, PartialEq)]
 pub(crate) struct Exchange {
     pub(crate) responses: Vec<Response>,
+    /// Whether the keyboard protocol's reply came.
+    pub(crate) keyboard: bool,
     pub(crate) outcome: ProbeOutcome,
 }
 
@@ -85,9 +97,16 @@ pub(crate) fn exchange(io: &mut impl ProbeIo, query: &str, start: Instant) -> io
     io.send(query.as_bytes())?;
     let mut parser = Parser::new();
     let mut responses = Vec::new();
+    let mut keyboard = KeyboardReply::default();
     let mut answering = false;
     let mut buffer = [0_u8; 256];
-    let end = |outcome, responses| Ok(Exchange { responses, outcome });
+    let end = |outcome, responses, keyboard: KeyboardReply| {
+        Ok(Exchange {
+            responses,
+            keyboard: keyboard.seen,
+            outcome,
+        })
+    };
     loop {
         let limit = if answering {
             PROBE_TIMEOUT_ANSWERING
@@ -96,22 +115,48 @@ pub(crate) fn exchange(io: &mut impl ProbeIo, query: &str, start: Instant) -> io
         };
         let remaining = (start + limit).saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return end(ProbeOutcome::TimedOut, responses);
+            return end(ProbeOutcome::TimedOut, responses, keyboard);
         }
         let count = match io.receive(&mut buffer, remaining)? {
             None => continue,
-            Some(0) => return end(ProbeOutcome::InputClosed, responses),
+            Some(0) => return end(ProbeOutcome::InputClosed, responses, keyboard),
             Some(count) => count,
         };
         answering = true;
         for &byte in &buffer[..count] {
+            keyboard.push(byte);
             for response in parser.push(char::from(byte)) {
                 if response == Response::Status {
-                    return end(ProbeOutcome::Answered, responses);
+                    return end(ProbeOutcome::Answered, responses, keyboard);
                 }
                 responses.push(response);
             }
         }
+    }
+}
+
+/// Spots the keyboard protocol's reply, `ESC [ ? digits u`, as the bytes arrive.
+#[derive(Debug, Default, Clone, Copy)]
+struct KeyboardReply {
+    /// How much of the reply has matched: 1 after `ESC`, 2 after `[`, 3 after `?`, 4 after a
+    /// digit.
+    matched: u8,
+    seen: bool,
+}
+
+impl KeyboardReply {
+    fn push(&mut self, byte: u8) {
+        self.matched = match (self.matched, byte) {
+            (_, 0x1b) => 1,
+            (1, b'[') => 2,
+            (2, b'?') => 3,
+            (3 | 4, b'0'..=b'9') => 4,
+            (4, b'u') => {
+                self.seen = true;
+                0
+            }
+            _ => 0,
+        };
     }
 }
 
@@ -291,6 +336,7 @@ mod tests {
                     Response::Sixel,
                     Response::CellSize(Some((8, 18)))
                 ],
+                keyboard: false,
                 outcome: ProbeOutcome::Answered,
             }
         );
@@ -309,6 +355,7 @@ mod tests {
             run(split),
             Exchange {
                 responses: vec![Response::Kitty, Response::CellSize(Some((8, 18)))],
+                keyboard: false,
                 outcome: ProbeOutcome::Answered,
             }
         );
@@ -326,9 +373,28 @@ mod tests {
             run(garbage),
             Exchange {
                 responses: vec![Response::CellSize(Some((8, 18)))],
+                keyboard: false,
                 outcome: ProbeOutcome::Answered,
             }
         );
+    }
+
+    #[test]
+    fn the_keyboard_protocol_reply_is_spotted() {
+        let with = run(vec![
+            Event::Bytes("\x1b[?"),
+            Event::Bytes("1u"),
+            Event::Bytes(CELL),
+            Event::Bytes(STATUS),
+        ]);
+        assert!(with.keyboard);
+        assert_eq!(with.responses, [Response::CellSize(Some((8, 18)))]);
+        for without in ["\x1b[?u", "\x1b[1u", "\x1b[?1;2c", "?1u"] {
+            assert!(
+                !run(vec![Event::Bytes(without), Event::Bytes(STATUS)]).keyboard,
+                "{without:?}"
+            );
+        }
     }
 
     #[test]
@@ -357,6 +423,7 @@ mod tests {
             run(slow),
             Exchange {
                 responses: vec![Response::Kitty, Response::CellSize(Some((8, 18)))],
+                keyboard: false,
                 outcome: ProbeOutcome::Answered,
             }
         );
@@ -372,6 +439,7 @@ mod tests {
             result,
             Exchange {
                 responses: vec![Response::Kitty],
+                keyboard: false,
                 outcome: ProbeOutcome::TimedOut,
             }
         );
@@ -383,6 +451,7 @@ mod tests {
             run(vec![Event::Bytes(KITTY)]),
             Exchange {
                 responses: vec![Response::Kitty],
+                keyboard: false,
                 outcome: ProbeOutcome::InputClosed,
             }
         );
@@ -391,6 +460,7 @@ mod tests {
     #[test]
     fn the_query_follows_the_hints() {
         let plain = query(Hints::default());
+        assert!(plain.starts_with(KEYBOARD_QUERY));
         assert!(
             plain.contains("\x1b_Gi=31") && plain.contains("\x1b[c") && plain.ends_with("\x1b[5n")
         );
@@ -404,6 +474,9 @@ mod tests {
             tmux: true,
             ..Hints::default()
         });
-        assert!(tmux.starts_with("\x1bPtmux;"));
+        assert!(
+            tmux.starts_with("\x1b[?u\x1bPtmux;"),
+            "keyboard query outside passthrough"
+        );
     }
 }

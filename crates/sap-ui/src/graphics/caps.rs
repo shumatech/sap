@@ -143,6 +143,9 @@ pub struct GraphicsCaps {
     pub tmux: bool,
     /// Whether the terminal shows 24-bit color.
     pub true_color: bool,
+    /// Whether the terminal answered the kitty keyboard protocol query, so its enhancement flags
+    /// can be pushed. Not graphics, but asked in the same exchange.
+    pub keyboard: bool,
     /// How the query went.
     pub outcome: ProbeOutcome,
     /// How long the query took.
@@ -171,8 +174,13 @@ impl GraphicsCaps {
             |cell| format!("cell {}×{}", cell.width, cell.height),
         );
         let tmux = if self.tmux { " · tmux" } else { "" };
+        let keyboard = if self.keyboard {
+            " · kitty keyboard"
+        } else {
+            ""
+        };
         format!(
-            "{protocol} · {cell}{tmux} · {} in {} ms",
+            "{protocol} · {cell}{tmux}{keyboard} · {} in {} ms",
             self.outcome,
             self.elapsed.as_millis()
         )
@@ -269,6 +277,7 @@ pub(crate) fn interpret(
         tmux: hints.tmux,
         // A terminal with images shows true color too.
         true_color: hints.true_color || image.is_some(),
+        keyboard: false,
         outcome,
         elapsed,
     }
@@ -490,6 +499,11 @@ mod tests {
         assert_eq!(
             kitty.summary(),
             "kitty · cell 8×18 · tmux · answered in 13 ms"
+        );
+        kitty.keyboard = true;
+        assert_eq!(
+            kitty.summary(),
+            "kitty · cell 8×18 · tmux · kitty keyboard · answered in 13 ms"
         );
         let skipped = interpret(
             Hints::default(),
