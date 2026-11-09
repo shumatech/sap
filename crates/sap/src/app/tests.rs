@@ -71,8 +71,12 @@ fn transport_keys_drive_the_player() {
     );
     harness.keys("ctrl-x");
     assert_eq!(harness.take_commands(), [PlayerCommand::Stop]);
-    harness.keys("space ] ctrl-x");
-    assert_eq!(harness.take_commands(), [], "nothing loaded: nothing to do");
+    harness.keys("] ctrl-x");
+    assert_eq!(
+        harness.take_commands(),
+        [],
+        "nothing loaded: nothing to seek or stop"
+    );
     harness.keys("+");
     assert_eq!(
         harness.take_commands(),

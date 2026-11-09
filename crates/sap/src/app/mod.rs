@@ -9,6 +9,7 @@
 //! has to do comes back as [`Effect`]s for the run loop, so the app runs headless in tests.
 
 mod executor;
+mod playback;
 mod player;
 mod settings;
 #[cfg(test)]
@@ -30,7 +31,8 @@ use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
 
-pub use executor::{IntentExecutor, SeekSteps, display_mode};
+pub use executor::{IntentExecutor, PlaybackOptions, display_mode};
+pub use playback::PlaybackController;
 pub use player::Player;
 pub use settings::Settings;
 
@@ -157,7 +159,7 @@ pub struct App {
 impl App {
     /// The app with `settings`, driving `services`.
     #[must_use]
-    pub fn new(settings: Settings, seek: SeekSteps, services: Services) -> Self {
+    pub fn new(settings: Settings, playback: PlaybackOptions, services: Services) -> Self {
         let Settings {
             keymap,
             theme,
@@ -176,7 +178,7 @@ impl App {
                 ..AppState::default()
             },
             screen: Screen::new(),
-            executor: IntentExecutor::new(Arc::clone(&services.player), seek),
+            executor: IntentExecutor::new(Arc::clone(&services.player), playback),
             player: services.player,
             library: services.library,
             keymap,
@@ -209,10 +211,6 @@ impl App {
     }
 
     /// Applies `event`, returning what the terminal has to do.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the playback controller (step 30) takes the player's events"
-    )]
     pub fn update(&mut self, event: AppEvent) -> Vec<Effect> {
         let effects = match event {
             AppEvent::Key(chord) => {
@@ -231,11 +229,14 @@ impl App {
                     self.executor.execute(intent, &mut self.state)
                 })
             }
-            // The playback controller (step 30) follows the queue on these; for now the status
-            // tells the player panel what's playing.
-            AppEvent::Player(_) | AppEvent::Library(_) | AppEvent::Tick | AppEvent::Resize => {
+            AppEvent::Player(event) => {
+                if let Some(message) = self.executor.on_player_event(event, &mut self.state) {
+                    // Toasts arrive with step 39.
+                    tracing::warn!("{message}");
+                }
                 Vec::new()
             }
+            AppEvent::Library(_) | AppEvent::Tick | AppEvent::Resize => Vec::new(),
         };
         self.state.status = self.player.status();
         self.dirty = true;

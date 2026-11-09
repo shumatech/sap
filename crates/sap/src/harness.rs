@@ -16,14 +16,14 @@ use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use sap_audio::engine::PlayerCommand;
+use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::model::Track;
-use sap_core::queue::QueueOp;
+use sap_core::queue::{EntryId, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_library::fixture::LibraryFixture;
 use sap_ui::keymap::parse_sequence;
 
-use crate::app::{App, AppEvent, Effect, Player, SeekSteps, Services, Settings};
+use crate::app::{App, AppEvent, Effect, PlaybackOptions, Player, Services, Settings};
 use crate::config::Config;
 
 /// A player that records commands and acts them out on its status.
@@ -60,6 +60,20 @@ impl Player for FakePlayer {
                     volume: status.volume,
                     muted: status.muted,
                     ..PlayerStatus::default()
+                };
+            }
+            PlayerCommand::Load {
+                entry,
+                start_at,
+                paused,
+                ..
+            } => {
+                status.entry = Some(*entry);
+                status.position = *start_at;
+                status.state = if *paused {
+                    PlayState::Paused
+                } else {
+                    PlayState::Playing
                 };
             }
             PlayerCommand::Seek(to) => status.position = *to,
@@ -101,16 +115,17 @@ impl AppHarness {
         player.set_status(|status| status.volume = 70);
         let library = LibraryFixture::new();
         let settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
-        let seek = SeekSteps {
-            small: config.playback.seek_small,
-            large: config.playback.seek_large,
+        let playback = PlaybackOptions {
+            seek_small: config.playback.seek_small,
+            seek_large: config.playback.seek_large,
+            gapless: config.playback.gapless,
         };
         let services = Services {
             player: Arc::clone(&player) as Arc<dyn Player>,
             library: Box::new(library.reader()),
         };
         Self {
-            app: App::new(settings, seek, services),
+            app: App::new(settings, playback, services),
             player,
             effects: Vec::new(),
             _library: library,
@@ -159,10 +174,44 @@ impl AppHarness {
         self.player.take_commands()
     }
 
+    /// Queues `tracks`, returning their entries.
+    pub(crate) fn queue(&mut self, tracks: Vec<Track>) -> Vec<EntryId> {
+        let tracks = tracks.into_iter().map(Arc::new).collect();
+        self.app.state_mut().queue.apply(QueueOp::Append(tracks))
+    }
+
+    /// Delivers what the engine reports, with its status changed to match first.
+    pub(crate) fn engine(&mut self, event: PlayerEvent) -> &mut Self {
+        self.player.set_status(|status| match &event {
+            PlayerEvent::Started { entry, duration } => {
+                status.entry = Some(*entry);
+                status.duration = *duration;
+                status.position = Duration::ZERO;
+            }
+            PlayerEvent::Advanced { to, duration, .. } => {
+                status.entry = Some(*to);
+                status.duration = *duration;
+                status.position = Duration::ZERO;
+            }
+            PlayerEvent::Finished(_) | PlayerEvent::Stopped => {
+                status.entry = None;
+                status.state = PlayState::Stopped;
+            }
+            PlayerEvent::Error { entry, .. } if status.entry == Some(*entry) => {
+                // A load that failed: nothing is playing.
+                status.entry = None;
+                status.state = PlayState::Stopped;
+            }
+            _ => {}
+        });
+        self.event(AppEvent::Player(event))
+    }
+
     /// Queues `tracks` and has the player playing the first, `position` in.
     pub(crate) fn playing(&mut self, tracks: Vec<Track>, position: Duration) -> &mut Self {
         let tracks = tracks.into_iter().map(Arc::new).collect();
         let ids = self.app.state_mut().queue.apply(QueueOp::Append(tracks));
+        self.app.state_mut().queue.set_current(Some(ids[0]));
         let duration = self
             .app
             .state()

@@ -7,38 +7,52 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sap_audio::engine::PlayerCommand;
+use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::status::PlayerStatus;
 use sap_ui::intent::{Intent, Transport};
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
 
+use super::playback::PlaybackController;
 use super::player::Player;
 use super::{AppState, Effect};
 
 /// How much the volume keys change the volume, in percent.
 const VOLUME_STEP: u8 = 5;
 
-/// How far the seek keys move.
+/// How playback keys behave (`[playback]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SeekSteps {
-    /// `]` and `[` (`playback.seek_small`).
-    pub small: Duration,
-    /// `}` and `{` (`playback.seek_large`).
-    pub large: Duration,
+pub struct PlaybackOptions {
+    /// How far `]` and `[` seek (`playback.seek_small`).
+    pub seek_small: Duration,
+    /// How far `}` and `{` seek (`playback.seek_large`).
+    pub seek_large: Duration,
+    /// Whether tracks follow each other without a gap (`playback.gapless`).
+    pub gapless: bool,
 }
 
 /// Intents to state changes and service commands.
 pub struct IntentExecutor {
     player: Arc<dyn Player>,
-    seek: SeekSteps,
+    playback: PlaybackController,
+    options: PlaybackOptions,
 }
 
 impl IntentExecutor {
     /// An executor driving `player`.
     #[must_use]
-    pub fn new(player: Arc<dyn Player>, seek: SeekSteps) -> Self {
-        Self { player, seek }
+    pub fn new(player: Arc<dyn Player>, options: PlaybackOptions) -> Self {
+        Self {
+            playback: PlaybackController::new(Arc::clone(&player), options.gapless),
+            player,
+            options,
+        }
+    }
+
+    /// Follows what the engine reports. Returns a message worth showing, if any.
+    pub fn on_player_event(&mut self, event: PlayerEvent, state: &mut AppState) -> Option<String> {
+        self.playback
+            .on_event(event, &mut state.queue, state.ui.repeat)
     }
 
     /// Carries out `intent`, returning what the terminal has to do.
@@ -46,7 +60,7 @@ impl IntentExecutor {
         clippy::needless_pass_by_value,
         reason = "intents to come carry tracks the executor moves into commands"
     )]
-    pub fn execute(&self, intent: Intent, state: &mut AppState) -> Vec<Effect> {
+    pub fn execute(&mut self, intent: Intent, state: &mut AppState) -> Vec<Effect> {
         match intent {
             Intent::Quit => {
                 state.quit = true;
@@ -86,16 +100,34 @@ impl IntentExecutor {
         }
     }
 
-    fn transport(&self, transport: Transport, state: &mut AppState) {
+    fn transport(&mut self, transport: Transport, state: &mut AppState) {
         let status = &state.status;
         let loaded = status.entry.is_some();
+        let (small, large) = (self.options.seek_small, self.options.seek_large);
         let command = match transport {
-            Transport::PlayPause if loaded => PlayerCommand::Toggle,
-            Transport::Stop if loaded => PlayerCommand::Stop,
-            Transport::SeekForward if loaded => seek_by(status, self.seek.small, true),
-            Transport::SeekBack if loaded => seek_by(status, self.seek.small, false),
-            Transport::SeekForwardLarge if loaded => seek_by(status, self.seek.large, true),
-            Transport::SeekBackLarge if loaded => seek_by(status, self.seek.large, false),
+            Transport::PlayPause => {
+                self.playback
+                    .play_pause(&mut state.queue, state.ui.repeat, status);
+                return;
+            }
+            Transport::Next => {
+                self.playback
+                    .next(&mut state.queue, state.ui.repeat, status);
+                return;
+            }
+            Transport::Previous => {
+                self.playback
+                    .previous(&mut state.queue, state.ui.repeat, status);
+                return;
+            }
+            Transport::Stop if loaded => {
+                self.playback.stop();
+                return;
+            }
+            Transport::SeekForward if loaded => seek_by(status, small, true),
+            Transport::SeekBack if loaded => seek_by(status, small, false),
+            Transport::SeekForwardLarge if loaded => seek_by(status, large, true),
+            Transport::SeekBackLarge if loaded => seek_by(status, large, false),
             Transport::VolumeUp => {
                 PlayerCommand::SetVolume(status.volume.saturating_add(VOLUME_STEP).min(100))
             }
@@ -105,18 +137,15 @@ impl IntentExecutor {
             Transport::Mute => PlayerCommand::SetMute(!status.muted),
             Transport::CycleRepeat => {
                 state.ui.repeat = state.ui.repeat.cycle();
+                self.playback.refresh_next(&state.queue, state.ui.repeat);
                 return;
             }
-            // Starting playback from the queue, next and previous come with the playback
-            // controller (step 30); nothing loaded means nothing to pause, stop or seek.
-            Transport::PlayPause
-            | Transport::Stop
+            // Nothing loaded: nothing to stop or seek.
+            Transport::Stop
             | Transport::SeekForward
             | Transport::SeekBack
             | Transport::SeekForwardLarge
-            | Transport::SeekBackLarge
-            | Transport::Next
-            | Transport::Previous => return,
+            | Transport::SeekBackLarge => return,
         };
         self.player.send(command);
     }
