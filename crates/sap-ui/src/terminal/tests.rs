@@ -511,6 +511,25 @@ fn a_resize_follows_the_cursor_and_clears_its_whole_row() {
 }
 
 #[test]
+fn a_new_inline_height_after_a_resize_opens_where_the_cursor_went() {
+    let fake = Fake::new(20, 8, &SHELL);
+    let mut session = open(&fake, DisplayMode::Inline { height: 4 });
+    draw(&mut session, "1\n2\n3\n4");
+    // A terminal that re-wraps moves the player down a row, and the cursor with it.
+    Backend::set_cursor_position(&mut fake.screen().main, Position::new(1, 4)).unwrap();
+    fake.resize(15, 8);
+    // Narrower, the app asks for a shorter player before the next draw.
+    session.switch(INLINE, &mut Hook::default()).unwrap();
+    draw(&mut session, "title\nprogress");
+    assert_eq!(session.viewport(), Rect::new(0, 4, 15, 2));
+    assert_eq!(
+        fake.main_rows()[3..8],
+        ["1", "title", "progress", "", ""],
+        "cleared from the cursor's row down"
+    );
+}
+
+#[test]
 fn ratatui_never_moves_the_viewport_by_itself() {
     let fake = Fake::new(20, 8, &SHELL);
     let mut session = open(&fake, INLINE);

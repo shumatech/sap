@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::layout::Size;
 use sap_ui::keymap::KeyChord;
 
 use crate::app::AppEvent;
@@ -130,7 +131,9 @@ impl InputReader {
                                 None => continue,
                             }
                         }
-                        Ok(Event::Resize(..)) => AppEvent::Resize,
+                        Ok(Event::Resize(width, height)) => {
+                            AppEvent::Resize(Size::new(width, height))
+                        }
                         Ok(_) => continue,
                         Err(error) => {
                             tracing::error!("can't read the terminal: {error}");
@@ -233,7 +236,7 @@ mod tests {
             .map(|_| receiver.recv_timeout(Duration::from_secs(5)).unwrap())
             .collect();
         assert!(matches!(&got[0], AppEvent::Key(chord) if *chord == KeyChord::char('a')));
-        assert!(matches!(got[1], AppEvent::Resize));
+        assert!(matches!(got[1], AppEvent::Resize(size) if size == Size::new(80, 24)));
         assert!(matches!(&got[2], AppEvent::Key(chord) if *chord == KeyChord::char('c')));
     }
 

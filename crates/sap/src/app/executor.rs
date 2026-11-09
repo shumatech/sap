@@ -11,6 +11,7 @@ use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::queue::EntryId;
 use sap_core::status::PlayerStatus;
 use sap_ui::intent::{Intent, Transport};
+use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
 
@@ -157,12 +158,13 @@ impl IntentExecutor {
     }
 }
 
-/// The display mode the state asks for: full screen, or the inline player and its help bar.
+/// The display mode the state asks for: full screen, or the inline player and its help bar, as
+/// they're arranged for the terminal's width.
 #[must_use]
 pub fn display_mode(state: &AppState) -> DisplayMode {
     if state.ui.inline {
         DisplayMode::Inline {
-            height: state.ui.layout.rows() + 1,
+            height: Arrangement::new(&state.ui, state.terminal).inline_height(),
         }
     } else {
         DisplayMode::FullScreen

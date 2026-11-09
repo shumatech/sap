@@ -278,9 +278,10 @@ impl<C: Console> TerminalSession<C> {
     }
 
     /// Switches to `mode`. Moving between full screen and inline changes screens, so `hook` is
-    /// told. An inline viewport of a new height opens where the old one was. If the terminal
-    /// doesn't report the cursor position, inline falls back to full screen, and `hook` is told
-    /// of that too.
+    /// told. An inline viewport of a new height opens on the parked cursor's row: where the old
+    /// one was, or where a resize moved it, as on a draw after a resize. If the terminal doesn't
+    /// report the cursor position, inline falls back to full screen, and `hook` is told of that
+    /// too.
     ///
     /// Switching to inline asks the terminal for the cursor position: nothing else may read its
     /// input meanwhile. The same goes for [`TerminalSession::resume`] inline.
@@ -294,6 +295,14 @@ impl<C: Console> TerminalSession<C> {
             return Ok(());
         }
         let from = self.mode;
+        if let (DisplayMode::Inline { .. }, DisplayMode::Inline { height }) = (from, mode) {
+            self.mode = mode;
+            self.reopen_inline(height)?;
+            if self.take_screen_change() {
+                hook.enter();
+            }
+            return Ok(());
+        }
         let leaves = from.is_inline() != mode.is_inline();
         if leaves {
             hook.leave(self.console.out())?;
@@ -301,9 +310,7 @@ impl<C: Console> TerminalSession<C> {
         self.close_screen(InlineExit::Clear)?;
         self.mode = mode;
         self.open_screen()?;
-        // A new inline height that falls back to full screen changes screens too, and so does
-        // falling back from full screen to inline (leaving the alternate screen and entering it
-        // again).
+        // Falling back from full screen to inline leaves the alternate screen and enters it again.
         if leaves || from.is_inline() != self.mode.is_inline() {
             hook.enter();
         }

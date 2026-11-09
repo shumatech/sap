@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
+use ratatui::layout::Size;
 use sap_audio::engine::{AudioEngine, EngineOptions};
 use sap_audio::output::{Backend, CpalOutput};
 use sap_core::model::Track;
@@ -99,6 +100,9 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         },
     );
     app.state_mut().ui.inline = starts_inline(cli, &config, &caps);
+    if let Ok((width, height)) = ratatui::crossterm::terminal::size() {
+        app.state_mut().terminal = Size::new(width, height);
+    }
     if !tracks.is_empty() {
         app.play(tracks);
     }

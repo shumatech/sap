@@ -20,6 +20,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
 use ratatui::Frame;
+use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
 use sap_core::model::Track;
 use sap_core::ports::LibraryRead;
@@ -43,8 +44,8 @@ pub use settings::Settings;
 pub enum AppEvent {
     /// A key press.
     Key(KeyChord),
-    /// The terminal changed size.
-    Resize,
+    /// The terminal changed size, to this.
+    Resize(Size),
     /// Time passed: the position bar may have moved.
     Tick,
     /// The audio engine reported something.
@@ -54,6 +55,9 @@ pub enum AppEvent {
     /// Artwork the screen asked for is ready.
     ArtReady,
 }
+
+/// The terminal size the app assumes until it's told: the classic 80 × 24.
+pub const ASSUMED_TERMINAL: Size = Size::new(80, 24);
 
 /// The channel every service reports on.
 pub struct EventBus {
@@ -135,6 +139,8 @@ pub struct AppState {
     pub status: PlayerStatus,
     /// The UI state.
     pub ui: UiState,
+    /// The terminal's size, which decides the inline viewport's height.
+    pub terminal: Size,
     /// Whether quitting was asked for.
     pub quit: bool,
 }
@@ -179,6 +185,7 @@ impl App {
             state: AppState {
                 status,
                 ui,
+                terminal: ASSUMED_TERMINAL,
                 ..AppState::default()
             },
             screen: Screen::new(),
@@ -240,13 +247,25 @@ impl App {
                 }
                 Vec::new()
             }
-            AppEvent::Library(_) | AppEvent::Tick | AppEvent::Resize | AppEvent::ArtReady => {
-                Vec::new()
-            }
+            AppEvent::Resize(size) => self.resize(size),
+            AppEvent::Library(_) | AppEvent::Tick | AppEvent::ArtReady => Vec::new(),
         };
         self.state.status = self.player.status();
         self.dirty = true;
         effects
+    }
+
+    /// Follows the terminal's new size. Inline, the viewport changes height when the player's
+    /// arrangement does (expanded ↔ compact, the help bar).
+    fn resize(&mut self, size: Size) -> Vec<Effect> {
+        let before = self.display_mode();
+        self.state.terminal = size;
+        let after = self.display_mode();
+        if after == before {
+            Vec::new()
+        } else {
+            vec![Effect::Display(after)]
+        }
     }
 
     /// Queues `tracks` and plays the first that can be played.

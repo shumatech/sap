@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ratatui::layout::Size;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::model::{AudioProperties, Codec, Locator, Track};
 use sap_core::queue::RepeatMode;
@@ -144,6 +145,52 @@ fn display_and_mode_keys_change_the_ui_and_the_terminal() {
 }
 
 #[test]
+fn the_inline_player_fits_the_terminal_width() {
+    let mut harness = AppHarness::new();
+    let resize = |harness: &mut AppHarness, width| {
+        harness.event(AppEvent::Resize(Size::new(width, 30)));
+        harness.take_effects()
+    };
+    let inline = |height| [Effect::Display(DisplayMode::Inline { height })];
+    harness.keys("ctrl-f ctrl-p");
+    assert_eq!(
+        harness.take_effects(),
+        [inline(5)[0], inline(9)[0]],
+        "expanded at 80 columns"
+    );
+    assert_eq!(
+        resize(&mut harness, 59),
+        inline(5),
+        "too narrow for expanded"
+    );
+    assert_eq!(resize(&mut harness, 40), [], "still compact");
+    assert_eq!(resize(&mut harness, 29), inline(4), "no help bar");
+    assert_eq!(resize(&mut harness, 100), inline(9), "room again");
+    assert_eq!(
+        harness.app().state().ui.layout,
+        PlayerLayout::Expanded,
+        "the chosen layout doesn't change"
+    );
+
+    // Toggling inline at a narrow width opens the player as it fits.
+    harness.keys("ctrl-f");
+    assert_eq!(
+        harness.take_effects(),
+        [Effect::Display(DisplayMode::FullScreen)]
+    );
+    assert_eq!(resize(&mut harness, 50), [], "full screen draws to fit");
+    harness.keys("ctrl-f");
+    assert_eq!(harness.take_effects(), inline(5));
+    harness.keys("ctrl-p");
+    assert_eq!(
+        harness.take_effects(),
+        inline(5),
+        "compact is all that fits either way"
+    );
+    assert_eq!(harness.app().state().ui.layout, PlayerLayout::Compact);
+}
+
+#[test]
 fn the_config_sets_up_the_ui() {
     let mut config = Config::default();
     config.playback.seek_small = secs(5);
@@ -191,7 +238,7 @@ fn every_event_refreshes_the_status_and_marks_the_screen_dirty() {
     for (event, position) in [
         (AppEvent::Player(PlayerEvent::Paused), 11),
         (AppEvent::Tick, 12),
-        (AppEvent::Resize, 13),
+        (AppEvent::Resize(ASSUMED_TERMINAL), 13),
         (AppEvent::Library(LibraryEvent::Changed), 14),
     ] {
         let _ = harness.snapshot(40, 10);
