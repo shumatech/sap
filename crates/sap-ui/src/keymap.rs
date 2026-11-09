@@ -9,15 +9,23 @@
 //!
 //! A binding is one chord or a short sequence (vim's `g g`). The caller keeps the keys pressed so
 //! far between lookups.
+//!
+//! [`Keymap::build`] starts from the defaults, applies the `vim` [`Preset`] if chosen, then the
+//! user's `[keys]`. The help bar ([`Keymap::help_bar`]) and the help overlay
+//! ([`Keymap::help_overlay`]) are generated from the result.
 
 mod action;
+mod build;
 mod chord;
 mod defaults;
+mod help;
 #[cfg(test)]
 mod tests;
 
 pub use action::{Action, KeyContext};
+pub use build::Preset;
 pub use chord::{ChordError, Key, KeyChord, LabelStyle, Mods, parse_sequence};
+pub use help::{HelpGroup, HelpItem, HelpRow};
 
 /// An action's keys in one context.
 #[derive(Debug, Clone, PartialEq, Eq)]

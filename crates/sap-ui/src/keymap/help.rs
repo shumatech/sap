@@ -1,0 +1,381 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! Help generated from the bindings (DESIGN.md §3.2, §3.12), so it never drifts from them: the
+//! help bar's items and the help overlay's rows.
+
+use super::action::{Action, KeyContext};
+use super::chord::{Key, KeyChord, LabelStyle, Mods};
+use super::{Binding, Keymap};
+
+/// One help-bar item: `↑↓ move`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpItem {
+    /// The keys, short (empty for a hint such as "type to narrow").
+    pub keys: String,
+    /// What they do.
+    pub label: &'static str,
+    /// Higher stays longer when the bar is too narrow.
+    pub priority: u8,
+}
+
+/// A help-bar item before its keys are filled in.
+struct Spec {
+    actions: &'static [Action],
+    label: &'static str,
+    priority: u8,
+}
+
+const fn item(actions: &'static [Action], label: &'static str, priority: u8) -> Spec {
+    Spec {
+        actions,
+        label,
+        priority,
+    }
+}
+
+/// The help item every bar ends with, and keeps.
+const HELP: Spec = item(&[Action::Help], "help", u8::MAX);
+
+/// The help bars (DESIGN.md §3.5–§3.7), most important first.
+const GLOBAL: &[Spec] = &[
+    item(&[Action::PlayPause], "play/pause", 9),
+    item(&[Action::Previous, Action::Next], "prev/next", 8),
+    item(&[Action::SeekBack, Action::SeekForward], "seek", 7),
+    item(&[Action::ToggleDisplay], "full screen", 6),
+    item(&[Action::Quit], "quit", 5),
+    HELP,
+];
+
+const LIST: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::QuickFind], "find", 4),
+    HELP,
+];
+
+const LIBRARY: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::FocusLeft, Action::FocusRight], "pane", 8),
+    item(&[Action::Activate], "play", 7),
+    item(&[Action::Append], "append", 6),
+    item(&[Action::Prepend], "prepend", 3),
+    item(&[Action::PlayNext], "play next", 5),
+    item(&[Action::QuickFind], "find", 4),
+    item(&[Action::CycleView], "view", 2),
+    item(&[Action::Delete], "delete", 1),
+    HELP,
+];
+
+const QUEUE: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::ExtendUp, Action::ExtendDown], "select", 6),
+    item(&[Action::MoveUp, Action::MoveDown], "move items", 5),
+    item(&[Action::Activate], "play", 8),
+    item(&[Action::Delete], "remove", 7),
+    item(&[Action::Sort], "sort", 3),
+    item(&[Action::SaveQueue], "save", 2),
+    item(&[Action::Undo], "undo", 4),
+    HELP,
+];
+
+const PLAYLISTS: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::Activate], "play", 8),
+    item(&[Action::Append], "append", 7),
+    item(&[Action::FocusRight], "preview", 5),
+    item(&[Action::OpenFile], "open", 4),
+    item(&[Action::Rename], "rename", 3),
+    item(&[Action::Delete], "delete", 2),
+    HELP,
+];
+
+const PLAYLIST_PREVIEW: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::Activate], "play from here", 8),
+    item(&[Action::FocusLeft], "playlists", 7),
+    HELP,
+];
+
+const SOURCES: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::Activate], "browse", 6),
+    item(&[Action::AddSource], "add", 8),
+    item(&[Action::Rescan], "rescan", 7),
+    item(&[Action::CancelScan], "cancel scan", 4),
+    item(&[Action::MoveUp, Action::MoveDown], "priority", 3),
+    item(&[Action::Rename], "rename", 2),
+    item(&[Action::Delete], "remove", 5),
+    HELP,
+];
+
+const PICKER: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "move", 9),
+    item(&[Action::ParentDir, Action::EnterDir], "folders", 8),
+    item(&[Action::Activate], "select", 7),
+    item(&[Action::Back], "cancel", 6),
+    item(&[Action::GoToPath], "path", 4),
+    item(&[Action::HomeDir], "home", 3),
+    item(&[Action::ToggleHidden], "hidden", 2),
+    HELP,
+];
+
+const TEXT_INPUT: &[Spec] = &[
+    item(&[Action::ClearLine], "clear", 3),
+    item(&[Action::DeleteWord], "delete word", 2),
+];
+
+const PROMPT: &[Spec] = &[
+    item(&[Action::Submit], "accept", 9),
+    item(&[Action::Back], "cancel", 8),
+    item(&[Action::ClearLine], "clear", 3),
+];
+
+const FILTER: &[Spec] = &[
+    item(&[Action::Submit], "back to panes", 9),
+    item(&[Action::Back], "clear", 8),
+    item(&[Action::Up, Action::Down], "history", 5),
+    item(&[Action::ClearLine], "clear line", 3),
+];
+
+const QUICK_FIND_INPUT: &[Spec] = &[
+    item(&[], "type to narrow", 9),
+    item(&[Action::Up, Action::Down], "move", 8),
+    item(&[Action::Submit], "keep filter", 7),
+    item(&[Action::Back], "clear", 6),
+];
+
+const HELP_OVERLAY: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "choose", 9),
+    item(&[Action::Submit], "run", 8),
+    item(&[Action::Back], "close", 7),
+];
+
+const SAVE_PLAYLIST: &[Spec] = &[
+    item(&[Action::Submit], "save", 9),
+    item(&[Action::Up, Action::Down], "pick existing", 8),
+    item(&[Action::Back], "cancel", 7),
+];
+
+const CONFIRM: &[Spec] = &[
+    item(&[Action::Confirm], "confirm", 9),
+    item(&[Action::Cancel], "cancel", 8),
+];
+
+const UPDATE_PLAYLIST: &[Spec] = &[
+    item(&[Action::Replace], "replace", 9),
+    item(&[Action::Append], "append", 8),
+    item(&[Action::Cancel], "cancel", 7),
+];
+
+const SORT_MENU: &[Spec] = &[
+    item(&[], "⇧ descending", 5),
+    item(&[Action::Cancel], "cancel", 9),
+];
+
+/// The help bar for each context.
+const fn specs(context: KeyContext) -> &'static [Spec] {
+    match context {
+        KeyContext::Global => GLOBAL,
+        KeyContext::List => LIST,
+        KeyContext::Library
+        | KeyContext::LibraryArtists
+        | KeyContext::LibraryAlbums
+        | KeyContext::LibraryTracks => LIBRARY,
+        KeyContext::Queue => QUEUE,
+        KeyContext::Playlists => PLAYLISTS,
+        KeyContext::PlaylistPreview => PLAYLIST_PREVIEW,
+        KeyContext::Sources => SOURCES,
+        KeyContext::Picker => PICKER,
+        KeyContext::TextInput => TEXT_INPUT,
+        KeyContext::Prompt => PROMPT,
+        KeyContext::Filter => FILTER,
+        KeyContext::QuickFindInput => QUICK_FIND_INPUT,
+        KeyContext::HelpOverlay => HELP_OVERLAY,
+        KeyContext::SavePlaylist => SAVE_PLAYLIST,
+        KeyContext::Confirm => CONFIRM,
+        KeyContext::UpdatePlaylist => UPDATE_PLAYLIST,
+        KeyContext::SortMenu => SORT_MENU,
+    }
+}
+
+/// How many items `context`'s help bar can have.
+#[cfg(test)]
+pub(super) fn spec_count(context: KeyContext) -> usize {
+    specs(context).len()
+}
+
+/// The help overlay's rows for one context.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpGroup {
+    /// The context.
+    pub context: KeyContext,
+    /// Its rows, in binding order.
+    pub rows: Vec<HelpRow>,
+}
+
+/// One help-overlay row: every key for an action, and what it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpRow {
+    /// The keys, long, separated by spaces (`Alt-↑ K`).
+    pub keys: String,
+    /// What it does.
+    pub about: &'static str,
+    /// What `⏎` on the row runs.
+    pub action: Action,
+}
+
+impl KeyContext {
+    /// The context's title in help.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Global => "Global",
+            Self::List => "Lists",
+            Self::Library => "Library",
+            Self::LibraryArtists => "Artists",
+            Self::LibraryAlbums => "Albums",
+            Self::LibraryTracks => "Tracks",
+            Self::Queue => "Queue",
+            Self::Playlists => "Playlists",
+            Self::PlaylistPreview => "Playlist preview",
+            Self::Sources => "Sources",
+            Self::Picker => "File picker",
+            Self::TextInput => "Text fields",
+            Self::Filter => "Filter",
+            Self::QuickFindInput => "Quick-find",
+            Self::Prompt => "Prompt",
+            Self::HelpOverlay => "Help",
+            Self::SavePlaylist => "Save playlist",
+            Self::Confirm => "Confirm",
+            Self::SortMenu => "Sort",
+            Self::UpdatePlaylist => "Update playlist",
+        }
+    }
+}
+
+impl Keymap {
+    /// The help bar for `context`, in display order. An item whose actions have no keys there is
+    /// left out.
+    #[must_use]
+    pub fn help_bar(&self, context: KeyContext, style: LabelStyle) -> Vec<HelpItem> {
+        specs(context)
+            .iter()
+            .filter_map(|spec| {
+                let keys: Vec<KeyChord> = spec
+                    .actions
+                    .iter()
+                    .filter_map(|&action| self.first_key(context, action))
+                    .collect();
+                if keys.len() < spec.actions.len() {
+                    return None;
+                }
+                Some(HelpItem {
+                    keys: join_short(&keys, style),
+                    label: spec.label,
+                    priority: spec.priority,
+                })
+            })
+            .collect()
+    }
+
+    /// The help overlay for `context`: its own rows, then each parent's, ending with Global. Keys
+    /// a nearer context takes over, and printable keys in a text field, aren't listed.
+    #[must_use]
+    pub fn help_overlay(&self, context: KeyContext, style: LabelStyle) -> Vec<HelpGroup> {
+        let mut seen: Vec<&Vec<KeyChord>> = Vec::new();
+        let mut groups = Vec::new();
+        for current in context.chain() {
+            let mut rows = Vec::new();
+            for binding in self.bindings.iter().filter(|b| b.context == current) {
+                let keys: Vec<&Vec<KeyChord>> = binding
+                    .keys
+                    .iter()
+                    .filter(|keys| !seen.contains(keys))
+                    .filter(|keys| !(context.is_text() && keys[0].is_printable()))
+                    .collect();
+                if let Some(row) = row(binding, &keys, style) {
+                    rows.push(row);
+                }
+                seen.extend(keys);
+            }
+            if !rows.is_empty() {
+                groups.push(HelpGroup {
+                    context: current,
+                    rows,
+                });
+            }
+        }
+        groups
+    }
+
+    /// The first single-key binding for `action` that works in `context`.
+    fn first_key(&self, context: KeyContext, action: Action) -> Option<KeyChord> {
+        let binding = self.binding(context, action)?;
+        binding
+            .keys
+            .iter()
+            .filter_map(|keys| match keys.as_slice() {
+                [chord] => Some(*chord),
+                _ => None,
+            })
+            .find(|&chord| {
+                !(context.is_text() && chord.is_printable())
+                    && self.lookup(context, &mut Vec::new(), chord) == super::Lookup::Action(action)
+            })
+    }
+}
+
+fn row(binding: &Binding, keys: &[&Vec<KeyChord>], style: LabelStyle) -> Option<HelpRow> {
+    if keys.is_empty() {
+        return None;
+    }
+    let labels: Vec<String> = keys
+        .iter()
+        .map(|sequence| {
+            let parts: Vec<String> = sequence.iter().map(|chord| chord.label(style)).collect();
+            parts.join(" ")
+        })
+        .collect();
+    Some(HelpRow {
+        keys: labels.join(" "),
+        about: binding.about,
+        action: binding.action,
+    })
+}
+
+const fn is_arrow(key: Key) -> bool {
+    matches!(key, Key::Up | Key::Down | Key::Left | Key::Right)
+}
+
+/// Keys for one help-bar item: arrows with the same modifiers run together (`↑↓`, `⇧↑↓`,
+/// `Alt↑↓`), anything else is spaced (`, .`).
+fn join_short(keys: &[KeyChord], style: LabelStyle) -> String {
+    let style = if style == LabelStyle::Long {
+        LabelStyle::Short
+    } else {
+        style
+    };
+    if style != LabelStyle::Ascii
+        && keys.len() > 1
+        && keys.iter().all(|chord| is_arrow(chord.key))
+        && keys.iter().all(|chord| chord.mods == keys[0].mods)
+    {
+        let mods = keys[0].mods;
+        let mut text = String::new();
+        if mods.contains(Mods::CTRL) {
+            text.push('^');
+        }
+        if mods.contains(Mods::ALT) {
+            text.push_str("Alt");
+        }
+        if mods.contains(Mods::SHIFT) {
+            text.push('⇧');
+        }
+        for chord in keys {
+            text.push_str(&KeyChord::new(chord.key).label(style));
+        }
+        return text;
+    }
+    let labels: Vec<String> = keys.iter().map(|chord| chord.label(style)).collect();
+    labels.join(" ")
+}

@@ -378,3 +378,345 @@ fn names_round_trip() {
     assert_eq!(Action::from_name("move_up"), Some(Action::MoveUp));
     assert_eq!(KeyContext::from_name("queue"), Some(KeyContext::Queue));
 }
+
+/// The keymap with `preset` and `overrides`, and its warnings.
+fn built(preset: Preset, overrides: &[(&str, &[&str])]) -> (Keymap, Vec<String>) {
+    Keymap::build(
+        preset,
+        overrides.iter().map(|(name, keys)| (*name, keys.iter())),
+    )
+}
+
+/// The checks the defaults pass, for any keymap.
+fn assert_consistent(keymap: &Keymap) {
+    for &context in KeyContext::ALL {
+        let own = sequences(keymap, context);
+        for (index, (keys, action)) in own.iter().enumerate() {
+            for (other, other_action) in &own[index + 1..] {
+                assert!(
+                    !other.starts_with(keys) && !keys.starts_with(other),
+                    "{context:?}: {keys:?} ({action:?}) and {other:?} ({other_action:?})"
+                );
+            }
+        }
+        for ancestor in context.chain().skip(1) {
+            for (keys, action) in sequences(keymap, ancestor) {
+                assert!(
+                    !own.iter().any(|(mine, _)| *mine == keys),
+                    "{context:?} hides {ancestor:?}'s {keys:?} ({action:?})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_vim_preset_adds_vim_movement() {
+    let (keymap, warnings) = built(Preset::Vim, &[]);
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_consistent(&keymap);
+    let queue = KeyContext::Queue;
+    assert_eq!(look(&keymap, queue, "j"), Lookup::Action(Action::Down));
+    assert_eq!(look(&keymap, queue, "k"), Lookup::Action(Action::Up));
+    assert_eq!(
+        look(&keymap, queue, "down"),
+        Lookup::Action(Action::Down),
+        "arrows still work"
+    );
+    assert_eq!(look(&keymap, queue, "G"), Lookup::Action(Action::Bottom));
+    assert_eq!(
+        look(&keymap, queue, "ctrl-d"),
+        Lookup::Action(Action::PageDown)
+    );
+    assert_eq!(look(&keymap, queue, "K"), Lookup::Action(Action::MoveUp));
+    let mut pending = Vec::new();
+    for context in [queue, KeyContext::Picker, KeyContext::LibraryAlbums] {
+        assert_eq!(
+            keymap.lookup(context, &mut pending, chord("g")),
+            Lookup::Pending
+        );
+        assert_eq!(
+            keymap.lookup(context, &mut pending, chord("g")),
+            Lookup::Action(Action::Top),
+            "{context:?}"
+        );
+    }
+    assert_eq!(
+        look(&keymap, KeyContext::Picker, ":"),
+        Lookup::Action(Action::GoToPath)
+    );
+    assert_eq!(
+        look(&keymap, KeyContext::Picker, "h"),
+        Lookup::Action(Action::ParentDir)
+    );
+    assert_eq!(
+        look(&keymap, KeyContext::Picker, "l"),
+        Lookup::Action(Action::EnterDir)
+    );
+    let artists = KeyContext::LibraryArtists;
+    assert_eq!(
+        look(&keymap, artists, "h"),
+        Lookup::Action(Action::FocusLeft)
+    );
+    assert_eq!(
+        look(&keymap, artists, "l"),
+        Lookup::Action(Action::FocusRight)
+    );
+    assert_eq!(
+        look(&keymap, KeyContext::Filter, "j"),
+        Lookup::Unbound,
+        "typed"
+    );
+    assert_eq!(
+        look(&keymap, KeyContext::Filter, "ctrl-u"),
+        Lookup::Action(Action::ClearLine)
+    );
+
+    let (standard, warnings) = built(Preset::Standard, &[]);
+    assert_eq!(standard, Keymap::defaults());
+    assert_eq!(warnings, Vec::<String>::new());
+}
+
+#[test]
+fn overrides_replace_an_actions_keys() {
+    let (keymap, warnings) = built(
+        Preset::Standard,
+        &[
+            ("queue.move_up", &["alt-up"]),
+            ("global.next", &[".", ">", "n"]),
+            ("global.quit", &[]),
+            ("library.tracks.append", &["+"]),
+        ],
+    );
+    let queue = KeyContext::Queue;
+    assert_eq!(
+        look(&keymap, queue, "alt-up"),
+        Lookup::Action(Action::MoveUp)
+    );
+    assert_eq!(look(&keymap, queue, "K"), Lookup::Unbound);
+    assert_eq!(look(&keymap, queue, "n"), Lookup::Action(Action::Next));
+    assert_eq!(look(&keymap, queue, "q"), Lookup::Unbound, "unbound");
+    assert_eq!(look(&keymap, queue, "ctrl-c"), Lookup::Unbound);
+    let tracks = KeyContext::LibraryTracks;
+    assert_eq!(look(&keymap, tracks, "+"), Lookup::Action(Action::Append));
+    assert_eq!(
+        look(&keymap, tracks, "a"),
+        Lookup::Action(Action::Append),
+        "still the library's"
+    );
+    assert_eq!(
+        look(&keymap, KeyContext::LibraryAlbums, "+"),
+        Lookup::Action(Action::VolumeUp)
+    );
+    let added = keymap.binding(tracks, Action::Append).unwrap();
+    assert_eq!(added.context, tracks);
+    assert_eq!(added.about, "Add to the end of the queue");
+    // Sources and Playlists bind `n` themselves.
+    assert_eq!(
+        look(&keymap, KeyContext::Sources, "n"),
+        Lookup::Action(Action::Rename)
+    );
+    assert_eq!(
+        warnings,
+        [
+            "[keys] \"global.next\": n does something else in playlists (rename), sources \
+          (rename), confirm (cancel), sort (sort_track)"
+        ]
+    );
+}
+
+#[test]
+fn an_overridden_key_leaves_the_action_that_had_it() {
+    let (keymap, warnings) = built(Preset::Standard, &[("queue.undo", &["K", "u"])]);
+    let queue = KeyContext::Queue;
+    assert_eq!(look(&keymap, queue, "K"), Lookup::Action(Action::Undo));
+    assert_eq!(
+        look(&keymap, queue, "alt-up"),
+        Lookup::Action(Action::MoveUp)
+    );
+    assert_eq!(
+        keymap.binding(queue, Action::MoveUp).unwrap().keys,
+        [vec![chord("alt-up")]]
+    );
+    assert_eq!(
+        warnings,
+        ["[keys] \"queue.undo\": K no longer does move_up"]
+    );
+    assert_consistent(&keymap);
+}
+
+#[test]
+fn bad_overrides_are_warnings() {
+    let (keymap, warnings) = built(
+        Preset::Vim,
+        &[
+            ("queue.fly", &["f"]),
+            ("nowhere.next", &["n"]),
+            ("next", &["n"]),
+            ("queue.sort", &["ctrl-", "S"]),
+            ("filter.submit", &["x", "ctrl-s"]),
+        ],
+    );
+    assert_eq!(
+        warnings,
+        [
+            "[keys] \"queue.fly\": unknown context or action",
+            "[keys] \"nowhere.next\": unknown context or action",
+            "[keys] \"next\": unknown context or action",
+            "[keys] \"queue.sort\": unknown key \"ctrl-\"",
+            "[keys] \"filter.submit\": \"x\" would be typed into the field",
+        ]
+    );
+    assert_eq!(
+        look(&keymap, KeyContext::Queue, "S"),
+        Lookup::Action(Action::Sort)
+    );
+    assert_eq!(look(&keymap, KeyContext::Queue, "s"), Lookup::Unbound);
+    assert_eq!(
+        look(&keymap, KeyContext::Filter, "ctrl-s"),
+        Lookup::Action(Action::Submit)
+    );
+}
+
+/// A help bar as one line.
+fn bar(keymap: &Keymap, context: KeyContext, style: LabelStyle) -> String {
+    let items: Vec<String> = keymap
+        .help_bar(context, style)
+        .iter()
+        .map(|item| {
+            if item.keys.is_empty() {
+                item.label.to_owned()
+            } else {
+                format!("{} {}", item.keys, item.label)
+            }
+        })
+        .collect();
+    items.join("  ")
+}
+
+#[test]
+fn help_bars_show_the_bound_keys() {
+    let keymap = Keymap::defaults();
+    let short = LabelStyle::Short;
+    // As DESIGN.md §3.5–§3.7 shows them.
+    assert_eq!(
+        bar(&keymap, KeyContext::Global, short),
+        "␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help"
+    );
+    assert_eq!(
+        bar(&keymap, KeyContext::LibraryAlbums, short),
+        "↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  v view  d delete  \
+         ? help"
+    );
+    assert_eq!(
+        bar(&keymap, KeyContext::Queue, short),
+        "↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help"
+    );
+    assert_eq!(
+        bar(&keymap, KeyContext::QuickFindInput, short),
+        "type to narrow  ↑↓ move  ⏎ keep filter  Esc clear"
+    );
+    assert_eq!(
+        bar(&keymap, KeyContext::Queue, LabelStyle::Ascii),
+        "Up Down move  Shift-Up Shift-Down select  Alt-Up Alt-Down move items  Enter play  \
+         d remove  s sort  w save  u undo  ? help"
+    );
+    // Every item has its keys by default.
+    for &context in KeyContext::ALL {
+        assert_eq!(
+            keymap.help_bar(context, short).len(),
+            specs_len(context),
+            "{context:?}"
+        );
+    }
+    let help = keymap.help_bar(KeyContext::Picker, short);
+    assert!(
+        help.iter()
+            .all(|item| item.priority < u8::MAX || item.label == "help")
+    );
+}
+
+fn specs_len(context: KeyContext) -> usize {
+    // The bars above, counted from their definitions.
+    help::spec_count(context)
+}
+
+#[test]
+fn help_bars_follow_overrides() {
+    let (keymap, _) = built(
+        Preset::Standard,
+        &[
+            ("queue.sort", &["S"]),
+            ("library.append", &[]),
+            ("list.down", &["j", "down"]),
+        ],
+    );
+    let queue = bar(&keymap, KeyContext::Queue, LabelStyle::Short);
+    assert!(queue.contains("S sort"), "{queue}");
+    assert!(
+        queue.starts_with("↑ j move"),
+        "the first key of each: {queue}"
+    );
+    let library = bar(&keymap, KeyContext::Library, LabelStyle::Short);
+    assert!(!library.contains("append"), "{library}");
+    // A key a nearer context takes over isn't shown for the action it hides.
+    let (keymap, _) = built(Preset::Standard, &[("queue.undo", &["?"])]);
+    let queue = bar(&keymap, KeyContext::Queue, LabelStyle::Short);
+    assert!(
+        queue.contains("? undo") && !queue.contains("help"),
+        "{queue}"
+    );
+}
+
+#[test]
+fn the_help_overlay_lists_what_works_here() {
+    let keymap = Keymap::defaults();
+    let groups = keymap.help_overlay(KeyContext::Queue, LabelStyle::Long);
+    let contexts: Vec<_> = groups.iter().map(|group| group.context).collect();
+    assert_eq!(
+        contexts,
+        [KeyContext::Queue, KeyContext::List, KeyContext::Global]
+    );
+    let row = |groups: &[HelpGroup], action| {
+        groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .find(|row| row.action == action)
+            .cloned()
+    };
+    assert_eq!(
+        row(&groups, Action::MoveUp),
+        Some(HelpRow {
+            keys: "Alt-↑ K".to_owned(),
+            about: "Move the selection up",
+            action: Action::MoveUp,
+        })
+    );
+    assert_eq!(row(&groups, Action::Quit).unwrap().keys, "q Ctrl-C");
+    assert_eq!(row(&groups, Action::Rescan), None, "not a queue key");
+
+    // In a text field the printable global keys don't work, so they aren't listed.
+    let groups = keymap.help_overlay(KeyContext::Filter, LabelStyle::Long);
+    let contexts: Vec<_> = groups.iter().map(|group| group.context).collect();
+    assert_eq!(
+        contexts,
+        [
+            KeyContext::Filter,
+            KeyContext::TextInput,
+            KeyContext::Global
+        ]
+    );
+    assert_eq!(row(&groups, Action::PlayPause), None);
+    assert_eq!(row(&groups, Action::Quit).unwrap().keys, "Ctrl-C");
+    assert_eq!(row(&groups, Action::CycleRepeat).unwrap().keys, "Ctrl-R");
+
+    // A key the context takes over is listed once, for what it does here.
+    let (keymap, _) = built(Preset::Standard, &[("queue.undo", &["space"])]);
+    let groups = keymap.help_overlay(KeyContext::Queue, LabelStyle::Long);
+    assert_eq!(row(&groups, Action::Undo).unwrap().keys, "Space");
+    assert_eq!(row(&groups, Action::PlayPause), None);
+
+    for &context in KeyContext::ALL {
+        assert_ne!(context.title(), "");
+    }
+}
