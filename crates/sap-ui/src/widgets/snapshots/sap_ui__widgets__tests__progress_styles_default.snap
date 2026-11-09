@@ -1,0 +1,140 @@
+---
+source: crates/sap-ui/src/widgets/tests.rs
+expression: out
+---
+Dots scan 12
+│━━━━━·······│
+│aaaaabbbbbbb│
+a: fg Cyan
+b: dim
+Dots playing 12
+│━━━━━●······│
+│aaaaabcccccc│
+a: fg Cyan
+b: bold
+c: dim
+Dots paused 12
+│━━━━━●······│
+│aaaaabcccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Dots scan 30
+│━━━━━━━━━━━···················│
+│aaaaaaaaaaabbbbbbbbbbbbbbbbbbb│
+a: fg Cyan
+b: dim
+Dots playing 30
+│━━━━━━━━━━━━●·················│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: bold
+c: dim
+Dots paused 30
+│━━━━━━━━━━━━●·················│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Line scan 12
+│━━━━━───────│
+│aaaaabbbbbbb│
+a: fg Cyan
+b: dim
+Line playing 12
+│━━━━━●──────│
+│aaaaabcccccc│
+a: fg Cyan
+b: bold
+c: dim
+Line paused 12
+│━━━━━●──────│
+│aaaaabcccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Line scan 30
+│━━━━━━━━━━━───────────────────│
+│aaaaaaaaaaabbbbbbbbbbbbbbbbbbb│
+a: fg Cyan
+b: dim
+Line playing 30
+│━━━━━━━━━━━━●─────────────────│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: bold
+c: dim
+Line paused 30
+│━━━━━━━━━━━━●─────────────────│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Blocks scan 12
+│█████░░░░░░░│
+│aaaaabbbbbbb│
+a: fg Cyan
+b: dim
+Blocks playing 12
+│██████░░░░░░│
+│aaaaabcccccc│
+a: fg Cyan
+b: bold
+c: dim
+Blocks paused 12
+│██████░░░░░░│
+│aaaaabcccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Blocks scan 30
+│███████████░░░░░░░░░░░░░░░░░░░│
+│aaaaaaaaaaabbbbbbbbbbbbbbbbbbb│
+a: fg Cyan
+b: dim
+Blocks playing 30
+│█████████████░░░░░░░░░░░░░░░░░│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: bold
+c: dim
+Blocks paused 30
+│█████████████░░░░░░░░░░░░░░░░░│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Ascii scan 12
+│=====-------│
+│aaaaabbbbbbb│
+a: fg Cyan
+b: dim
+Ascii playing 12
+│=====O------│
+│aaaaabcccccc│
+a: fg Cyan
+b: bold
+c: dim
+Ascii paused 12
+│=====O------│
+│aaaaabcccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim
+Ascii scan 30
+│===========-------------------│
+│aaaaaaaaaaabbbbbbbbbbbbbbbbbbb│
+a: fg Cyan
+b: dim
+Ascii playing 30
+│============O-----------------│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: bold
+c: dim
+Ascii paused 30
+│============O-----------------│
+│aaaaaaaaaaaabccccccccccccccccc│
+a: fg Cyan
+b: fg Yellow, bold
+c: dim

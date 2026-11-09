@@ -1,0 +1,44 @@
+---
+source: crates/sap-ui/src/widgets/tests.rs
+expression: out
+---
+default Global (80)
+│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
+│.a.bbbbbbbbbb..aaa.bbbbbbbbb..aaa.bbbb..aa.bbbbbbbbbbb..a.bbbb..a.bbbb..........│
+a: fg Cyan, bold
+b: dim
+default Queue (100)
+│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help            │
+│.aa.bbbb..aaa.bbbbbb..aaaaa.bbbbbbbbbb..a.bbbb..a.bbbbbb..a.bbbb..a.bbbb..a.bbbb..a.bbbb............│
+a: fg Cyan, bold
+b: dim
+default QuickFindInput (60)
+│ type to narrow  ↑↓ move  ⏎ keep filter  Esc clear          │
+│.aaaaaaaaaaaaaa..bb.aaaa..b.aaaaaaaaaaa..bbb.aaaaa..........│
+a: dim
+b: fg Cyan, bold
+default Queue (40)
+│ ↑↓ move  ⏎ play  d remove  ? help      │
+│.aa.bbbb..a.bbbb..a.bbbbbb..a.bbbb......│
+a: fg Cyan, bold
+b: dim
+mono Global (80)
+│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
+│.a.bbbbbbbbbb..aaa.bbbbbbbbb..aaa.bbbb..aa.bbbbbbbbbbb..a.bbbb..a.bbbb..........│
+a: bold
+b: dim
+mono Queue (100)
+│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help            │
+│.aa.bbbb..aaa.bbbbbb..aaaaa.bbbbbbbbbb..a.bbbb..a.bbbbbb..a.bbbb..a.bbbb..a.bbbb..a.bbbb............│
+a: bold
+b: dim
+mono QuickFindInput (60)
+│ type to narrow  ↑↓ move  ⏎ keep filter  Esc clear          │
+│.aaaaaaaaaaaaaa..bb.aaaa..b.aaaaaaaaaaa..bbb.aaaaa..........│
+a: dim
+b: bold
+mono Queue (40)
+│ ↑↓ move  ⏎ play  d remove  ? help      │
+│.aa.bbbb..a.bbbb..a.bbbbbb..a.bbbb......│
+a: bold
+b: dim

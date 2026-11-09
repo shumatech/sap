@@ -1,0 +1,116 @@
+---
+source: crates/sap-ui/src/widgets/tests.rs
+expression: out
+---
+Dots scan 12
+│━━━━━·······│
+│aaaaaaaaaaaa│
+a: dim
+Dots playing 12
+│━━━━━●······│
+│aaaaabaaaaaa│
+a: dim
+b: bold
+Dots paused 12
+│━━━━━●······│
+│aaaaabaaaaaa│
+a: dim
+b: reversed
+Dots scan 30
+│━━━━━━━━━━━···················│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+Dots playing 30
+│━━━━━━━━━━━━●·················│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: bold
+Dots paused 30
+│━━━━━━━━━━━━●·················│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: reversed
+Line scan 12
+│━━━━━───────│
+│aaaaaaaaaaaa│
+a: dim
+Line playing 12
+│━━━━━●──────│
+│aaaaabaaaaaa│
+a: dim
+b: bold
+Line paused 12
+│━━━━━●──────│
+│aaaaabaaaaaa│
+a: dim
+b: reversed
+Line scan 30
+│━━━━━━━━━━━───────────────────│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+Line playing 30
+│━━━━━━━━━━━━●─────────────────│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: bold
+Line paused 30
+│━━━━━━━━━━━━●─────────────────│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: reversed
+Blocks scan 12
+│█████░░░░░░░│
+│aaaaaaaaaaaa│
+a: dim
+Blocks playing 12
+│██████░░░░░░│
+│aaaaabaaaaaa│
+a: dim
+b: bold
+Blocks paused 12
+│██████░░░░░░│
+│aaaaabaaaaaa│
+a: dim
+b: reversed
+Blocks scan 30
+│███████████░░░░░░░░░░░░░░░░░░░│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+Blocks playing 30
+│█████████████░░░░░░░░░░░░░░░░░│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: bold
+Blocks paused 30
+│█████████████░░░░░░░░░░░░░░░░░│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: reversed
+Ascii scan 12
+│=====-------│
+│aaaaaaaaaaaa│
+a: dim
+Ascii playing 12
+│=====O------│
+│aaaaabaaaaaa│
+a: dim
+b: bold
+Ascii paused 12
+│=====O------│
+│aaaaabaaaaaa│
+a: dim
+b: reversed
+Ascii scan 30
+│===========-------------------│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+Ascii playing 30
+│============O-----------------│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: bold
+Ascii paused 30
+│============O-----------------│
+│aaaaaaaaaaaabaaaaaaaaaaaaaaaaa│
+a: dim
+b: reversed

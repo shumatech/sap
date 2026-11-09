@@ -10,3 +10,7 @@ pub mod graphics;
 pub mod keymap;
 pub mod terminal;
 pub mod theme;
+pub mod widgets;
+
+#[cfg(test)]
+mod snapshot;

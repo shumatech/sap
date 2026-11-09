@@ -1,0 +1,15 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The widgets the views are built from (DESIGN.md §4.4 `widgets`). Each draws with the
+//! [`Theme`](crate::theme::Theme)'s styles.
+
+mod help_bar;
+mod progress;
+mod tab_bar;
+#[cfg(test)]
+mod tests;
+
+pub use help_bar::{HelpBar, NARROW_ITEMS, NARROW_WIDTH};
+pub use progress::{ProgressBar, ProgressStyle};
+pub use tab_bar::{Tab, TabBar, TabStatus};
