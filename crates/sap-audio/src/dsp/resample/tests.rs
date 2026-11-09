@@ -150,3 +150,48 @@ fn zero_rates_and_channels_are_refused() {
         ));
     }
 }
+
+#[test]
+fn what_is_owed_is_what_a_flush_gives() {
+    for (from, to) in [
+        (44_100, 48_000),
+        (48_000, 44_100),
+        (22_050, 96_000),
+        (44_100, 44_100),
+    ] {
+        let mut resampler = Resampler::new(from, to, 2).unwrap();
+        let input = tone(440.0, from, 3001, 2);
+        let mut output = Vec::new();
+        resampler.process(&input, &mut output).unwrap();
+        let owed = resampler.owed();
+        let before = output.len() / 2;
+        resampler.flush(&mut output).unwrap();
+        assert_eq!(owed, (output.len() / 2 - before) as u64, "{from} -> {to}");
+        assert_eq!(resampler.owed(), 0);
+    }
+}
+
+#[test]
+fn a_stream_fed_on_through_a_join_lands_where_owed_says() {
+    // A then B through one resampler: B's first frame comes out where `owed` said after A.
+    let a = tone(440.0, 44_100, 5000, 1);
+    let mut b = vec![0.0; 5000];
+    b[0] = 1.0;
+    let mut resampler = Resampler::new(44_100, 44_100, 1).unwrap();
+    let mut output = Vec::new();
+    resampler.process(&a, &mut output).unwrap();
+    let boundary = output.len() as u64 + resampler.owed();
+    resampler.process(&b, &mut output).unwrap();
+    resampler.flush(&mut output).unwrap();
+    assert_eq!(boundary, 5000);
+    assert_eq!(output[5000].to_bits(), 1.0_f32.to_bits());
+    // Resampled, the joined stream is as long as the two at the new rate.
+    let mut resampler = Resampler::new(44_100, 48_000, 1).unwrap();
+    let mut output = Vec::new();
+    resampler.process(&a, &mut output).unwrap();
+    let boundary = output.len() as u64 + resampler.owed();
+    resampler.process(&a, &mut output).unwrap();
+    resampler.flush(&mut output).unwrap();
+    assert_eq!(boundary, resampler.output_frames(5000));
+    assert_eq!(output.len() as u64, resampler.output_frames(10_000));
+}

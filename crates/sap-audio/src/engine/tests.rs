@@ -166,6 +166,28 @@ impl Harness {
         });
     }
 
+    /// Sets fixture `path`, as entry `index`, to follow the current track.
+    fn set_next(&self, index: usize, path: &str) {
+        self.send(PlayerCommand::SetNext(Some(NextTrack {
+            entry: self.entries[index],
+            locator: Locator::File(sap_fixtures::path(path)),
+            gain: 1.0,
+        })));
+    }
+
+    /// The `Advanced` events so far, as (from, to) entry indexes.
+    fn advanced(&self) -> Vec<(usize, usize)> {
+        let index = |entry| self.entries.iter().position(|e| *e == entry).unwrap();
+        self.events
+            .all()
+            .into_iter()
+            .filter_map(|event| match event {
+                PlayerEvent::Advanced { from, to, .. } => Some((index(from), index(to))),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn status(&self) -> PlayerStatus {
         self.engine.handle().status()
     }
@@ -577,4 +599,227 @@ fn a_lost_device_comes_back_at_the_tracks_rate() {
     harness.finished(0);
     assert_eq!(harness.capture.rates(), [48_000, 44_100, 44_100]);
     assert_eq!(harness.capture.frames(), 88_200);
+}
+
+const A: &str = "audio/same-song.flac";
+
+/// No `Advanced` events.
+const NONE: [(usize, usize); 0] = [];
+const B: &str = "audio/chirp.flac";
+
+/// 20 ms at 44.1 kHz: the fade-in at the start of a load.
+const RAMP_44: usize = 882;
+
+/// Whether `played` is `expected` bit for bit, after `skip` frames of stereo.
+fn same_after(played: &[f32], expected: &[f32], skip: usize) -> bool {
+    played.len() == expected.len()
+        && played[skip * 2..]
+            .iter()
+            .zip(&expected[skip * 2..])
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+}
+
+#[test]
+fn the_next_track_follows_without_a_gap() {
+    let harness = Harness::with_rates(&[44_100], |_| {});
+    harness.load(0, A, false);
+    harness.set_next(1, B);
+    harness.finished(1);
+    let expected: Vec<f32> = decoded(A).into_iter().chain(decoded(B)).collect();
+    assert!(same_after(&harness.capture.samples(), &expected, RAMP_44));
+    assert_eq!(harness.advanced(), [(0, 1)]);
+    let events = harness.events.all();
+    assert!(events.contains(&PlayerEvent::Advanced {
+        from: harness.entries[0],
+        to: harness.entries[1],
+        duration: Some(Duration::from_secs(2)),
+    }));
+    assert!(!events.contains(&PlayerEvent::Finished(harness.entries[0])));
+    assert_eq!(
+        harness.capture.rates(),
+        [48_000, 44_100],
+        "one rate for both"
+    );
+}
+
+#[test]
+fn advanced_fires_at_the_boundary_frame() {
+    let harness = Harness::with_rates(&[44_100], |capture| capture.hold(true));
+    harness.load(0, A, false);
+    harness.set_next(1, B);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.allow(44_099);
+    assert!(harness.capture.wait_for(44_099, WAIT));
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(harness.advanced(), NONE, "a frame before");
+    let status = harness.status();
+    assert_eq!(status.entry, Some(harness.entries[0]));
+    assert_eq!(status.position, frames_to_time(44_099, 44_100));
+    assert_eq!(status.duration, Some(Duration::from_secs(1)));
+
+    harness.capture.allow(1);
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::Advanced { .. }));
+    let status = harness.status();
+    assert_eq!(status.entry, Some(harness.entries[1]));
+    assert_eq!(status.position, Duration::ZERO);
+    assert_eq!(status.duration, Some(Duration::from_secs(2)));
+}
+
+#[test]
+fn resampled_tracks_follow_without_a_gap() {
+    // The same source rate: one resampler carries on through the join.
+    let harness = Harness::with(|capture| capture.hold(true), 100);
+    harness.load(0, A, false);
+    harness.set_next(1, A);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.allow(47_999);
+    assert!(harness.capture.wait_for(47_999, WAIT));
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(harness.advanced(), NONE);
+    harness.capture.hold(false);
+    harness.finished(1);
+    assert_eq!(harness.capture.frames(), 96_000, "two seconds at 48 kHz");
+    assert_eq!(harness.advanced(), [(0, 1)]);
+
+    // Another source format: flushed and rebuilt at the join.
+    let harness = Harness::new();
+    harness.load(0, A, false);
+    harness.set_next(1, "audio/mono.mp3");
+    harness.finished(1);
+    assert_eq!(harness.capture.frames(), 96_000);
+    assert_eq!(harness.advanced(), [(0, 1)]);
+}
+
+#[test]
+fn a_rate_change_reopens_the_device_between_tracks() {
+    let harness = Harness::with_rates(&[44_100, 96_000], |_| {});
+    harness.load(0, A, false);
+    harness.set_next(1, "audio/same-song-24-96.flac");
+    harness.finished(1);
+    assert_eq!(harness.capture.rates(), [48_000, 44_100, 96_000]);
+    let played = harness.capture.samples();
+    let first = decoded(A);
+    assert_eq!(played.len(), first.len() + 96_000 * 2);
+    assert!(
+        same_after(
+            &played[first.len()..],
+            &decoded("audio/same-song-24-96.flac"),
+            0
+        ),
+        "untouched, with no fade-in"
+    );
+    assert_eq!(harness.advanced(), [(0, 1)]);
+}
+
+/// A harness that has played `frames` of A, with B set to follow, and has had time to start
+/// decoding B after A.
+fn near_the_end_of_a(frames: usize) -> Harness {
+    let harness = Harness::with_rates(&[44_100], |capture| capture.hold(true));
+    harness.load(0, A, false);
+    harness.set_next(1, B);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.allow(frames);
+    assert!(harness.capture.wait_for(frames, WAIT));
+    thread::sleep(Duration::from_millis(50));
+    harness
+}
+
+#[test]
+fn seeking_near_the_end_of_a_track_brings_it_back() {
+    let harness = near_the_end_of_a(40_000);
+    harness.send(PlayerCommand::Seek(Duration::from_millis(900)));
+    harness.settle(|status| status.position == Duration::from_millis(900));
+    assert_eq!(harness.status().entry, Some(harness.entries[0]));
+    harness.capture.hold(false);
+    harness.finished(1);
+    // 40,000 frames, then from 39,690 to the end, then all of B.
+    let played = harness.capture.samples();
+    assert_eq!(played.len(), (40_000 + 4410 + 88_200) * 2);
+    let a = decoded(A);
+    assert!(same_after(
+        &played[40_000 * 2..44_410 * 2],
+        &a[39_690 * 2..],
+        RAMP_44
+    ));
+    assert!(same_after(&played[44_410 * 2..], &decoded(B), 0));
+    assert_eq!(harness.advanced(), [(0, 1)], "once");
+}
+
+#[test]
+fn a_next_track_changed_late_follows_instead() {
+    let harness = near_the_end_of_a(40_000);
+    harness.set_next(2, A);
+    // Held until the engine has taken it: what the device takes meanwhile isn't heard twice.
+    thread::sleep(Duration::from_millis(50));
+    harness.capture.hold(false);
+    harness.finished(2);
+    let expected: Vec<f32> = decoded(A).into_iter().chain(decoded(A)).collect();
+    assert!(
+        same_after(&harness.capture.samples(), &expected, RAMP_44),
+        "the first track carries on seamlessly"
+    );
+    assert_eq!(harness.advanced(), [(0, 2)]);
+
+    // Cleared late, the first track finishes.
+    let harness = near_the_end_of_a(40_000);
+    harness.send(PlayerCommand::SetNext(None));
+    thread::sleep(Duration::from_millis(50));
+    harness.capture.hold(false);
+    harness.finished(0);
+    assert!(same_after(&harness.capture.samples(), &decoded(A), RAMP_44));
+    assert_eq!(harness.advanced(), NONE);
+}
+
+#[test]
+fn a_next_track_that_wont_open_is_an_error_and_another_can_follow() {
+    let harness = Harness::with_rates(&[44_100], |capture| capture.hold(true));
+    harness.load(0, A, false);
+    harness.set_next(1, "audio/gone.flac");
+    let entry = harness.entries[1];
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::Error { entry: e, .. } if *e == entry));
+    assert_eq!(harness.status().entry, Some(harness.entries[0]), "plays on");
+    harness.set_next(2, B);
+    thread::sleep(Duration::from_millis(50));
+    harness.capture.hold(false);
+    harness.finished(2);
+    assert_eq!(harness.capture.frames(), 44_100 + 88_200);
+    assert_eq!(harness.advanced(), [(0, 2)]);
+}
+
+#[test]
+fn a_next_track_set_after_the_current_one_is_decoded_still_follows() {
+    let harness = Harness::with_rates(&[44_100], |capture| capture.hold(true));
+    harness.load(0, A, false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.capture.allow(40_000);
+    assert!(harness.capture.wait_for(40_000, WAIT));
+    thread::sleep(Duration::from_millis(50));
+    harness.set_next(1, B);
+    thread::sleep(Duration::from_millis(50));
+    harness.capture.hold(false);
+    harness.finished(1);
+    let expected: Vec<f32> = decoded(A).into_iter().chain(decoded(B)).collect();
+    assert!(same_after(&harness.capture.samples(), &expected, RAMP_44));
+    assert_eq!(harness.advanced(), [(0, 1)]);
+}
+
+#[test]
+fn a_device_lost_near_the_end_of_a_track_carries_on_from_it() {
+    let harness = near_the_end_of_a(40_000);
+    harness.capture.lose("unplugged");
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::DeviceChanged { .. }));
+    harness.capture.hold(false);
+    harness.finished(1);
+    let expected: Vec<f32> = decoded(A).into_iter().chain(decoded(B)).collect();
+    assert!(
+        same_after(&harness.capture.samples(), &expected, RAMP_44),
+        "nothing lost or repeated"
+    );
+    assert_eq!(harness.advanced(), [(0, 1)]);
 }

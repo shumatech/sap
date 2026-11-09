@@ -1,11 +1,17 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The audio engine thread (DESIGN.md §4.3, §4.4): decodes the loaded track, maps its channels
-//! and resamples it to the device's format, and keeps the device's ring about 200 ms full. The
-//! device callback applies the volume, so volume changes are heard at once. The device plays at
-//! the track's sample rate when it can, so a track is resampled only when the device can't play
-//! its rate.
+//! The audio engine thread (DESIGN.md §4.3, §4.4, §4.6): decodes the loaded track, maps its
+//! channels and resamples it to the device's format, and keeps the device's ring about 200 ms
+//! full. The device callback applies the volume, so volume changes are heard at once. The device
+//! plays at the track's sample rate when it can, so a track is resampled only when the device
+//! can't play its rate.
+//!
+//! Gapless playback: the next track ([`PlayerCommand::SetNext`]) is opened on a helper thread,
+//! and when the current one has been decoded, its audio follows in the same ring. A
+//! [`PlaybackClock`] mark at its first frame makes [`PlayerEvent::Advanced`] fire when it's
+//! heard. When the device would be reopened for the next track's rate, the current track plays
+//! out first.
 //!
 //! It takes [`PlayerCommand`]s through a [`PlayerHandle`], reports [`PlayerEvent`]s to a sink,
 //! and publishes a [`PlayerStatus`] the handle reads. A lost device is reopened with backoff,
@@ -13,7 +19,7 @@
 
 use std::io;
 use std::ops::RangeInclusive;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -80,6 +86,21 @@ pub enum PlayerCommand {
     SetMute(bool),
     /// Plays through another device (`None` for the default).
     SetDevice(Option<String>),
+    /// The track to play after the current one without a gap, or none: the current one then
+    /// finishes. Can be sent at any time before the current track has played out; a different
+    /// one replaces it, even once it has started to follow on, until it's heard.
+    SetNext(Option<NextTrack>),
+}
+
+/// The track to play next ([`PlayerCommand::SetNext`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NextTrack {
+    /// The queue entry, reported back in events.
+    pub entry: EntryId,
+    /// The track.
+    pub locator: Locator,
+    /// The track's gain (linear, 1.0 for none).
+    pub gain: f32,
 }
 
 /// What the engine reports.
@@ -98,9 +119,21 @@ pub enum PlayerEvent {
     Resumed,
     /// Playback stopped on request.
     Stopped,
-    /// The track played to its end.
+    /// The next track is being heard: it followed `from` without a gap, or after the device
+    /// was reopened at its rate.
+    Advanced {
+        /// The track that ended.
+        from: EntryId,
+        /// The track now playing.
+        to: EntryId,
+        /// Its length, if its format records it.
+        duration: Option<Duration>,
+    },
+    /// The track played to its end, with nothing set to follow it.
     Finished(EntryId),
-    /// The track couldn't be played, or stopped partway; nothing more of it plays.
+    /// A track couldn't be opened (by a load or as the next track), or stopped partway. One
+    /// that stopped partway still ends as usual, with [`PlayerEvent::Advanced`] or
+    /// [`PlayerEvent::Finished`] once what was decoded has played.
     Error {
         /// Its queue entry.
         entry: EntryId,
@@ -274,13 +307,84 @@ struct Output {
     default_rate: u32,
 }
 
-/// The loaded track and its way to the device.
-struct Current {
+/// A track opened for decoding.
+struct Track {
     entry: EntryId,
+    locator: Locator,
+    gain: f32,
     decoder: TrackDecoder,
+    duration: Option<Duration>,
+}
+
+impl Track {
+    /// Opens `locator` as queue entry `entry`, to play with `gain`.
+    fn open(
+        opener: &dyn StreamOpener,
+        entry: EntryId,
+        locator: Locator,
+        gain: f32,
+    ) -> Result<Self, DecodeError> {
+        let decoder = TrackDecoder::open(opener, &locator)?;
+        let rate = decoder.format().sample_rate;
+        let duration = decoder.frames().map(|frames| frames_to_time(frames, rate));
+        Ok(Self {
+            entry,
+            locator,
+            gain,
+            decoder,
+            duration,
+        })
+    }
+
+    /// What it takes to open it again.
+    fn reopen(&self) -> NextTrack {
+        NextTrack {
+            entry: self.entry,
+            locator: self.locator.clone(),
+            gain: self.gain,
+        }
+    }
+}
+
+/// The next track: opening on a helper thread, or open.
+struct Next {
+    entry: EntryId,
+    opening: Opening,
+}
+
+enum Opening {
+    Waiting(Receiver<Result<Box<Track>, DecodeError>>),
+    Ready(Box<Track>),
+}
+
+impl Next {
+    /// Starts opening `next` on a helper thread, so a slow source doesn't hold up the engine.
+    fn open(next: NextTrack, opener: &Arc<dyn StreamOpener>) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let opener = Arc::clone(opener);
+        let entry = next.entry;
+        let spawned = thread::Builder::new()
+            .name("sap-audio-open".to_owned())
+            .spawn(move || {
+                let track = Track::open(opener.as_ref(), next.entry, next.locator, next.gain);
+                let _ = sender.send(track.map(Box::new));
+            });
+        if let Err(error) = spawned {
+            // The sender went with the closure, so the track reports that it couldn't open.
+            tracing::warn!(%error, "couldn't start opening the next track");
+        }
+        Self {
+            entry,
+            opening: Opening::Waiting(receiver),
+        }
+    }
+}
+
+/// The track being decoded and its way to the device.
+struct Current {
+    track: Track,
     mapper: ChannelMapper,
     resampler: Resampler,
-    gain: f32,
     /// Device-format samples not yet in the ring, from `pushed`.
     pending: Vec<f32>,
     pushed: usize,
@@ -288,12 +392,29 @@ struct Current {
     mapped: Vec<f32>,
     /// Everything is decoded (or failed), and flushed into `pending`.
     drained: bool,
-    /// An error ended it, so it doesn't finish.
-    failed: bool,
-    duration: Option<Duration>,
 }
 
 impl Current {
+    /// `track` on its way to a device playing `to`.
+    fn new(track: Track, to: DeviceFormat) -> Result<Self, ResampleError> {
+        let from = track.decoder.format();
+        Ok(Self {
+            mapper: ChannelMapper::new(from.channels, to.channels),
+            resampler: Resampler::new(from.sample_rate, to.sample_rate, to.channels)?,
+            track,
+            pending: Vec::new(),
+            pushed: 0,
+            mapped: Vec::new(),
+            drained: false,
+        })
+    }
+
+    /// Whether audio in `from` goes through the mapper and resampler as they are.
+    fn fits(&self, from: AudioFormat) -> bool {
+        self.mapper.from_channels() == from.channels
+            && self.resampler.from_rate() == from.sample_rate
+    }
+
     /// Rebuilds the mapper and resampler for `from` decoded audio to `to` at the device,
     /// flushing what the old resampler holds.
     fn prepare(&mut self, from: AudioFormat, to: DeviceFormat) -> Result<(), ResampleError> {
@@ -310,6 +431,27 @@ impl Current {
         }
         Ok(())
     }
+
+    /// Drops what's on its way, to decode again from a new place (a seek, a new ring) in `to`.
+    fn restart(&mut self, to: DeviceFormat) -> Result<(), ResampleError> {
+        self.resampler.reset();
+        let prepared = self.prepare(self.track.decoder.format(), to);
+        self.pending.clear();
+        self.pushed = 0;
+        self.drained = false;
+        prepared
+    }
+
+    /// Ends its audio: what the resampler holds goes into `pending`.
+    fn drain(&mut self) -> Result<(), ResampleError> {
+        self.drained = true;
+        self.resampler.flush(&mut self.pending)
+    }
+
+    /// Frames in `pending` not yet pushed.
+    fn waiting(&self, channels: u16) -> u64 {
+        ((self.pending.len() - self.pushed) / usize::from(channels.max(1))) as u64
+    }
 }
 
 struct Worker {
@@ -324,6 +466,9 @@ struct Worker {
     /// When to try reopening a lost device, and the wait after that.
     retry: Option<(Instant, Duration)>,
     current: Option<Current>,
+    /// The track still heard after the next one has started to follow it in the ring.
+    previous: Option<Track>,
+    next: Option<Next>,
     /// What's heard, from the frames the device has taken.
     clock: PlaybackClock,
     state: PlayState,
@@ -348,6 +493,8 @@ impl Worker {
             },
             retry: None,
             current: None,
+            previous: None,
+            next: None,
             clock: PlaybackClock::new(),
             state: PlayState::Stopped,
             volume: options.volume.min(100),
@@ -383,6 +530,7 @@ impl Worker {
             }
             self.watch_device();
             self.fill();
+            self.advance();
             self.finish();
             self.publish();
         }
@@ -396,7 +544,8 @@ impl Worker {
                 gain,
                 start_at,
                 paused,
-            } => self.load(entry, &locator, gain, start_at, paused),
+            } => self.load(entry, locator, gain, start_at, paused),
+            PlayerCommand::SetNext(next) => self.set_next(next),
             PlayerCommand::Play => self.resume(),
             PlayerCommand::Pause => self.pause(),
             PlayerCommand::Toggle => match self.state {
@@ -441,7 +590,7 @@ impl Worker {
     fn load(
         &mut self,
         entry: EntryId,
-        locator: &Locator,
+        locator: Locator,
         gain: f32,
         start_at: Duration,
         paused: bool,
@@ -451,23 +600,20 @@ impl Worker {
         if let Some(output) = &self.output {
             output.feeder.clear();
         }
-        let mut decoder = match TrackDecoder::open(self.opener.as_ref(), locator) {
-            Ok(decoder) => decoder,
+        let mut track = match Track::open(self.opener.as_ref(), entry, locator, gain) {
+            Ok(track) => track,
             Err(error) => {
                 self.state = PlayState::Stopped;
                 self.emit(track_error(entry, &error));
                 return;
             }
         };
-        let format = decoder.format();
-        self.match_rate(format.sample_rate);
-        let duration = decoder
-            .frames()
-            .map(|frames| frames_to_time(frames, format.sample_rate));
-        let mut base = Duration::ZERO;
+        let rate = track.decoder.format().sample_rate;
+        self.match_rate(rate);
+        let mut position = Duration::ZERO;
         if !start_at.is_zero() {
-            match decoder.seek(time_to_frames(start_at, format.sample_rate)) {
-                Ok(frame) => base = frames_to_time(frame, format.sample_rate),
+            match track.decoder.seek(time_to_frames(start_at, rate)) {
+                Ok(frame) => position = frames_to_time(frame, rate),
                 Err(DecodeError::NotSeekable) => {}
                 Err(error) => {
                     self.state = PlayState::Stopped;
@@ -476,36 +622,13 @@ impl Worker {
                 }
             }
         }
-        let resampler = match Resampler::new(
-            format.sample_rate,
-            self.format.sample_rate,
-            self.format.channels,
-        ) {
-            Ok(resampler) => resampler,
-            Err(error) => {
-                self.state = PlayState::Stopped;
-                self.emit(PlayerEvent::Error {
-                    entry,
-                    message: error.to_string(),
-                });
-                return;
-            }
-        };
-        self.current = Some(Current {
-            entry,
-            decoder,
-            mapper: ChannelMapper::new(format.channels, self.format.channels),
-            resampler,
-            gain,
-            pending: Vec::new(),
-            pushed: 0,
-            mapped: Vec::new(),
-            drained: false,
-            failed: false,
-            duration,
-        });
+        let duration = track.duration;
+        if !self.make_current(track) {
+            self.state = PlayState::Stopped;
+            return;
+        }
         self.clock
-            .restart(self.next_frame(), self.format.sample_rate, entry, base);
+            .restart(self.next_frame(), self.format.sample_rate, entry, position);
         if let Some(output) = &self.output {
             if paused {
                 output.feeder.pause_now();
@@ -520,6 +643,48 @@ impl Worker {
             PlayState::Playing
         };
         self.emit(PlayerEvent::Started { entry, duration });
+    }
+
+    /// Makes `track` the one decoded, on its way to the device; false, with an error, if it
+    /// can't be.
+    fn make_current(&mut self, track: Track) -> bool {
+        let entry = track.entry;
+        match Current::new(track, self.format) {
+            Ok(current) => {
+                self.current = Some(current);
+                true
+            }
+            Err(error) => {
+                self.emit(PlayerEvent::Error {
+                    entry,
+                    message: error.to_string(),
+                });
+                false
+            }
+        }
+    }
+
+    fn set_next(&mut self, next: Option<NextTrack>) {
+        self.advance();
+        let wanted = next.as_ref().map(|next| next.entry);
+        if self.previous.is_some() {
+            // The next track is already following the heard one: unless it's another now, the
+            // heard track comes back, from where it's heard. A device callback that runs between
+            // reading that and clearing the ring is heard again: a period, at most, and only
+            // when the next track changes in the last moments of this one.
+            if wanted == self.current.as_ref().map(|current| current.track.entry) {
+                return;
+            }
+            let heard = self.clock.heard(self.taken());
+            if self.restore_heard().is_some()
+                && let Some(heard) = heard
+            {
+                self.reposition(heard.position, false);
+            }
+        } else if wanted == self.next.as_ref().map(|next| next.entry) {
+            return;
+        }
+        self.next = next.map(|next| Next::open(next, &self.opener));
     }
 
     fn resume(&mut self) {
@@ -559,44 +724,84 @@ impl Worker {
     }
 
     fn seek(&mut self, to: Duration) {
+        if let Some(next) = self.restore_heard() {
+            self.next = Some(Next::open(next.reopen(), &self.opener));
+        }
+        self.reposition(to, true);
+    }
+
+    /// Plays the decoded track from `to`, dropping what's in the ring, and fading in if `fade`.
+    fn reposition(&mut self, to: Duration, fade: bool) {
+        let format = self.format;
         let Some(current) = &mut self.current else {
             return;
         };
-        let rate = current.decoder.format().sample_rate;
-        let frame = match current.decoder.seek(time_to_frames(to, rate)) {
+        let entry = current.track.entry;
+        let rate = current.track.decoder.format().sample_rate;
+        let frame = match current.track.decoder.seek(time_to_frames(to, rate)) {
             Ok(frame) => frame,
             Err(DecodeError::NotSeekable) => {
                 tracing::debug!("the track can't seek");
                 return;
             }
             Err(error) => {
-                let event = track_error(current.entry, &error);
                 self.unload();
                 self.state = PlayState::Stopped;
-                self.emit(event);
+                self.emit(track_error(entry, &error));
                 return;
             }
         };
-        current.resampler.reset();
-        current.pending.clear();
-        current.pushed = 0;
-        current.drained = false;
-        let entry = current.entry;
+        if let Err(error) = current.restart(format) {
+            self.fail(entry, &error);
+            return;
+        }
         if let Some(output) = &self.output {
             output.feeder.clear();
-            output.feeder.fade_in();
+            if fade {
+                output.feeder.fade_in();
+            }
         }
         self.clock.restart(
             self.next_frame(),
-            self.format.sample_rate,
+            format.sample_rate,
             entry,
             frames_to_time(frame, rate),
         );
     }
 
-    /// Drops the loaded track: nothing is heard.
+    /// Brings back the heard track when the next one has started to follow it in the ring but
+    /// isn't heard yet, so the heard one can be moved, and returns the next one. Not for a heard
+    /// track that can't seek: the next one carries on.
+    fn restore_heard(&mut self) -> Option<Track> {
+        self.advance();
+        if !self
+            .previous
+            .as_ref()
+            .is_some_and(|previous| previous.decoder.is_seekable())
+        {
+            return None;
+        }
+        let previous = self.previous.take()?;
+        let current = self.current.as_mut()?;
+        current.drained = false;
+        Some(std::mem::replace(&mut current.track, previous))
+    }
+
+    /// Unloads after the decoded track can't go on.
+    fn fail(&mut self, entry: EntryId, error: &ResampleError) {
+        self.unload();
+        self.state = PlayState::Stopped;
+        self.emit(PlayerEvent::Error {
+            entry,
+            message: error.to_string(),
+        });
+    }
+
+    /// Drops the loaded tracks: nothing is heard.
     fn unload(&mut self) {
         self.current = None;
+        self.previous = None;
+        self.next = None;
         self.clock.clear();
     }
 
@@ -609,13 +814,14 @@ impl Worker {
 
     /// The ring index the next frame pushed will have, once what's waiting has been pushed.
     fn next_frame(&self) -> u64 {
-        let waiting = self.current.as_ref().map_or(0, |current| {
-            (current.pending.len() - current.pushed) / usize::from(self.format.channels.max(1))
-        });
+        let waiting = self
+            .current
+            .as_ref()
+            .map_or(0, |current| current.waiting(self.format.channels));
         self.output
             .as_ref()
             .map_or(0, |output| output.feeder.frames_pushed())
-            + waiting as u64
+            + waiting
     }
 
     /// The position heard.
@@ -628,11 +834,7 @@ impl Worker {
     /// Reopens the device at `rate`, a track's, if it can play that and isn't already, or at
     /// its default rate if it can't and isn't. Nothing is loaded, so nothing carries on.
     fn match_rate(&mut self, rate: u32) {
-        let Some(output) = &self.output else {
-            // Reopening a lost device asks for the loaded track's rate.
-            return;
-        };
-        if rate_for(&output.rates, output.default_rate, Some(rate)) == self.format.sample_rate {
+        if !self.needs_reopen(rate) {
             return;
         }
         self.output = None;
@@ -650,11 +852,19 @@ impl Worker {
         }
     }
 
+    /// Whether the device would be reopened at another rate for a track at `rate`. A lost device
+    /// is reopened at the loaded track's rate anyway.
+    fn needs_reopen(&self, rate: u32) -> bool {
+        self.output.as_ref().is_some_and(|output| {
+            rate_for(&output.rates, output.default_rate, Some(rate)) != self.format.sample_rate
+        })
+    }
+
     /// The loaded track's sample rate.
     fn track_rate(&self) -> Option<u32> {
         self.current
             .as_ref()
-            .map(|current| current.decoder.format().sample_rate)
+            .map(|current| current.track.decoder.format().sample_rate)
     }
 
     /// Opens the device, at `rate` if it can play it, and starts its stream, then carries on
@@ -684,31 +894,17 @@ impl Worker {
         self.retry = None;
         if let Some(current) = &mut self.current {
             // What was in the old ring is gone: decode it again from what was heard.
-            let from = current.decoder.format();
-            let position = match current
-                .decoder
-                .seek(time_to_frames(resume_at, from.sample_rate))
-            {
-                Ok(frame) => frames_to_time(frame, from.sample_rate),
+            let rate = current.track.decoder.format().sample_rate;
+            let position = match current.track.decoder.seek(time_to_frames(resume_at, rate)) {
+                Ok(frame) => frames_to_time(frame, rate),
                 // An unseekable stream carries on from where decoding was.
                 Err(_) => resume_at,
             };
-            self.clock
-                .restart(0, format.sample_rate, current.entry, position);
-            current.resampler.reset();
+            let entry = current.track.entry;
+            self.clock.restart(0, format.sample_rate, entry, position);
             // The device may play another rate or channel count now.
-            let prepared = current.prepare(from, format);
-            current.pending.clear();
-            current.pushed = 0;
-            current.drained = false;
-            if let Err(error) = prepared {
-                let entry = current.entry;
-                self.unload();
-                self.state = PlayState::Stopped;
-                self.emit(PlayerEvent::Error {
-                    entry,
-                    message: error.to_string(),
-                });
+            if let Err(error) = current.restart(format) {
+                self.fail(entry, &error);
             }
         }
         tracing::info!(device = %name, rate = format.sample_rate, "audio device ready");
@@ -719,6 +915,10 @@ impl Worker {
     fn lose_output(&mut self, reason: Option<String>) {
         if self.output.is_none() {
             return;
+        }
+        // The next track is decoded again after the heard one when the device is back.
+        if let Some(next) = self.restore_heard() {
+            self.next = Some(Next::open(next.reopen(), &self.opener));
         }
         // Hold the position where it was heard while there's no device, which takes no frames.
         if let Some(heard) = self.clock.heard(self.taken()) {
@@ -757,15 +957,38 @@ impl Worker {
         }
     }
 
-    /// Decodes and pushes until the ring holds [`AHEAD`] or the track is all in.
-    fn fill(&mut self) {
-        let (Some(output), Some(current)) = (&mut self.output, &mut self.current) else {
+    /// Takes the next track if it has opened, or reports that it couldn't be.
+    fn poll_next(&mut self) {
+        let Some(next) = &mut self.next else {
             return;
         };
-        let format = self.format;
+        let Opening::Waiting(receiver) = &next.opening else {
+            return;
+        };
+        let message = match receiver.try_recv() {
+            Ok(Ok(track)) => {
+                next.opening = Opening::Ready(track);
+                return;
+            }
+            Err(TryRecvError::Empty) => return,
+            Ok(Err(error)) => describe(&error),
+            Err(TryRecvError::Disconnected) => "couldn't open the track".to_owned(),
+        };
+        let entry = next.entry;
+        self.next = None;
+        self.emit(PlayerEvent::Error { entry, message });
+    }
+
+    /// Decodes and pushes until the ring holds [`AHEAD`], the next track following on when the
+    /// current one is all decoded.
+    fn fill(&mut self) {
+        self.poll_next();
         let ahead =
-            usize::try_from(time_to_frames(AHEAD, format.sample_rate)).unwrap_or(usize::MAX);
+            usize::try_from(time_to_frames(AHEAD, self.format.sample_rate)).unwrap_or(usize::MAX);
         loop {
+            let (Some(output), Some(current)) = (&mut self.output, &mut self.current) else {
+                return;
+            };
             if current.pushed < current.pending.len() {
                 current.pushed += output.feeder.push(&current.pending[current.pushed..]);
                 if current.pushed < current.pending.len() {
@@ -774,56 +997,161 @@ impl Worker {
                 current.pending.clear();
                 current.pushed = 0;
             }
-            if current.drained || output.feeder.buffered_frames() >= ahead {
+            if output.feeder.buffered_frames() >= ahead {
                 return;
             }
-            let result = match current.decoder.next_block() {
-                Ok(Some(block)) => {
-                    let (from, samples) = (block.format, block.samples);
-                    current.mapped.clear();
-                    if current.mapper.from_channels() == from.channels
-                        && current.resampler.from_rate() == from.sample_rate
-                    {
-                        current.mapper.map(samples, &mut current.mapped);
-                        Ok(())
-                    } else {
-                        // A chained stream changed format: copy before rebuilding.
-                        let samples = samples.to_vec();
-                        current.prepare(from, format).map(|()| {
-                            current.mapper.map(&samples, &mut current.mapped);
-                        })
-                    }
-                    .and_then(|()| {
-                        let start = current.pending.len();
-                        current
-                            .resampler
-                            .process(&current.mapped, &mut current.pending)?;
-                        apply_track_gain(&mut current.pending[start..], current.gain);
-                        Ok(())
-                    })
-                    .map_err(|error| error.to_string())
+            if current.drained {
+                // Decoded to its end before the next track was ready: it can still follow on.
+                if !self.join_next() {
+                    return;
                 }
-                Ok(None) => {
-                    let start = current.pending.len();
-                    let flushed = current.resampler.flush(&mut current.pending);
-                    apply_track_gain(&mut current.pending[start..], current.gain);
-                    current.drained = true;
-                    flushed.map_err(|error| error.to_string())
-                }
-                Err(error) => Err(describe(&error)),
-            };
-            if let Err(message) = result {
-                current.drained = true;
-                current.failed = true;
-                (self.sink)(PlayerEvent::Error {
-                    entry: current.entry,
-                    message,
-                });
+            } else {
+                self.decode();
             }
         }
     }
 
-    /// Reports a track that has played out, and clears a stopped ring once it's silent.
+    /// Decodes a block of the current track into `pending`. At its end, the next track follows
+    /// on if it can; otherwise it's drained.
+    fn decode(&mut self) {
+        let format = self.format;
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        let result = match current.track.decoder.next_block() {
+            Ok(Some(block)) => {
+                let (from, samples) = (block.format, block.samples);
+                current.mapped.clear();
+                // Field by field: the block borrows the decoder.
+                if current.mapper.from_channels() == from.channels
+                    && current.resampler.from_rate() == from.sample_rate
+                {
+                    current.mapper.map(samples, &mut current.mapped);
+                    Ok(())
+                } else {
+                    // A chained stream changed format: copy before rebuilding.
+                    let samples = samples.to_vec();
+                    current.prepare(from, format).map(|()| {
+                        current.mapper.map(&samples, &mut current.mapped);
+                    })
+                }
+                .and_then(|()| {
+                    apply_track_gain(&mut current.mapped, current.track.gain);
+                    current
+                        .resampler
+                        .process(&current.mapped, &mut current.pending)
+                })
+                .map_err(|error| error.to_string())
+            }
+            Ok(None) => {
+                if !self.join_next() {
+                    self.drain();
+                }
+                return;
+            }
+            Err(error) => Err(describe(&error)),
+        };
+        if let Err(message) = result {
+            // It ends here, as if it had played to its end.
+            let entry = current.track.entry;
+            self.emit(PlayerEvent::Error { entry, message });
+            self.drain();
+        }
+    }
+
+    /// Ends the current track's audio.
+    fn drain(&mut self) {
+        let Some(current) = &mut self.current else {
+            return;
+        };
+        if let Err(error) = current.drain() {
+            let entry = current.track.entry;
+            self.emit(PlayerEvent::Error {
+                entry,
+                message: error.to_string(),
+            });
+        }
+    }
+
+    /// Makes the next track follow the current one in the ring, if it's open and the device
+    /// plays its rate as it is, and marks where it starts. With the same format, the resampler
+    /// carries on through the join, so there's no seam.
+    fn join_next(&mut self) -> bool {
+        let format = self.format;
+        let ready = match &self.next {
+            Some(Next {
+                opening: Opening::Ready(track),
+                ..
+            }) => !self.needs_reopen(track.decoder.format().sample_rate),
+            _ => false,
+        };
+        let (Some(output), Some(current)) = (&self.output, &mut self.current) else {
+            return false;
+        };
+        if !ready {
+            return false;
+        }
+        let Some(Next {
+            opening: Opening::Ready(track),
+            ..
+        }) = self.next.take()
+        else {
+            return false;
+        };
+        let from = track.decoder.format();
+        let owed = if !current.drained && current.fits(from) {
+            Ok(current.resampler.owed())
+        } else {
+            let drained = if current.drained {
+                Ok(())
+            } else {
+                current.drain()
+            };
+            drained
+                .and_then(|()| current.prepare(from, format))
+                .map(|()| 0)
+        };
+        let owed = match owed {
+            Ok(owed) => owed,
+            Err(error) => {
+                current.drained = true;
+                let entry = track.entry;
+                self.emit(PlayerEvent::Error {
+                    entry,
+                    message: error.to_string(),
+                });
+                return false;
+            }
+        };
+        let start = output.feeder.frames_pushed() + current.waiting(format.channels) + owed;
+        let entry = track.entry;
+        current.drained = false;
+        self.previous = Some(std::mem::replace(&mut current.track, *track));
+        self.clock.mark(start, entry);
+        true
+    }
+
+    /// Reports each track change the device has reached.
+    fn advance(&mut self) {
+        for (from, to) in self.clock.advance(self.taken()) {
+            if self
+                .previous
+                .as_ref()
+                .is_some_and(|previous| previous.entry == from)
+            {
+                self.previous = None;
+            }
+            let duration = self
+                .current
+                .as_ref()
+                .filter(|current| current.track.entry == to)
+                .and_then(|current| current.track.duration);
+            self.emit(PlayerEvent::Advanced { from, to, duration });
+        }
+    }
+
+    /// Once the current track has played out: starts the next one, waits for it to open, or
+    /// reports the end. Clears a stopped ring once it's silent.
     fn finish(&mut self) {
         let Some(output) = &self.output else {
             return;
@@ -841,20 +1169,69 @@ impl Worker {
         if !done {
             return;
         }
-        let (entry, failed) = (current.entry, current.failed);
-        self.unload();
-        self.state = PlayState::Stopped;
-        if !failed {
-            self.emit(PlayerEvent::Finished(entry));
+        match &self.next {
+            Some(Next {
+                opening: Opening::Waiting(_),
+                ..
+            }) => {}
+            Some(_) => self.start_next(),
+            None => {
+                let entry = current.track.entry;
+                self.unload();
+                self.state = PlayState::Stopped;
+                self.emit(PlayerEvent::Finished(entry));
+            }
+        }
+    }
+
+    /// Starts the next track after the current one has played out, on the device reopened at
+    /// its rate if need be.
+    fn start_next(&mut self) {
+        let Some(Next {
+            opening: Opening::Ready(track),
+            ..
+        }) = self.next.take()
+        else {
+            return;
+        };
+        let from = self.current.take().map(|current| current.track.entry);
+        self.previous = None;
+        let (entry, duration) = (track.entry, track.duration);
+        self.match_rate(track.decoder.format().sample_rate);
+        if !self.make_current(*track) {
+            self.unload();
+            self.state = PlayState::Stopped;
+            return;
+        }
+        self.clock.restart(
+            self.next_frame(),
+            self.format.sample_rate,
+            entry,
+            Duration::ZERO,
+        );
+        if let Some(from) = from {
+            self.emit(PlayerEvent::Advanced {
+                from,
+                to: entry,
+                duration,
+            });
         }
     }
 
     fn publish(&self) {
+        let heard = self.clock.heard(self.taken());
+        let duration = heard.and_then(|heard| {
+            self.previous
+                .iter()
+                .chain(self.current.as_ref().map(|current| &current.track))
+                .find(|track| track.entry == heard.entry)
+                .and_then(|track| track.duration)
+        });
         let status = PlayerStatus {
             state: self.state,
-            entry: self.clock.heard(self.taken()).map(|heard| heard.entry),
-            position: self.position(),
-            duration: self.current.as_ref().and_then(|current| current.duration),
+            entry: heard.map(|heard| heard.entry),
+            position: heard.map_or(Duration::ZERO, |heard| heard.position),
+            duration,
             volume: self.volume,
             muted: self.muted,
         };

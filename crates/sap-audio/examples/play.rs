@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! Plays a file through the audio engine, for listening.
+//! Plays files through the audio engine, one after another without gaps, for listening.
 //!
 //! ```text
-//! cargo run -p sap-audio --example play -- FILE [--backend auto|pipewire|pulseaudio|alsa|jack]
-//!                                              [--device ID_OR_NAME] [--list]
+//! cargo run -p sap-audio --example play -- FILE... [--backend auto|pipewire|pulseaudio|alsa|jack]
+//!                                                 [--device ID_OR_NAME] [--list]
 //! ```
 //!
 //! Type a command and Enter: `p` pause or resume, `s SECONDS` seek, `v PERCENT` volume, `m` mute
@@ -19,11 +19,11 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use sap_audio::engine::{AudioEngine, EngineOptions, PlayerCommand, PlayerEvent};
+use sap_audio::engine::{AudioEngine, EngineOptions, NextTrack, PlayerCommand, PlayerEvent};
 use sap_audio::output::{Backend, CpalOutput, OutputBackend as _};
 use sap_core::model::{AudioProperties, Codec, Locator, Track};
 use sap_core::ports::{MediaStream, SourceError, StreamOpener};
-use sap_core::queue::{PlayQueue, QueueOp};
+use sap_core::queue::{EntryId, PlayQueue, QueueOp};
 
 struct FileStream(File);
 
@@ -65,20 +65,40 @@ impl StreamOpener for Files {
     }
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let mut file = None;
-    let mut backend = Backend::Auto;
-    let mut device = None;
-    let mut list = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--backend" => backend = args.next().ok_or("--backend needs a value")?.parse()?,
-            "--device" => device = Some(args.next().ok_or("--device needs a value")?),
-            "--list" => list = true,
-            _ => file = Some(PathBuf::from(arg)),
+/// The command line.
+#[derive(Default)]
+struct Args {
+    files: Vec<PathBuf>,
+    backend: Backend,
+    device: Option<String>,
+    list: bool,
+}
+
+impl Args {
+    fn parse() -> Result<Self, Box<dyn Error>> {
+        let mut parsed = Self::default();
+        let mut args = std::env::args().skip(1);
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--backend" => {
+                    parsed.backend = args.next().ok_or("--backend needs a value")?.parse()?;
+                }
+                "--device" => parsed.device = Some(args.next().ok_or("--device needs a value")?),
+                "--list" => parsed.list = true,
+                _ => parsed.files.push(PathBuf::from(arg)),
+            }
         }
+        Ok(parsed)
     }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let Args {
+        files,
+        backend,
+        device,
+        list,
+    } = Args::parse()?;
     let output = CpalOutput::new(backend);
     if list {
         for info in output.devices()? {
@@ -87,17 +107,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return Ok(());
     }
-    let file = file.ok_or("usage: play FILE [--backend B] [--device D] [--list]")?;
+    if files.is_empty() {
+        return Err("usage: play FILE... [--backend B] [--device D] [--list]".into());
+    }
 
-    let (finished, done) = mpsc::channel();
+    let (sender, events) = mpsc::channel();
     let sink = Arc::new(move |event: PlayerEvent| {
         println!("event: {event:?}");
-        if matches!(
-            event,
-            PlayerEvent::Finished(_) | PlayerEvent::Error { .. } | PlayerEvent::Stopped
-        ) {
-            let _ = finished.send(());
-        }
+        let _ = sender.send(event);
     });
     let engine = AudioEngine::spawn(
         EngineOptions {
@@ -111,12 +128,29 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     let player = engine.handle();
     let mut queue = PlayQueue::new();
-    let locator = Locator::File(file);
-    let track = Track::untagged(locator.clone(), AudioProperties::new(Codec::Flac));
-    let entry = queue.apply(QueueOp::Append(vec![Arc::new(track)]))[0];
+    let locators: Vec<Locator> = files.into_iter().map(Locator::File).collect();
+    let tracks = locators
+        .iter()
+        .map(|locator| {
+            Arc::new(Track::untagged(
+                locator.clone(),
+                AudioProperties::new(Codec::Flac),
+            ))
+        })
+        .collect();
+    let entries = queue.apply(QueueOp::Append(tracks));
+    // Each track as it starts sets the one after it to follow.
+    let next_after = |entry: EntryId| {
+        let index = entries.iter().position(|e| *e == entry)? + 1;
+        Some(NextTrack {
+            entry: *entries.get(index)?,
+            locator: locators[index].clone(),
+            gain: 1.0,
+        })
+    };
     player.send(PlayerCommand::Load {
-        entry,
-        locator,
+        entry: entries[0],
+        locator: locators[0].clone(),
         gain: 1.0,
         start_at: Duration::ZERO,
         paused: false,
@@ -132,31 +166,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     });
     let mut muted = false;
-    loop {
-        if done.try_recv().is_ok() {
-            break;
+    'run: loop {
+        while let Ok(event) = events.try_recv() {
+            match event {
+                PlayerEvent::Started { entry, .. } | PlayerEvent::Advanced { to: entry, .. } => {
+                    player.send(PlayerCommand::SetNext(next_after(entry)))?;
+                }
+                PlayerEvent::Finished(_) | PlayerEvent::Stopped => break 'run,
+                PlayerEvent::Error { .. } if player.status().entry.is_none() => break 'run,
+                _ => {}
+            }
         }
         let Ok(line) = input.recv_timeout(Duration::from_millis(100)) else {
             continue;
         };
-        let mut words = line.split_whitespace();
-        let command = match (words.next(), words.next()) {
-            (Some("p"), _) => PlayerCommand::Toggle,
-            (Some("s"), Some(seconds)) => {
-                PlayerCommand::Seek(Duration::from_secs_f64(seconds.parse()?))
-            }
-            (Some("v"), Some(percent)) => PlayerCommand::SetVolume(percent.parse()?),
-            (Some("m"), _) => {
-                muted = !muted;
-                PlayerCommand::SetMute(muted)
-            }
-            (Some("d"), device) => PlayerCommand::SetDevice(device.map(str::to_owned)),
-            (Some("i"), _) => {
+        let command = match command(&line, &mut muted)? {
+            Typed::Command(command) => command,
+            Typed::Status => {
                 println!("{:?}", player.status());
                 continue;
             }
-            (Some("q"), _) => break,
-            _ => {
+            Typed::Quit => break 'run,
+            Typed::Unknown => {
                 println!("p | s SECONDS | v PERCENT | m | i | d [DEVICE] | q");
                 continue;
             }
@@ -164,4 +195,33 @@ fn main() -> Result<(), Box<dyn Error>> {
         player.send(command)?;
     }
     Ok(())
+}
+
+/// What a line typed asks for.
+enum Typed {
+    Command(PlayerCommand),
+    Status,
+    Quit,
+    Unknown,
+}
+
+/// Reads a typed `line`; `muted` is flipped by `m`.
+fn command(line: &str, muted: &mut bool) -> Result<Typed, Box<dyn Error>> {
+    let mut words = line.split_whitespace();
+    let command = match (words.next(), words.next()) {
+        (Some("p"), _) => PlayerCommand::Toggle,
+        (Some("s"), Some(seconds)) => {
+            PlayerCommand::Seek(Duration::from_secs_f64(seconds.parse()?))
+        }
+        (Some("v"), Some(percent)) => PlayerCommand::SetVolume(percent.parse()?),
+        (Some("m"), _) => {
+            *muted = !*muted;
+            PlayerCommand::SetMute(*muted)
+        }
+        (Some("d"), device) => PlayerCommand::SetDevice(device.map(str::to_owned)),
+        (Some("i"), _) => return Ok(Typed::Status),
+        (Some("q"), _) => return Ok(Typed::Quit),
+        _ => return Ok(Typed::Unknown),
+    };
+    Ok(Typed::Command(command))
 }

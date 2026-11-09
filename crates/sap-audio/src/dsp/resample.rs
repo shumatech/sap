@@ -133,6 +133,15 @@ impl Resampler {
         u64::try_from((u128::from(frames) * to * 2 + from) / (from * 2)).unwrap_or(u64::MAX)
     }
 
+    /// The output frames still to come for the input fed so far, once it's flushed or more
+    /// follows: where the next input frame's output will start, counted from what's been
+    /// appended.
+    #[must_use]
+    pub fn owed(&self) -> u64 {
+        self.output_frames(self.consumed)
+            .saturating_sub(self.produced)
+    }
+
     /// Resamples `input` (whole frames, interleaved) and appends what's ready to `output`. Up
     /// to a chunk of input is held back until more arrives or the stream is flushed.
     ///
