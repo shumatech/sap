@@ -29,6 +29,7 @@ error   = "#fb4934"
 "list.selected.blur"   = { fg = "accent", bg = "surface" }
 "list.playing"         = { fg = "accent", bold = true }
 "list.marked"          = { bg = "surface" }
+"list.gutter"          = { fg = "accent" }
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { fg = "accent", bold = true }
 "player.title"         = { fg = "accent", bold = true }

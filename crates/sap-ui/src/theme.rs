@@ -95,6 +95,8 @@ style_keys! {
     ListPlaying = "list.playing",
     /// Rows marked for a multi-row action (queue selection).
     ListMarked = "list.marked",
+    /// The `▌` and `▸` marks in a list's gutter.
+    ListGutter = "list.gutter",
     /// Quick-find matches.
     ListMatch = "list.match",
     /// The filter bar's prompt.

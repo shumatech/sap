@@ -1,0 +1,335 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The list behind every pane (DESIGN.md §3.1, §3.6): rows of any height, drawn only where
+//! they're in view, with a gutter that marks the selection.
+//!
+//! - `↑`/`↓` wrap around; `PgUp`/`PgDn` move by the rows in view; `Home`/`End` jump.
+//! - A pinned first row (*All artists*, *All albums*) stays at the top while the rest scrolls.
+//! - The selected row has a `▌` gutter mark and `list.selected` in the focused pane, `▸` and
+//!   `list.selected.blur` otherwise, so color is never the only cue. Marked rows (the queue's
+//!   block selection) get the `▌` mark and `list.marked`.
+
+use std::ops::Range;
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::widgets::StatefulWidget;
+
+use crate::theme::{Icons, StyleKey, Theme};
+
+#[cfg(test)]
+mod tests;
+
+/// What a row needs to draw itself.
+#[derive(Debug, Clone, Copy)]
+pub struct RowContext<'a> {
+    /// The theme.
+    pub theme: &'a Theme,
+    /// The icons.
+    pub icons: &'a Icons,
+    /// Quick-find's matched character positions in [`ListRow::search_text`], to highlight.
+    pub highlights: &'a [u32],
+}
+
+/// One entry in a [`RichList`].
+pub trait ListRow {
+    /// How many lines the entry takes (at least 1).
+    fn height(&self) -> u16;
+
+    /// Draws the entry into `area`, which is [`ListRow::height`] lines tall and starts after the
+    /// gutter. The list adds the selection style afterwards.
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>);
+
+    /// The text quick-find matches, usually the first line's.
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "rows return text they own; the default has none"
+    )]
+    fn search_text(&self) -> &str {
+        ""
+    }
+}
+
+/// Where a list is: the cursor, the first row scrolled into view, and how many rows the last
+/// draw had room for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListState {
+    cursor: usize,
+    offset: usize,
+    page: usize,
+}
+
+impl ListState {
+    /// The cursor's row.
+    #[must_use]
+    pub const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// The first scrolled row in view.
+    #[must_use]
+    pub const fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// Puts the cursor on `index` (kept inside a list of `len`).
+    pub fn select(&mut self, index: usize, len: usize) {
+        self.cursor = index.min(len.saturating_sub(1));
+    }
+
+    /// Up one row, from the first to the last.
+    pub const fn up(&mut self, len: usize) {
+        if len > 0 {
+            self.cursor = if self.cursor == 0 {
+                len - 1
+            } else {
+                self.cursor - 1
+            };
+        }
+    }
+
+    /// Down one row, from the last to the first.
+    pub const fn down(&mut self, len: usize) {
+        if len > 0 {
+            self.cursor = if self.cursor + 1 >= len {
+                0
+            } else {
+                self.cursor + 1
+            };
+        }
+    }
+
+    /// Up by the rows the last draw showed, stopping at the first.
+    pub const fn page_up(&mut self) {
+        self.cursor = self.cursor.saturating_sub(self.page_size());
+    }
+
+    /// Down by the rows the last draw showed, stopping at the last.
+    pub fn page_down(&mut self, len: usize) {
+        self.cursor = (self.cursor + self.page_size()).min(len.saturating_sub(1));
+    }
+
+    /// The first row (the pinned one, if any).
+    pub const fn home(&mut self) {
+        self.cursor = 0;
+    }
+
+    /// The last row.
+    pub const fn end(&mut self, len: usize) {
+        self.cursor = len.saturating_sub(1);
+    }
+
+    const fn page_size(&self) -> usize {
+        if self.page == 0 { 1 } else { self.page }
+    }
+}
+
+/// A row placed in the list's area: its index, its top line and its full height (it may run
+/// past the bottom, and is then clipped).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placed {
+    pub(crate) index: usize,
+    pub(crate) y: u16,
+    pub(crate) height: u16,
+}
+
+/// Scrolls `state` so the cursor row is wholly in view (unless it's taller than the area), and
+/// places the rows in view. Row 0 stays at the top when `pinned`.
+pub(crate) fn layout(
+    state: &mut ListState,
+    len: usize,
+    pinned: bool,
+    area_height: u16,
+    height: impl Fn(usize) -> u16,
+) -> Vec<Placed> {
+    let height = |index| height(index).max(1);
+    if len == 0 || area_height == 0 {
+        state.cursor = 0;
+        state.offset = 0;
+        state.page = 0;
+        return Vec::new();
+    }
+    state.cursor = state.cursor.min(len - 1);
+    let mut placed = Vec::new();
+    let mut top = 0;
+    let first = usize::from(pinned && len > 1);
+    if first == 1 {
+        let pin = height(0).min(area_height);
+        placed.push(Placed {
+            index: 0,
+            y: 0,
+            height: pin,
+        });
+        top = pin;
+    }
+    let room = area_height - top;
+    // Pinned row 0 doesn't scroll; the rest do, from `first`.
+    let mut offset = state.offset.clamp(first, len - 1);
+    if room > 0 {
+        if state.cursor >= first {
+            if state.cursor < offset {
+                offset = state.cursor;
+            }
+            let span = |from: usize, to: usize| -> u32 {
+                (from..=to).map(|index| u32::from(height(index))).sum()
+            };
+            while offset < state.cursor && span(offset, state.cursor) > u32::from(room) {
+                offset += 1;
+            }
+        }
+        // Don't leave room at the bottom while rows above are scrolled out of view.
+        let room = u32::from(room);
+        let mut below = 0;
+        for index in offset..len {
+            below += u32::from(height(index));
+            if below >= room {
+                break;
+            }
+        }
+        while offset > first && below + u32::from(height(offset - 1)) <= room {
+            offset -= 1;
+            below += u32::from(height(offset));
+        }
+    }
+    state.offset = offset;
+    let mut y = top;
+    let mut whole = 0;
+    let mut index = offset;
+    while y < area_height && index < len && room > 0 {
+        let h = height(index);
+        placed.push(Placed {
+            index,
+            y,
+            height: h,
+        });
+        if y + h <= area_height {
+            whole += 1;
+        }
+        y = y.saturating_add(h);
+        index += 1;
+    }
+    state.page = whole.max(1);
+    placed
+}
+
+/// The list widget: draws `rows` with a [`ListState`].
+pub struct RichList<'a, T> {
+    rows: &'a [T],
+    theme: &'a Theme,
+    icons: &'a Icons,
+    focused: bool,
+    pinned: bool,
+    marked: Range<usize>,
+    highlights: Option<&'a dyn Fn(usize) -> Vec<u32>>,
+}
+
+impl<'a, T: ListRow> RichList<'a, T> {
+    /// A list of `rows`.
+    #[must_use]
+    pub const fn new(rows: &'a [T], theme: &'a Theme, icons: &'a Icons) -> Self {
+        Self {
+            rows,
+            theme,
+            icons,
+            focused: false,
+            pinned: false,
+            marked: 0..0,
+            highlights: None,
+        }
+    }
+
+    /// In the focused pane.
+    #[must_use]
+    pub const fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// With row 0 pinned at the top.
+    #[must_use]
+    pub const fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
+        self
+    }
+
+    /// With `rows` marked (a block selection).
+    #[must_use]
+    pub const fn marked(mut self, rows: Range<usize>) -> Self {
+        self.marked = rows;
+        self
+    }
+
+    /// With matched positions to highlight, by row index.
+    #[must_use]
+    pub const fn highlights(mut self, highlights: &'a dyn Fn(usize) -> Vec<u32>) -> Self {
+        self.highlights = Some(highlights);
+        self
+    }
+
+    fn draw_row(&self, row: &T, area: Rect, clip: Rect, buf: &mut Buffer, highlights: &[u32]) {
+        let context = RowContext {
+            theme: self.theme,
+            icons: self.icons,
+            highlights,
+        };
+        if area == clip {
+            row.render(area, buf, &context);
+            return;
+        }
+        // Cut off at the bottom: draw it whole elsewhere and copy the part that shows.
+        let mut scratch = Buffer::empty(Rect { x: 0, y: 0, ..area });
+        row.render(scratch.area, &mut scratch, &context);
+        for dy in 0..clip.height {
+            for dx in 0..clip.width {
+                buf[(clip.x + dx, clip.y + dy)] = scratch[(dx, dy)].clone();
+            }
+        }
+    }
+}
+
+impl<T: ListRow> StatefulWidget for RichList<'_, T> {
+    type State = ListState;
+
+    fn render(self, area: Rect, buf: &mut Buffer, state: &mut ListState) {
+        let rows = self.rows;
+        let placed = layout(state, rows.len(), self.pinned, area.height, |index| {
+            rows[index].height()
+        });
+        if area.width < 2 {
+            return;
+        }
+        let gutter = self.theme.style(StyleKey::ListGutter);
+        for Placed { index, y, height } in placed {
+            let row = &rows[index];
+            let full = Rect::new(area.x + 1, area.y + y, area.width - 1, height);
+            let clip = full.intersection(area);
+            let highlights = self.highlights.map(|find| find(index)).unwrap_or_default();
+            self.draw_row(row, full, clip, buf, &highlights);
+            let selected = index == state.cursor;
+            let marked = self.marked.contains(&index);
+            let (mark, style) = match (selected, self.focused) {
+                (true, true) => (self.icons.selected, Some(StyleKey::ListSelected)),
+                (true, false) => (self.icons.selected_blur, Some(StyleKey::ListSelectedBlur)),
+                (false, _) if marked => (self.icons.selected, Some(StyleKey::ListMarked)),
+                (false, _) => ("", None),
+            };
+            if let Some(key) = style {
+                buf.set_style(clip, self.theme.style(key));
+            }
+            if style.is_none() {
+                continue;
+            }
+            for line in clip.top()..clip.bottom() {
+                // `▸` marks the row's first line; `▌` runs down all of them.
+                if mark == self.icons.selected_blur && line != clip.top() {
+                    continue;
+                }
+                let cell = &mut buf[(area.x, line)];
+                cell.set_symbol(mark);
+                cell.set_style(gutter.remove_modifier(Modifier::REVERSED));
+            }
+        }
+    }
+}

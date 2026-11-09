@@ -1,0 +1,159 @@
+---
+source: crates/sap-ui/src/widgets/rich_list/tests.rs
+expression: out
+---
+default: focused, 3-line rows
+│ Entry 1        │
+│ detail 1       │
+│ detail 2       │
+│▌Entry 2        │
+│▌detail 1       │
+│▌detail 2       │
+│ Entry 3        │
+│................│
+│.aaaaaaaa.......│
+│.aaaaaaaa.......│
+│bccccccccccccccc│
+│bddddddddccccccc│
+│bddddddddccccccc│
+│................│
+a: dim
+b: fg Cyan
+c: fg Cyan, reversed
+d: fg Cyan, dim, reversed
+default: unfocused
+│ Entry 1        │
+│ detail 1       │
+│ detail 2       │
+│▸Entry 2        │
+│ detail 1       │
+│ detail 2       │
+│ Entry 3        │
+│................│
+│.aaaaaaaa.......│
+│.aaaaaaaa.......│
+│bbbbbbbbbbbbbbbb│
+│.ccccccccbbbbbbb│
+│.ccccccccbbbbbbb│
+│................│
+a: dim
+b: fg Cyan
+c: fg Cyan, dim
+default: marked rows 3–5, cursor on 4
+│ Entry 0        │
+│ Entry 1        │
+│ Entry 2        │
+│▌Entry 3        │
+│▌Entry 4        │
+│▌Entry 5        │
+│................│
+│................│
+│................│
+│aaaaaaaaaaaaaaaa│
+│abbbbbbbbbbbbbbb│
+│aaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, reversed
+mono: focused, 3-line rows
+│ Entry 1        │
+│ detail 1       │
+│ detail 2       │
+│▌Entry 2        │
+│▌detail 1       │
+│▌detail 2       │
+│ Entry 3        │
+│................│
+│.aaaaaaaa.......│
+│.aaaaaaaa.......│
+│bccccccccccccccc│
+│bddddddddccccccc│
+│bddddddddccccccc│
+│................│
+a: dim
+b: bold
+c: reversed
+d: dim, reversed
+mono: unfocused
+│ Entry 1        │
+│ detail 1       │
+│ detail 2       │
+│▸Entry 2        │
+│ detail 1       │
+│ detail 2       │
+│ Entry 3        │
+│................│
+│.aaaaaaaa.......│
+│.aaaaaaaa.......│
+│bbbbbbbbbbbbbbbb│
+│.ccccccccbbbbbbb│
+│.ccccccccbbbbbbb│
+│................│
+a: dim
+b: bold
+c: bold, dim
+mono: marked rows 3–5, cursor on 4
+│ Entry 0        │
+│ Entry 1        │
+│ Entry 2        │
+│▌Entry 3        │
+│▌Entry 4        │
+│▌Entry 5        │
+│................│
+│................│
+│................│
+│aaaaaaaaaaaaaaaa│
+│abbbbbbbbbbbbbbb│
+│aaaaaaaaaaaaaaaa│
+a: bold
+b: reversed
+pinned, scrolled to the end
+│ Entry 0        │
+│ detail 1       │
+│ detail 2       │
+│▌Entry 7        │
+│▌detail 1       │
+│▌detail 2       │
+│                │
+│                │
+│................│
+│.aaaaaaaa.......│
+│.aaaaaaaa.......│
+│bccccccccccccccc│
+│bddddddddccccccc│
+│bddddddddccccccc│
+│................│
+│................│
+a: dim
+b: fg Cyan
+c: fg Cyan, reversed
+d: fg Cyan, dim, reversed
+the last row cut off
+│▌Entry 0        │
+│▌detail 1       │
+│▌detail 2       │
+│ Entry 1        │
+│ detail 1       │
+│abbbbbbbbbbbbbbb│
+│accccccccbbbbbbb│
+│accccccccbbbbbbb│
+│................│
+│.dddddddd.......│
+a: fg Cyan
+b: fg Cyan, reversed
+c: fg Cyan, dim, reversed
+d: dim
+narrow
+│▌Ent│
+│▌det│
+│▌det│
+│abbb│
+│accc│
+│accc│
+a: fg Cyan
+b: fg Cyan, reversed
+c: fg Cyan, dim, reversed
+empty
+│        │
+│        │
+│........│
+│........│

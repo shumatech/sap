@@ -21,6 +21,7 @@ name = "mono"
 "list.selected.blur"   = { bold = true, reverse = false }
 "list.playing"         = { bold = true }
 "list.marked"          = { bold = true }
+"list.gutter"          = { bold = true }
 "list.match"           = { underline = true }
 "filter.prompt"        = { bold = true }
 "player.title"         = { bold = true }
