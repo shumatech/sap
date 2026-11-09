@@ -1,0 +1,560 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The player (DESIGN.md §3.4): artwork, what's playing, the status, and the position bar.
+//!
+//! ```text
+//!  ▓▓▓▓▓▓▓▓  Comfortably Numb                                      ▶  3/12   ⟳ all   vol 70%
+//!  ▓▓▓▓▓▓▓▓  Pink Floyd  ·  The Wall
+//!  ▓▓▓▓▓▓▓▓  Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k
+//!  ▓▓▓▓▓▓▓▓  2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23
+//! ```
+//!
+//! A missing field is left out with its separator, never shown as "Unknown". An untagged file
+//! shows its file name as the title and its directory as the album. Below 40 columns the
+//! artwork column goes (§3.13).
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::widgets::Widget;
+use sap_core::model::{ArtKey, GenericArt, Track};
+use sap_core::queue::RepeatMode;
+use sap_core::status::{PlayState, PlayerStatus};
+use sap_core::text::{ellipsize_end, fmt_duration, width};
+
+use super::progress::{ProgressBar, ProgressStyle};
+use crate::graphics::ArtPainter;
+use crate::theme::{Icons, StyleKey, Theme};
+
+#[cfg(test)]
+mod tests;
+
+/// The player's layout (`player.layout`, `Ctrl-P`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlayerLayout {
+    /// 4 lines, several fields to a line.
+    #[default]
+    Compact,
+    /// 8 lines, one field to a line, with a status column.
+    Expanded,
+}
+
+impl PlayerLayout {
+    /// How many lines it takes.
+    #[must_use]
+    pub const fn rows(self) -> u16 {
+        match self {
+            Self::Compact => 4,
+            Self::Expanded => 8,
+        }
+    }
+}
+
+/// What the time on the right of the position bar shows (`player.time_right`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TimeRight {
+    /// The track's length.
+    #[default]
+    Total,
+    /// The time left, as `-3:42`.
+    Remaining,
+}
+
+/// The track loaded in the player.
+#[derive(Debug, Clone, Copy)]
+pub struct NowPlaying<'a> {
+    /// The track.
+    pub track: &'a Track,
+    /// Its artwork.
+    pub art: &'a ArtKey,
+    /// Its place in the queue: 1-based, and the queue's length.
+    pub position: Option<(usize, usize)>,
+}
+
+/// How much of the title the compact status makes room for before it gives up parts.
+const TITLE_ROOM: u16 = 20;
+
+/// Below this width the artwork column is left out.
+const ART_MIN_WIDTH: u16 = 40;
+
+/// The generic image next to "Nothing playing".
+const IDLE_ART: ArtKey = ArtKey::Generic(GenericArt::Album);
+
+/// The player panel.
+pub struct PlayerPanel<'a> {
+    now: Option<NowPlaying<'a>>,
+    status: &'a PlayerStatus,
+    repeat: RepeatMode,
+    layout: PlayerLayout,
+    time_right: TimeRight,
+    progress: ProgressStyle,
+    theme: &'a Theme,
+    icons: &'a Icons,
+    art: Option<&'a ArtPainter<'a>>,
+    idle_keys: (&'a str, &'a str),
+}
+
+impl<'a> PlayerPanel<'a> {
+    /// The player for `status`, showing `now` (nothing playing without it).
+    #[must_use]
+    pub const fn new(
+        now: Option<NowPlaying<'a>>,
+        status: &'a PlayerStatus,
+        theme: &'a Theme,
+        icons: &'a Icons,
+    ) -> Self {
+        Self {
+            now,
+            status,
+            repeat: RepeatMode::Off,
+            layout: PlayerLayout::Compact,
+            time_right: TimeRight::Total,
+            progress: ProgressStyle::Dots,
+            theme,
+            icons,
+            art: None,
+            idle_keys: ("1", "2"),
+        }
+    }
+
+    /// With the repeat mode (shown only when on).
+    #[must_use]
+    pub const fn repeat(mut self, repeat: RepeatMode) -> Self {
+        self.repeat = repeat;
+        self
+    }
+
+    /// In `layout`.
+    #[must_use]
+    pub const fn layout(mut self, layout: PlayerLayout) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    /// With `time_right` after the bar.
+    #[must_use]
+    pub const fn time_right(mut self, time_right: TimeRight) -> Self {
+        self.time_right = time_right;
+        self
+    }
+
+    /// Drawing the bar in `style`.
+    #[must_use]
+    pub const fn progress_style(mut self, style: ProgressStyle) -> Self {
+        self.progress = style;
+        self
+    }
+
+    /// With artwork from `painter` (none without it).
+    #[must_use]
+    pub const fn artwork(mut self, painter: &'a ArtPainter<'a>) -> Self {
+        self.art = Some(painter);
+        self
+    }
+
+    /// The keys that show the Library and the Queue, for the "nothing playing" hint.
+    #[must_use]
+    pub const fn idle_keys(mut self, library: &'a str, queue: &'a str) -> Self {
+        self.idle_keys = (library, queue);
+        self
+    }
+
+    fn style(&self, key: StyleKey) -> Style {
+        self.theme.style(key)
+    }
+
+    /// The artwork column's width, if it's shown.
+    fn art_cols(&self, area: Rect) -> Option<u16> {
+        let painter = self.art?;
+        if !painter.shows_artwork() || area.width < ART_MIN_WIDTH {
+            return None;
+        }
+        Some(painter.cols(self.layout.rows().min(area.height)))
+    }
+
+    fn state_icon(&self) -> &'a str {
+        match self.status.state {
+            PlayState::Playing => self.icons.playing,
+            PlayState::Paused => self.icons.paused,
+            PlayState::Stopped => self.icons.stopped,
+        }
+    }
+
+    fn volume(&self) -> String {
+        if self.status.muted {
+            "mute".to_owned()
+        } else {
+            format!("vol {}%", self.status.volume)
+        }
+    }
+
+    /// The compact status, `▶  3/12   ⟳ all   vol 70%`, giving up parts until the title has
+    /// `title_room` columns: the volume first, then repeat, then the queue position.
+    fn compact_status(&self, now: &NowPlaying<'_>, width: u16, title_room: u16) -> String {
+        let position = now.position.map(|(index, len)| format!("  {index}/{len}"));
+        let repeat = match self.repeat {
+            RepeatMode::Off => None,
+            RepeatMode::All => Some(format!("{} all", self.icons.repeat)),
+            RepeatMode::One => Some(format!("{} one", self.icons.repeat)),
+        };
+        let mut volume = Some(self.volume());
+        let mut repeat = repeat;
+        let mut position = position;
+        loop {
+            let mut state = self.state_icon().to_owned();
+            state.push_str(position.as_deref().unwrap_or(""));
+            let parts: Vec<&str> = [Some(state.as_str()), repeat.as_deref(), volume.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            let status = parts.join("   ");
+            if width.saturating_sub(text_width(&status) + 2) >= title_room {
+                return status;
+            }
+            if volume.take().is_none() && repeat.take().is_none() && position.take().is_none() {
+                return status;
+            }
+        }
+    }
+
+    /// The expanded status column, one entry a line.
+    fn expanded_status(&self, now: &NowPlaying<'_>) -> Vec<String> {
+        let state = match self.status.state {
+            PlayState::Playing => "Playing",
+            PlayState::Paused => "Paused",
+            PlayState::Stopped => "Stopped",
+        };
+        let mut lines = vec![format!("{} {state}", self.state_icon())];
+        lines.extend(now.position.map(|(index, len)| format!("{index} of {len}")));
+        match self.repeat {
+            RepeatMode::Off => {}
+            RepeatMode::All => lines.push(format!("{} Repeat all", self.icons.repeat)),
+            RepeatMode::One => lines.push(format!("{} Repeat one", self.icons.repeat)),
+        }
+        lines.push(self.volume());
+        lines
+    }
+
+    /// The position line: `2:41 ━━━━●···· 6:23`, or just the elapsed time when the length isn't
+    /// known.
+    fn render_progress(&self, area: Rect, buf: &mut Buffer) {
+        let label = self.style(StyleKey::PlayerLabel);
+        let elapsed = fmt_duration(self.status.position);
+        let Some(duration) = self.status.duration.filter(|duration| !duration.is_zero()) else {
+            buf.set_stringn(area.x, area.y, &elapsed, usize::from(area.width), label);
+            return;
+        };
+        let right = match self.time_right {
+            TimeRight::Total => fmt_duration(duration),
+            TimeRight::Remaining => {
+                format!(
+                    "-{}",
+                    fmt_duration(duration.saturating_sub(self.status.position))
+                )
+            }
+        };
+        let left_width = text_width(&elapsed) + 1;
+        let right_width = text_width(&right) + 1;
+        if area.width < left_width + right_width + 2 {
+            buf.set_stringn(area.x, area.y, &elapsed, usize::from(area.width), label);
+            return;
+        }
+        buf.set_string(area.x, area.y, &elapsed, label);
+        let bar = Rect::new(
+            area.x + left_width,
+            area.y,
+            area.width - left_width - right_width,
+            1,
+        );
+        let ratio = self.status.position.as_secs_f64() / duration.as_secs_f64();
+        ProgressBar::new(ratio, self.progress, self.theme)
+            .knob(true)
+            .paused(self.status.state == PlayState::Paused)
+            .render(bar, buf);
+        buf.set_string(bar.right() + 1, area.y, &right, label);
+    }
+
+    fn render_compact(&self, now: &NowPlaying<'_>, text: Rect, buf: &mut Buffer) {
+        let track = now.track;
+        let title = track.display_title();
+        let wanted = text_width(&title).min(TITLE_ROOM);
+        let status = self.compact_status(now, text.width, wanted);
+        let status_width = text_width(&status);
+        let title_room = text.width.saturating_sub(status_width + 2);
+        put(
+            buf,
+            text.x,
+            text.y,
+            &title,
+            title_room,
+            self.style(StyleKey::PlayerTitle),
+        );
+        if status_width <= text.width {
+            put(
+                buf,
+                text.right() - status_width,
+                text.y,
+                &status,
+                status_width,
+                self.style(StyleKey::PlayerStatus),
+            );
+        }
+        if text.height > 1 {
+            let artist = track.artist.as_deref().or(track.album_artist.as_deref());
+            let album = track.display_album();
+            let mut x = text.x;
+            let mut room = text.width;
+            if let Some(artist) = artist {
+                let drawn = put(
+                    buf,
+                    x,
+                    text.y + 1,
+                    artist,
+                    room,
+                    self.style(StyleKey::PlayerArtist),
+                );
+                x += drawn;
+                room -= drawn;
+            }
+            if let Some(album) = album {
+                let separator = if artist.is_some() { "  ·  " } else { "" };
+                let drawn = put(
+                    buf,
+                    x,
+                    text.y + 1,
+                    separator,
+                    room,
+                    self.style(StyleKey::PlayerLabel),
+                );
+                put(
+                    buf,
+                    x + drawn,
+                    text.y + 1,
+                    &album,
+                    room - drawn,
+                    self.style(StyleKey::PlayerAlbum),
+                );
+            }
+        }
+        if text.height > 2 {
+            put(
+                buf,
+                text.x,
+                text.y + 2,
+                &compact_details(track),
+                text.width,
+                self.style(StyleKey::PlayerLabel),
+            );
+        }
+        if text.height > 3 {
+            self.render_progress(
+                Rect {
+                    y: text.y + 3,
+                    height: 1,
+                    ..text
+                },
+                buf,
+            );
+        }
+    }
+
+    fn render_expanded(&self, now: &NowPlaying<'_>, text: Rect, buf: &mut Buffer) {
+        let track = now.track;
+        let status = self.expanded_status(now);
+        let label_style = self.style(StyleKey::PlayerLabel);
+        let mut lines: Vec<(Option<&str>, String, StyleKey)> = vec![(
+            None,
+            track.display_title().into_owned(),
+            StyleKey::PlayerTitle,
+        )];
+        if let Some(artist) = track.artist.as_deref().or(track.album_artist.as_deref()) {
+            lines.push((None, artist.to_owned(), StyleKey::PlayerArtist));
+        }
+        if let Some(album) = track.display_album() {
+            lines.push((None, album.into_owned(), StyleKey::PlayerAlbum));
+        }
+        if let Some(number) = track_line(track) {
+            lines.push((Some("Track"), number, StyleKey::Text));
+        }
+        if let Some(year) = track.year {
+            lines.push((Some("Year"), year.to_string(), StyleKey::Text));
+        }
+        if let Some(genre) = &track.genre {
+            lines.push((Some("Genre"), genre.clone(), StyleKey::Text));
+        }
+        lines.push((Some("Format"), track.audio.long(), StyleKey::Text));
+        // The last line is the position bar.
+        let field_rows = usize::from(text.height.saturating_sub(1));
+        for (row, (label, value, key)) in lines.iter().take(field_rows).enumerate() {
+            let y = text.y + u16::try_from(row).unwrap_or(0);
+            let status = status.get(row).map_or("", String::as_str);
+            let status_width = text_width(status);
+            let room = text.width.saturating_sub(if status.is_empty() {
+                0
+            } else {
+                status_width + 2
+            });
+            let mut x = text.x;
+            let mut left = room;
+            if let Some(label) = label {
+                let drawn = put(buf, x, y, &format!("{label:<8}"), left, label_style);
+                x += drawn;
+                left -= drawn;
+            }
+            put(buf, x, y, value, left, self.style(*key));
+            if !status.is_empty() && status_width <= text.width {
+                put(
+                    buf,
+                    text.right() - status_width,
+                    y,
+                    status,
+                    status_width,
+                    self.style(StyleKey::PlayerStatus),
+                );
+            }
+        }
+        // Status lines past the fields (a track with few tags).
+        let first = lines.len().min(field_rows);
+        for (row, entry) in status.iter().enumerate().take(field_rows).skip(first) {
+            let y = text.y + u16::try_from(row).unwrap_or(0);
+            let status_width = text_width(entry);
+            if status_width <= text.width {
+                put(
+                    buf,
+                    text.right() - status_width,
+                    y,
+                    entry,
+                    status_width,
+                    self.style(StyleKey::PlayerStatus),
+                );
+            }
+        }
+        if text.height > 1 {
+            self.render_progress(
+                Rect {
+                    y: text.bottom() - 1,
+                    height: 1,
+                    ..text
+                },
+                buf,
+            );
+        }
+    }
+
+    fn render_idle(&self, text: Rect, buf: &mut Buffer) {
+        let (library, queue) = self.idle_keys;
+        let message = format!(
+            "{} Nothing playing — press {library} to browse or {queue} for the queue",
+            self.icons.stopped
+        );
+        put(
+            buf,
+            text.x,
+            text.y,
+            &message,
+            text.width,
+            self.style(StyleKey::TextDim),
+        );
+    }
+}
+
+impl Widget for PlayerPanel<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let area = Rect {
+            height: area.height.min(self.layout.rows()),
+            ..area
+        };
+        if area.width < 3 || area.is_empty() {
+            return;
+        }
+        let mut text = Rect {
+            x: area.x + 1,
+            width: area.width - 2,
+            ..area
+        };
+        if let (Some(cols), Some(painter)) = (self.art_cols(area), self.art) {
+            let gap = match self.layout {
+                PlayerLayout::Compact => 2,
+                PlayerLayout::Expanded => 3,
+            };
+            if cols + gap < text.width {
+                let art = Rect {
+                    width: cols,
+                    ..text
+                };
+                let key = self.now.map_or(&IDLE_ART, |now| now.art);
+                painter.draw(art, buf, key);
+                text.x += cols + gap;
+                text.width -= cols + gap;
+            }
+        }
+        match &self.now {
+            None => self.render_idle(text, buf),
+            Some(now) => match self.layout {
+                PlayerLayout::Compact => self.render_compact(now, text, buf),
+                PlayerLayout::Expanded => self.render_expanded(now, text, buf),
+            },
+        }
+    }
+}
+
+/// `Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k`, without what's missing.
+fn compact_details(track: &Track) -> String {
+    let mut number = Vec::new();
+    if let Some(disc) = shown_disc(track) {
+        number.push(format!("Disc {disc}"));
+    }
+    if let Some(track_no) = track.track_no {
+        number.push(format!("Track {track_no}"));
+    }
+    let groups: Vec<String> = [
+        (!number.is_empty()).then(|| number.join(" · ")),
+        track.year.map(|year| year.to_string()),
+        track.genre.clone(),
+        Some(track.audio.short()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|group| !group.is_empty())
+    .collect();
+    groups.join("  ·  ")
+}
+
+/// `6 of 13   (Disc 2 of 2)`, without what's missing.
+fn track_line(track: &Track) -> Option<String> {
+    let number = track.track_no.map(|track_no| match track.track_total {
+        Some(total) => format!("{track_no} of {total}"),
+        None => track_no.to_string(),
+    });
+    let disc = shown_disc(track).map(|disc| match track.disc_total {
+        Some(total) => format!("(Disc {disc} of {total})"),
+        None => format!("(Disc {disc})"),
+    });
+    match (number, disc) {
+        (Some(number), Some(disc)) => Some(format!("{number}   {disc}")),
+        (Some(number), None) => Some(number),
+        (None, disc) => disc,
+    }
+}
+
+/// The disc number, when there's more than one disc.
+fn shown_disc(track: &Track) -> Option<u32> {
+    let disc = track.disc_no?;
+    let several = track.disc_total.map_or(disc > 1, |total| total > 1);
+    several.then_some(disc)
+}
+
+fn text_width(text: &str) -> u16 {
+    u16::try_from(width(text)).unwrap_or(u16::MAX)
+}
+
+/// Draws `text` at (`x`, `y`), cut to `room` columns with an ellipsis. Returns the columns used.
+fn put(buf: &mut Buffer, x: u16, y: u16, text: &str, room: u16, style: Style) -> u16 {
+    if room == 0 {
+        return 0;
+    }
+    let text = ellipsize_end(text, usize::from(room));
+    let (end, _) = buf.set_stringn(x, y, &text, usize::from(room), style);
+    end - x
+}

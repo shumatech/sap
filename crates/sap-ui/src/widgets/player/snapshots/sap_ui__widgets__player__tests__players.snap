@@ -1,0 +1,156 @@
+---
+source: crates/sap-ui/src/widgets/player/tests.rs
+expression: out
+---
+compact, blocks art
+│           Comfortably Numb                                           ▶  3/12   ⟳ all   vol 70% │
+│           Pink Floyd  ·  The Wall                                                              │
+│           Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k                     │
+│           2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●·········································· 6:23 │
+│.aaaaaaaa..bbbbbbbbbbbbbbbb.....................................................................│
+│.aaaaaaaa..ccccccccccddddd......................................................................│
+│.aaaaaaaa..dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.....................│
+│.aaaaaaaa..dddd.eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeecdddddddddddddddddddddddddddddddddddddddddd.dddd.│
+a: fg #DC1E1E, bg #DC1E1E
+b: fg Cyan, bold
+c: bold
+d: dim
+e: fg Cyan
+expanded, blocks art
+│                    Comfortably Numb                                                  ▶ Playing │
+│                    Pink Floyd                                                          3 of 12 │
+│                    The Wall                                                       ⟳ Repeat all │
+│                    Track   6 of 13   (Disc 2 of 2)                                     vol 70% │
+│                    Year    1979                                                                │
+│                    Genre   Progressive Rock                                                    │
+│                    Format  FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps                      │
+│                    2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━●····································· 6:23 │
+│.aaaaaaaaaaaaaaaa...bbbbbbbbbbbbbbbb............................................................│
+│.aaaaaaaaaaaaaaaa...cccccccccc..................................................................│
+│.aaaaaaaaaaaaaaaa...............................................................................│
+│.aaaaaaaaaaaaaaaa...dddddddd....................................................................│
+│.aaaaaaaaaaaaaaaa...dddddddd....................................................................│
+│.aaaaaaaaaaaaaaaa...dddddddd....................................................................│
+│.aaaaaaaaaaaaaaaa...dddddddd....................................................................│
+│.aaaaaaaaaaaaaaaa...dddd.eeeeeeeeeeeeeeeeeeeeeeeeeeecddddddddddddddddddddddddddddddddddddd.dddd.│
+a: fg #DC1E1E, bg #DC1E1E
+b: fg Cyan, bold
+c: bold
+d: dim
+e: fg Cyan
+paused, ASCII art, repeat off, muted, time left
+│ ╭──────╮  Comfortably Numb                                                      ‖  3/12   mute │
+│ │  ♪♫  │  Pink Floyd  ·  The Wall                                                              │
+│ │      │  Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k                     │
+│ ╰──────╯  2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●·········································· -3:42 │
+│.aaaaaaaa..bbbbbbbbbbbbbbbb.....................................................................│
+│.a..aa..a..ccccccccccaaaaa......................................................................│
+│.a......a..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.....................│
+│.aaaaaaaa..aaaa.ddddddddddddddddddddddddddddddeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaa.│
+a: dim
+b: fg Cyan, bold
+c: bold
+d: fg Cyan
+e: fg Yellow, bold
+no art, repeat one
+│ Comfortably Numb                                     ▶  3/12   ⟳ one   vol 70% │
+│ Pink Floyd  ·  The Wall                                                        │
+│ Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k               │
+│ 2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23 │
+│.aaaaaaaaaaaaaaaa...............................................................│
+│.bbbbbbbbbbccccc................................................................│
+│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...............│
+│.cccc.ddddddddddddddddddddddddddddbccccccccccccccccccccccccccccccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+nothing playing
+│   ▁▁▁▁    ■ Nothing playing — press 1 to browse or 2 for the queue                             │
+│ 🬝🬂▇🬎🬎▇🬂🬏                                                                                       │
+│ 🬁🬎▁🬂🬂▁🬎🬀                                                                                       │
+│   ▇▇▇▏                                                                                         │
+│.aaabbaaa..cccccccccccccccccccccccccccccccccccccccccccccccccccccccc.............................│
+│.defggfeh.......................................................................................│
+│.hijkkjih.......................................................................................│
+│.aaallaaa.......................................................................................│
+a: fg #2A2A30, bg #2A2A30
+b: fg #38383F, bg #2A2A30
+c: dim
+d: fg #2A2A30, bg #34343B
+e: fg #2F2F35, bg #4A4A53
+f: fg #4D4D57, bg #3C3C44
+g: fg #4D4D57, bg #676772
+h: fg #34343B, bg #2A2A30
+i: fg #4A4A53, bg #2F2F35
+j: fg #3C3C44, bg #4D4D57
+k: fg #676772, bg #4D4D57
+l: fg #2A2A30, bg #38383F
+long names
+│           Shine On You Crazy D…  ▶  3/12   ⟳ all   vol 70% │
+│           Pink Floyd with the London Symphony Orchestra a… │
+│           Disc 2 · Track 6  ·  1979  ·  Progressive Rock…  │
+│           2:41 ━━━━━━━━━━━━━━━●······················ 6:23 │
+│.aaaaaaaa..bbbbbbbbbbbbbbbbbbbbb............................│
+│.aaaaaaaa..cccccccccccccccccccccccccccccccccccccccccccccccc.│
+│.aaaaaaaa..ddddddddddddddddddddddddddddddddddddddddddddddd..│
+│.aaaaaaaa..dddd.eeeeeeeeeeeeeeecdddddddddddddddddddddd.dddd.│
+a: fg #DC1E1E, bg #DC1E1E
+b: fg Cyan, bold
+c: bold
+d: dim
+e: fg Cyan
+narrow: no art column
+│ Comfortably Numb   ▶  3/12   ⟳ all │
+│ Pink Floyd  ·  The Wall            │
+│ Disc 2 · Track 6  ·  1979  ·  Pro… │
+│ 2:41 ━━━━━━━━━━●············· 6:23 │
+│.aaaaaaaaaaaaaaaa...................│
+│.bbbbbbbbbbccccc....................│
+│.cccccccccccccccccccccccccccccccccc.│
+│.cccc.ddddddddddbccccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+stopped, expanded, few tags
+│ Song                                             ■ Stopped │
+│ x                                                  3 of 12 │
+│ Format  Vorbis                                ⟳ Repeat all │
+│                                                    vol 70% │
+│                                                            │
+│                                                            │
+│                                                            │
+│ 2:41 ━━━━━━━━━━━━━━━━━━━━●··························· 6:23 │
+│.aaaa.......................................................│
+│............................................................│
+│.bbbbbbbb...................................................│
+│............................................................│
+│............................................................│
+│............................................................│
+│............................................................│
+│.bbbb.ccccccccccccccccccccdbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold
+mono, paused, expanded
+│ ╭──────────────╮   Comfortably Numb                                                   ‖ Paused │
+│ │              │   Pink Floyd                                                          3 of 12 │
+│ │              │   The Wall                                                       ⟳ Repeat all │
+│ │      ♪♫      │   Track   6 of 13   (Disc 2 of 2)                                     vol 70% │
+│ │              │   Year    1979                                                                │
+│ │              │   Genre   Progressive Rock                                                    │
+│ │              │   Format  FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps                      │
+│ ╰──────────────╯   2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━●····································· 6:23 │
+│.aaaaaaaaaaaaaaaa...bbbbbbbbbbbbbbbb............................................................│
+│.a..............a...bbbbbbbbbb..................................................................│
+│.a..............a...............................................................................│
+│.a......aa......a...aaaaaaaa....................................................................│
+│.a..............a...aaaaaaaa....................................................................│
+│.a..............a...aaaaaaaa....................................................................│
+│.a..............a...aaaaaaaa....................................................................│
+│.aaaaaaaaaaaaaaaa...aaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaacaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaa.│
+a: dim
+b: bold
+c: reversed

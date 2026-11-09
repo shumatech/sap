@@ -5,6 +5,7 @@
 //! [`Theme`](crate::theme::Theme)'s styles.
 
 mod help_bar;
+mod player;
 mod progress;
 mod quick_find;
 mod rich_list;
@@ -14,6 +15,7 @@ mod tests;
 mod text_field;
 
 pub use help_bar::{HelpBar, NARROW_ITEMS, NARROW_WIDTH};
+pub use player::{NowPlaying, PlayerLayout, PlayerPanel, TimeRight};
 pub use progress::{ProgressBar, ProgressStyle};
 pub use quick_find::{QuickFind, highlighted};
 pub use rich_list::{ListRow, ListState, RichList, RowContext};
