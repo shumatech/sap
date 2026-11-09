@@ -1,0 +1,92 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The glyphs that mark state (`ui.icons`, DESIGN.md §3.4): play state, repeat, scanning and the
+//! row marks in lists.
+
+/// Which glyphs to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconSet {
+    /// Unicode symbols that most fonts have.
+    #[default]
+    Unicode,
+    /// Plain ASCII, for limited fonts.
+    Ascii,
+    /// Nerd Font glyphs for the play state, repeat and scanning. They need a Nerd Font, and the
+    /// "Mono" variant keeps them one cell wide.
+    Nerd,
+}
+
+/// The glyphs for one [`IconSet`]. Each is one cell wide, except the ASCII play states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Icons {
+    /// Playing.
+    pub playing: &'static str,
+    /// Paused.
+    pub paused: &'static str,
+    /// Stopped.
+    pub stopped: &'static str,
+    /// Repeat is on (followed by `all` or `one`).
+    pub repeat: &'static str,
+    /// A source is being scanned.
+    pub scanning: &'static str,
+    /// The gutter mark of the selected row in the focused pane, and of marked rows.
+    pub selected: &'static str,
+    /// The selected row in an unfocused pane.
+    pub selected_blur: &'static str,
+    /// Between the parts of a breadcrumb (`Pink Floyd › Wish You Were Here`).
+    pub breadcrumb: &'static str,
+}
+
+impl Icons {
+    /// The Unicode set.
+    pub const UNICODE: Self = Self {
+        playing: "▶",
+        paused: "‖",
+        stopped: "■",
+        repeat: "⟳",
+        scanning: "⟳",
+        selected: "▌",
+        selected_blur: "▸",
+        breadcrumb: "›",
+    };
+
+    /// The ASCII set.
+    pub const ASCII: Self = Self {
+        playing: ">",
+        paused: "||",
+        stopped: "[]",
+        repeat: "@",
+        scanning: "*",
+        selected: "|",
+        selected_blur: ">",
+        breadcrumb: ">",
+    };
+
+    /// The Nerd Font set: Font Awesome play, pause, stop, repeat and refresh, with the Unicode
+    /// row marks.
+    pub const NERD: Self = Self {
+        playing: "\u{f04b}",
+        paused: "\u{f04c}",
+        stopped: "\u{f04d}",
+        repeat: "\u{f01e}",
+        scanning: "\u{f021}",
+        ..Self::UNICODE
+    };
+
+    /// The glyphs for `set`.
+    #[must_use]
+    pub const fn new(set: IconSet) -> Self {
+        match set {
+            IconSet::Unicode => Self::UNICODE,
+            IconSet::Ascii => Self::ASCII,
+            IconSet::Nerd => Self::NERD,
+        }
+    }
+}
+
+impl Default for Icons {
+    fn default() -> Self {
+        Self::UNICODE
+    }
+}

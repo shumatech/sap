@@ -1,0 +1,48 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# The palette is Solarized light (https://ethanschoonover.com/solarized): base3, base00,
+# blue, base1, base2, yellow and red.
+name = "solarized-light"
+
+[palette]
+bg      = "#fdf6e3"
+fg      = "#657b83"
+accent  = "#268bd2"
+dim     = "#93a1a1"
+surface = "#eee8d5"
+warn    = "#b58900"
+error   = "#dc322f"
+
+[styles]
+"text"                 = { fg = "fg", bg = "bg" }
+"text.dim"             = { fg = "dim" }
+"text.error"           = { fg = "error" }
+"tab.active"           = { fg = "accent", bold = true }
+"tab.inactive"         = { fg = "dim" }
+"tab.status"           = { fg = "dim" }
+"border"               = { fg = "dim" }
+"border.focused"       = { fg = "accent" }
+"pane.title"           = { fg = "fg", bold = true }
+"list.secondary"       = { fg = "dim" }
+"list.selected"        = { fg = "bg", bg = "accent" }
+"list.selected.blur"   = { fg = "accent", bg = "surface" }
+"list.playing"         = { fg = "accent", bold = true }
+"list.marked"          = { bg = "surface" }
+"list.match"           = { fg = "warn", underline = true }
+"filter.prompt"        = { fg = "accent", bold = true }
+"player.title"         = { fg = "accent", bold = true }
+"player.artist"        = { fg = "fg", bold = true }
+"player.album"         = { fg = "fg" }
+"player.label"         = { fg = "dim" }
+"player.status"        = { fg = "fg" }
+"progress.filled"      = { fg = "accent" }
+"progress.empty"       = { fg = "dim" }
+"progress.knob"        = { fg = "fg", bold = true }
+"progress.knob.paused" = { fg = "warn", bold = true }
+"help.key"             = { fg = "accent", bold = true }
+"help.text"            = { fg = "dim" }
+"toast"                = { fg = "fg", bg = "surface" }
+"toast.error"          = { fg = "error", bg = "surface" }
+"overlay.border"       = { fg = "accent" }
+"overlay.title"        = { fg = "fg", bold = true }

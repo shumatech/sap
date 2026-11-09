@@ -1,0 +1,40 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# No color at all: bold, dim and reverse only. NO_COLOR picks this theme. Progress bars draw the
+# filled part dim and the knob at full intensity, so the `blocks` knob still shows, and a paused
+# knob is reversed.
+name = "mono"
+
+[styles]
+"text"                 = {}
+"text.dim"             = { dim = true }
+"text.error"           = { bold = true }
+"tab.active"           = { bold = true, reverse = true }
+"tab.inactive"         = {}
+"tab.status"           = { dim = true }
+"border"               = { dim = true }
+"border.focused"       = { bold = true }
+"pane.title"           = { bold = true }
+"list.secondary"       = { dim = true }
+"list.selected"        = { reverse = true }
+"list.selected.blur"   = { bold = true, reverse = false }
+"list.playing"         = { bold = true }
+"list.marked"          = { bold = true }
+"list.match"           = { underline = true }
+"filter.prompt"        = { bold = true }
+"player.title"         = { bold = true }
+"player.artist"        = { bold = true }
+"player.album"         = {}
+"player.label"         = { dim = true }
+"player.status"        = {}
+"progress.filled"      = { dim = true }
+"progress.empty"       = { dim = true }
+"progress.knob"        = { bold = true }
+"progress.knob.paused" = { reverse = true }
+"help.key"             = { bold = true }
+"help.text"            = { dim = true }
+"toast"                = { reverse = true }
+"toast.error"          = { bold = true, reverse = true }
+"overlay.border"       = { bold = true }
+"overlay.title"        = { bold = true }

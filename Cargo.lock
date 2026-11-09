@@ -2905,6 +2905,11 @@ dependencies = [
  "rustix 1.1.6",
  "sap-core",
  "sap-fixtures",
+ "serde",
+ "serde_ignored",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]

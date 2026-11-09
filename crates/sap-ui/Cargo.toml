@@ -16,12 +16,17 @@ lru.workspace = true
 ratatui.workspace = true
 ratatui-image.workspace = true
 sap-core.workspace = true
+serde.workspace = true
+serde_ignored.workspace = true
+thiserror.workspace = true
+toml.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
 [dev-dependencies]
 sap-fixtures.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
