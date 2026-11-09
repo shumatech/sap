@@ -1,0 +1,147 @@
+---
+source: crates/sap-ui/src/screen/tests.rs
+expression: out
+---
+full screen, nothing playing
+│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                         │
+│┌ Library ─────────────────────────────────────────────────────────────────────┐│
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+│└──────────────────────────────────────────────────────────────────────────────┘│
+│ ■ Nothing playing — press 1 to browse or 2 for the queue                       │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│ ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help     │
+│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc........................│
+│dbbbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccc.......................│
+│................................................................................│
+│................................................................................│
+│................................................................................│
+│.bb.cccc..bb.cccc..b.cccc..b.cccccc..b.ccccccc..b.ccccccccc..b.cccc..b.cccc.....│
+a: bold
+b: fg Cyan, bold
+c: dim
+d: fg Cyan
+full screen, queue, playing
+│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
+│┌ Queue ───────────────────────────────────────────────────────────────────────┐│
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+│└──────────────────────────────────────────────────────────────────────────────┘│
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures                                                       │
+│ Track 1  ·  1981  ·  FLAC                                                      │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
+│dcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│.cccccccccc.....................................................................│
+│.aaaabbbbb......................................................................│
+│.bbbbbbbbbbbbbbbbbbbbbbbbb......................................................│
+│.bbbb.dddddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+full screen, sources, expanded
+│ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
+│┌ Sources ─────────────────────────────────────────────────────────────────────┐│
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+│└──────────────────────────────────────────────────────────────────────────────┘│
+│ Tom Sawyer                                                           ▶ Playing │
+│ Rush                                                                    1 of 2 │
+│ Moving Pictures                                                        vol 80% │
+│ Track   1                                                                      │
+│ Year    1981                                                                   │
+│ Format  FLAC                                                                   │
+│                                                                                │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ↑↓ move  ⏎ browse  a add  r rescan  x cancel scan  d remove  ? help            │
+│aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc........................│
+│dcccccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│.cccccccccc.....................................................................│
+│.aaaa...........................................................................│
+│................................................................................│
+│.bbbbbbbb.......................................................................│
+│.bbbbbbbb.......................................................................│
+│.bbbbbbbb.......................................................................│
+│................................................................................│
+│.bbbb.dddddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..c.bbbbbb..c.bbb..c.bbbbbb..c.bbbbbbbbbbb..c.bbbbbb..c.bbbb............│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+inline
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures                                                       │
+│ Track 1  ·  1981  ·  FLAC                                                      │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
+│.aaaaaaaaaa.....................................................................│
+│.bbbbccccc......................................................................│
+│.ccccccccccccccccccccccccc......................................................│
+│.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+│.a.cccccccccc..aaa.ccccccccc..aaa.cccc..aa.ccccccccccc..a.cccc..a.cccc..........│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+too small for the manager
+│ sap   1    2    3   [4 Sources]        │
+│ Tom Sawyer            ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures               │
+│ Track 1  ·  1981  ·  FLAC              │
+│ 1:02 ━━━━━━●····················· 4:36 │
+│ ↑↓ move  a add  r rescan  ? help       │
+│aaaaa.bbb..bbb..bbb..ccccccccccc........│
+│.cccccccccc.............................│
+│.aaaabbbbb..............................│
+│.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
+│.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..c.bbb..c.bbbbbb..c.bbbb.......│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan

@@ -145,6 +145,7 @@ fn tab_bars() {
         ("cramped", 2, scan, 40),
         ("no room for status", 2, scan, 28),
         ("nothing", 0, TabStatus::None, 60),
+        ("nothing, too narrow for the names", 2, TabStatus::None, 40),
     ] {
         let _ = writeln!(out, "{label} ({width})");
         let bar = TabBar::new(&TABS, active, &theme, &icons).status(status);

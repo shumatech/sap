@@ -194,9 +194,13 @@ impl Widget for TabBar<'_> {
         };
         // Tab names matter more than the scan bar, which goes first; then the names go. The
         // status has a space either side.
-        let wanted = self.status_width(false).max(MIN_STATUS) + 2;
+        let wanted = if self.status == TabStatus::None {
+            0
+        } else {
+            self.status_width(false).max(MIN_STATUS) + 2
+        };
         let mut pieces = self.pieces(false);
-        if self.status != TabStatus::None && tabs_width(&pieces) + wanted > area.width {
+        if tabs_width(&pieces) + wanted > area.width {
             pieces = self.pieces(true);
         }
         let mut x = area.x;

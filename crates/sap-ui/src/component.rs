@@ -1,0 +1,90 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The pieces of the screen that take keys and draw themselves (DESIGN.md §4.4 `component`).
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use sap_core::ports::LibraryRead;
+use sap_core::queue::{PlayQueue, RepeatMode};
+use sap_core::status::PlayerStatus;
+
+use crate::graphics::ArtPainter;
+use crate::intent::{Intent, ManagerMode};
+use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
+use crate::theme::{Icons, Theme};
+use crate::widgets::{PlayerLayout, ProgressStyle, TimeRight};
+
+/// What a component did with a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Handled {
+    /// It used the key; nothing more to do.
+    Consumed,
+    /// It used the key and asks the app for this.
+    Intent(Intent),
+    /// Not its key: the screen handles it as a global key, if it is one.
+    Ignored,
+}
+
+/// The UI settings and state the app keeps (preferences and session), read by the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UiState {
+    /// The mode shown in full screen.
+    pub mode: ManagerMode,
+    /// Whether the screen is the inline player.
+    pub inline: bool,
+    /// The player's layout.
+    pub layout: PlayerLayout,
+    /// The repeat mode.
+    pub repeat: RepeatMode,
+    /// How progress bars are drawn.
+    pub progress: ProgressStyle,
+    /// What the time after the position bar shows.
+    pub time_right: TimeRight,
+    /// How keys are shown in help.
+    pub keys: LabelStyle,
+}
+
+/// What components read while handling keys and drawing. Nothing in it can be changed: a
+/// component asks for changes with an [`Intent`].
+#[derive(Clone, Copy)]
+pub struct ViewCtx<'a> {
+    /// The play queue.
+    pub queue: &'a PlayQueue,
+    /// What the player is doing.
+    pub status: &'a PlayerStatus,
+    /// The library.
+    pub library: &'a dyn LibraryRead,
+    /// The theme.
+    pub theme: &'a Theme,
+    /// The icons.
+    pub icons: &'a Icons,
+    /// The key bindings.
+    pub keymap: &'a Keymap,
+    /// The UI state.
+    pub ui: &'a UiState,
+    /// Artwork, while drawing a frame.
+    pub art: Option<&'a ArtPainter<'a>>,
+}
+
+/// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.
+pub trait Component {
+    /// Where its keys are looked up.
+    fn context(&self) -> KeyContext;
+
+    /// An action its keys (or a parent context's) resolved to.
+    fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled;
+
+    /// A key no binding took: typing, in a text field.
+    fn key(&mut self, _chord: KeyChord, _ctx: &ViewCtx<'_>) -> Handled {
+        Handled::Ignored
+    }
+
+    /// Draws into `area`.
+    fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>);
+
+    /// The help bar's items while it has focus.
+    fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
+        ctx.keymap.help_bar(self.context(), ctx.ui.keys)
+    }
+}

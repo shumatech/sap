@@ -59,3 +59,9 @@ nothing (60)
 a: bold
 b: fg Cyan, bold
 c: dim
+nothing, too narrow for the names (40)
+│ sap   1    2   [3 Playlists]   4       │
+│aaaaa.bbb..bbb..ccccccccccccc..bbb......│
+a: bold
+b: dim
+c: fg Cyan, bold

@@ -93,11 +93,12 @@ pub struct KeyChord {
 }
 
 /// How a chord is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LabelStyle {
     /// For the help overlay: `Ctrl-R`, `Alt-↑`, `⇧↑`, `Space`, `⏎`.
     Long,
     /// For the help bar: `^R`, `Alt-↑`, `⇧↑`, `␣`, `⏎`.
+    #[default]
     Short,
     /// Without symbols, for the ASCII icon set: `Ctrl-R`, `Alt-Up`, `Shift-Up`, `Space`, `Enter`.
     Ascii,

@@ -6,8 +6,11 @@
 //! The terminal session, components, widgets, themes, keymap and image protocols. Data arrives
 //! only through `sap-core` types and ports.
 
+pub mod component;
 pub mod graphics;
+pub mod intent;
 pub mod keymap;
+pub mod screen;
 pub mod terminal;
 pub mod theme;
 pub mod widgets;

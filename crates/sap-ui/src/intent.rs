@@ -1,0 +1,97 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! What views ask the app to do (DESIGN.md §4.1: `Action` → component → `Intent` → `App`).
+//!
+//! Views never call services. They return intents, and the app's executor turns them into
+//! state changes and service commands. More arrive with the views that need them (playing a
+//! track set, queue edits, sources, playlists, deleting files).
+
+/// The manager area's modes, in tab order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ManagerMode {
+    /// Browse the library (`1`).
+    #[default]
+    Library,
+    /// The play queue (`2`).
+    Queue,
+    /// Saved playlists (`3`).
+    Playlists,
+    /// Music sources (`4`).
+    Sources,
+}
+
+impl ManagerMode {
+    /// Every mode, in tab order.
+    pub const ALL: [Self; 4] = [Self::Library, Self::Queue, Self::Playlists, Self::Sources];
+
+    /// The tab's name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Library => "Library",
+            Self::Queue => "Queue",
+            Self::Playlists => "Playlists",
+            Self::Sources => "Sources",
+        }
+    }
+
+    /// Its place in tab order.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Library => 0,
+            Self::Queue => 1,
+            Self::Playlists => 2,
+            Self::Sources => 3,
+        }
+    }
+}
+
+/// Playback controls (DESIGN.md §3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Transport {
+    /// Play or pause.
+    PlayPause,
+    /// The next track.
+    Next,
+    /// The previous track, or the start of this one after 3 s.
+    Previous,
+    /// Seek forward a small step (`playback.seek_small`).
+    SeekForward,
+    /// Seek back a small step.
+    SeekBack,
+    /// Seek forward a large step (`playback.seek_large`).
+    SeekForwardLarge,
+    /// Seek back a large step.
+    SeekBackLarge,
+    /// Volume up 5 %.
+    VolumeUp,
+    /// Volume down 5 %.
+    VolumeDown,
+    /// Mute or unmute.
+    Mute,
+    /// Repeat off → all → one.
+    CycleRepeat,
+    /// Stop.
+    Stop,
+}
+
+/// What the app is asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intent {
+    /// Quit, saving state.
+    Quit,
+    /// Show a mode in the manager area (from inline mode, in full screen).
+    Show(ManagerMode),
+    /// Full screen ↔ inline.
+    ToggleDisplay,
+    /// Compact ↔ expanded player.
+    ToggleLayout,
+    /// Redraw everything, and probe the terminal's graphics again.
+    Redraw,
+    /// Suspend to the shell.
+    Suspend,
+    /// A playback control.
+    Transport(Transport),
+}
