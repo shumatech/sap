@@ -15,6 +15,11 @@ anyhow.workspace = true
 clap.workspace = true
 directories.workspace = true
 humantime-serde.workspace = true
+ratatui.workspace = true
+sap-audio.workspace = true
+sap-core.workspace = true
+sap-library.workspace = true
+sap-ui.workspace = true
 serde.workspace = true
 serde_ignored.workspace = true
 thiserror.workspace = true
@@ -25,6 +30,9 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
+insta.workspace = true
+sap-library = { workspace = true, features = ["test-support"] }
+sap-ui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

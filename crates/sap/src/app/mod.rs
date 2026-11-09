@@ -1,0 +1,259 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The application (DESIGN.md §4.1, §4.3): one owner of the state, and an event loop of
+//! `recv → update → maybe render`.
+//!
+//! Every service reports on one [`EventBus`]. [`App::update`] applies an event: a key goes
+//! through the screen to an intent, which the [`IntentExecutor`] carries out. What the terminal
+//! has to do comes back as [`Effect`]s for the run loop, so the app runs headless in tests.
+
+mod executor;
+mod player;
+mod settings;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
+
+use ratatui::Frame;
+use sap_audio::engine::{EventSink, PlayerEvent};
+use sap_core::ports::LibraryRead;
+use sap_core::queue::PlayQueue;
+use sap_core::status::PlayerStatus;
+use sap_library::service::{EventSink as LibrarySink, LibraryEvent};
+use sap_ui::component::{UiState, ViewCtx};
+use sap_ui::keymap::{KeyChord, Keymap};
+use sap_ui::screen::Screen;
+use sap_ui::terminal::DisplayMode;
+use sap_ui::theme::{Icons, Theme};
+
+pub use executor::{IntentExecutor, SeekSteps, display_mode};
+pub use player::Player;
+pub use settings::Settings;
+
+/// Something for the app to act on.
+#[derive(Debug)]
+pub enum AppEvent {
+    /// A key press.
+    Key(KeyChord),
+    /// The terminal changed size.
+    Resize,
+    /// Time passed: the position bar may have moved.
+    Tick,
+    /// The audio engine reported something.
+    Player(PlayerEvent),
+    /// The library service reported something.
+    Library(LibraryEvent),
+}
+
+/// The channel every service reports on.
+pub struct EventBus {
+    sender: Sender<AppEvent>,
+    receiver: Receiver<AppEvent>,
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EventBus {
+    /// A new bus.
+    #[must_use]
+    pub fn new() -> Self {
+        let (sender, receiver) = mpsc::channel();
+        Self { sender, receiver }
+    }
+
+    /// A sender, for a service's thread.
+    #[must_use]
+    pub fn sender(&self) -> Sender<AppEvent> {
+        self.sender.clone()
+    }
+
+    /// The audio engine's event sink.
+    #[must_use]
+    pub fn player_sink(&self) -> EventSink {
+        let sender = self.sender();
+        Arc::new(move |event| {
+            let _ = sender.send(AppEvent::Player(event));
+        })
+    }
+
+    /// The library service's event sink.
+    #[must_use]
+    pub fn library_sink(&self) -> LibrarySink {
+        let sender = self.sender();
+        Arc::new(move |event| {
+            let _ = sender.send(AppEvent::Library(event));
+        })
+    }
+
+    /// The next event, waiting up to `timeout`. `None` when it passes, or when every sender is
+    /// gone (which can't happen while the bus is alive, since it keeps one).
+    #[must_use]
+    pub fn recv(&self, timeout: Duration) -> Option<AppEvent> {
+        self.receiver.recv_timeout(timeout).ok()
+    }
+
+    /// An event that's already waiting.
+    #[must_use]
+    pub fn try_recv(&self) -> Option<AppEvent> {
+        self.receiver.try_recv().ok()
+    }
+}
+
+/// What the run loop has to do to the terminal after an update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// Switch to this display mode (or resize the inline viewport).
+    Display(DisplayMode),
+    /// Redraw everything.
+    Redraw,
+    /// Suspend to the shell.
+    Suspend,
+    /// Quit.
+    Quit,
+}
+
+/// The state the app owns.
+#[derive(Debug, Default)]
+pub struct AppState {
+    /// The play queue.
+    pub queue: PlayQueue,
+    /// What the player is doing, as of the last event.
+    pub status: PlayerStatus,
+    /// The UI state.
+    pub ui: UiState,
+    /// Whether quitting was asked for.
+    pub quit: bool,
+}
+
+/// The services the app talks to.
+pub struct Services {
+    /// The audio engine.
+    pub player: Arc<dyn Player>,
+    /// The library, read on the UI thread.
+    pub library: Box<dyn LibraryRead>,
+}
+
+/// The application.
+pub struct App {
+    state: AppState,
+    screen: Screen,
+    executor: IntentExecutor,
+    player: Arc<dyn Player>,
+    library: Box<dyn LibraryRead>,
+    keymap: Keymap,
+    theme: Theme,
+    icons: Icons,
+    dirty: bool,
+}
+
+impl App {
+    /// The app with `settings`, driving `services`.
+    #[must_use]
+    pub fn new(settings: Settings, seek: SeekSteps, services: Services) -> Self {
+        let Settings {
+            keymap,
+            theme,
+            icons,
+            ui,
+            warnings,
+        } = settings;
+        for warning in warnings {
+            tracing::warn!("{warning}");
+        }
+        let status = services.player.status();
+        Self {
+            state: AppState {
+                status,
+                ui,
+                ..AppState::default()
+            },
+            screen: Screen::new(),
+            executor: IntentExecutor::new(Arc::clone(&services.player), seek),
+            player: services.player,
+            library: services.library,
+            keymap,
+            theme,
+            icons,
+            dirty: true,
+        }
+    }
+
+    /// The state.
+    #[must_use]
+    pub const fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    /// The state, to change (for setting up and for tests).
+    pub const fn state_mut(&mut self) -> &mut AppState {
+        &mut self.state
+    }
+
+    /// The display mode the state asks for.
+    #[must_use]
+    pub fn display_mode(&self) -> DisplayMode {
+        display_mode(&self.state)
+    }
+
+    /// Whether the screen needs drawing; clears the flag.
+    pub const fn take_dirty(&mut self) -> bool {
+        std::mem::replace(&mut self.dirty, false)
+    }
+
+    /// Applies `event`, returning what the terminal has to do.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the playback controller (step 30) takes the player's events"
+    )]
+    pub fn update(&mut self, event: AppEvent) -> Vec<Effect> {
+        let effects = match event {
+            AppEvent::Key(chord) => {
+                let ctx = ViewCtx {
+                    queue: &self.state.queue,
+                    status: &self.state.status,
+                    library: self.library.as_ref(),
+                    theme: &self.theme,
+                    icons: &self.icons,
+                    keymap: &self.keymap,
+                    ui: &self.state.ui,
+                    art: None,
+                };
+                let intent = self.screen.key(chord, &ctx);
+                intent.map_or_else(Vec::new, |intent| {
+                    self.executor.execute(intent, &mut self.state)
+                })
+            }
+            // The playback controller (step 30) follows the queue on these; for now the status
+            // tells the player panel what's playing.
+            AppEvent::Player(_) | AppEvent::Library(_) | AppEvent::Tick | AppEvent::Resize => {
+                Vec::new()
+            }
+        };
+        self.state.status = self.player.status();
+        self.dirty = true;
+        effects
+    }
+
+    /// Draws the screen.
+    pub fn render(&mut self, frame: &mut Frame<'_>) {
+        let ctx = ViewCtx {
+            queue: &self.state.queue,
+            status: &self.state.status,
+            library: self.library.as_ref(),
+            theme: &self.theme,
+            icons: &self.icons,
+            keymap: &self.keymap,
+            ui: &self.state.ui,
+            art: None,
+        };
+        self.screen.render(frame, &ctx);
+    }
+}

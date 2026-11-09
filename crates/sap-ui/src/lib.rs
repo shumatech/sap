@@ -15,5 +15,5 @@ pub mod terminal;
 pub mod theme;
 pub mod widgets;
 
-#[cfg(test)]
-mod snapshot;
+#[cfg(any(test, feature = "test-support"))]
+pub mod snapshot;

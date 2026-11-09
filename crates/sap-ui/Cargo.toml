@@ -10,6 +10,10 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# The snapshot helper, for other crates' tests.
+test-support = []
+
 [dependencies]
 image.workspace = true
 lru.workspace = true

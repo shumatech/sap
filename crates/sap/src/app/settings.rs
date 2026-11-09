@@ -1,0 +1,90 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The config's UI settings, turned into what `sap-ui` takes.
+
+use std::path::Path;
+
+use sap_ui::component::UiState;
+use sap_ui::keymap::{Keymap, LabelStyle, Preset};
+use sap_ui::theme::{IconSet, Icons, Theme, no_color};
+use sap_ui::widgets::{PlayerLayout, ProgressStyle, TimeRight};
+
+use crate::config::{self, Config};
+
+/// The UI built from the config.
+pub struct Settings {
+    /// The key bindings.
+    pub keymap: Keymap,
+    /// The theme.
+    pub theme: Theme,
+    /// The icons.
+    pub icons: Icons,
+    /// The UI state to start with.
+    pub ui: UiState,
+    /// What was wrong in the config's keys or theme, to log (and later show).
+    pub warnings: Vec<String>,
+}
+
+impl Settings {
+    /// From `config`, with themes from `themes_dir`. `no_color_env` is `NO_COLOR`'s value.
+    #[must_use]
+    pub fn new(config: &Config, themes_dir: &Path, no_color_env: Option<&std::ffi::OsStr>) -> Self {
+        let preset = match config.ui.keymap {
+            config::KeymapPreset::Standard => Preset::Standard,
+            config::KeymapPreset::Vim => Preset::Vim,
+        };
+        let overrides = config
+            .keys
+            .iter()
+            .map(|(name, binding)| (name.as_str(), binding.keys()));
+        let (keymap, mut warnings) = Keymap::build(preset, overrides);
+        let theme = match Theme::choose(&config.ui.theme, themes_dir, no_color(no_color_env)) {
+            Ok(loaded) => {
+                warnings.extend(loaded.warnings);
+                loaded.theme
+            }
+            Err(error) => {
+                warnings.push(format!(
+                    "theme \"{}\": {error}; using the default",
+                    config.ui.theme
+                ));
+                Theme::default()
+            }
+        };
+        let icon_set = match config.ui.icons {
+            config::Icons::Unicode => IconSet::Unicode,
+            config::Icons::Ascii => IconSet::Ascii,
+            config::Icons::Nerd => IconSet::Nerd,
+        };
+        let ui = UiState {
+            layout: match config.player.layout {
+                config::PlayerLayout::Compact => PlayerLayout::Compact,
+                config::PlayerLayout::Expanded => PlayerLayout::Expanded,
+            },
+            progress: match config.ui.progress_style {
+                config::ProgressStyle::Dots => ProgressStyle::Dots,
+                config::ProgressStyle::Line => ProgressStyle::Line,
+                config::ProgressStyle::Blocks => ProgressStyle::Blocks,
+                config::ProgressStyle::Ascii => ProgressStyle::Ascii,
+            },
+            time_right: match config.player.time_right {
+                config::TimeRight::Total => TimeRight::Total,
+                config::TimeRight::Remaining => TimeRight::Remaining,
+            },
+            keys: if icon_set == IconSet::Ascii {
+                LabelStyle::Ascii
+            } else {
+                LabelStyle::Short
+            },
+            ..UiState::default()
+        };
+        Self {
+            keymap,
+            theme,
+            icons: Icons::new(icon_set),
+            ui,
+            warnings,
+        }
+    }
+}

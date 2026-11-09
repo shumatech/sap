@@ -1,0 +1,48 @@
+---
+source: crates/sap/src/app/tests.rs
+expression: "format!(\"full screen\\n{full}inline\\n{inline}\")"
+---
+full screen
+│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                         │
+│┌ Library ─────────────────────────────────────────────────────────────────────┐│
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+││                                                                              ││
+│└──────────────────────────────────────────────────────────────────────────────┘│
+│ Tom Sawyer                                                    ▶  1/2   vol 70% │
+│ Rush  ·  Moving Pictures                                                       │
+│ FLAC                                                                           │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help     │
+│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc........................│
+│dbbbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│d..............................................................................d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│.bbbbbbbbbb.....................................................................│
+│.aaaaccccc......................................................................│
+│.cccc...........................................................................│
+│.cccc.dddddddddddddddacccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+│.bb.cccc..bb.cccc..b.cccc..b.cccccc..b.ccccccc..b.ccccccccc..b.cccc..b.cccc.....│
+a: bold
+b: fg Cyan, bold
+c: dim
+d: fg Cyan
+inline
+│ Tom Sawyer                                                    ▶  1/2   vol 70% │
+│ Rush  ·  Moving Pictures                                                       │
+│ FLAC                                                                           │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
+│.aaaaaaaaaa.....................................................................│
+│.bbbbccccc......................................................................│
+│.cccc...........................................................................│
+│.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+│.a.cccccccccc..aaa.ccccccccc..aaa.cccc..aa.ccccccccccc..a.cccc..a.cccc..........│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan

@@ -4,9 +4,12 @@
 //! sap, the Simple Audio Player: the composition root. `main` parses the command line and calls
 //! [`run`]; everything else lives here so it can be tested.
 
+pub mod app;
 pub mod bootstrap;
 pub mod cli;
 pub mod config;
+#[cfg(test)]
+mod harness;
 
 /// Runs sap with parsed arguments.
 ///

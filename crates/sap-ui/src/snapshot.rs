@@ -12,14 +12,16 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::Widget;
 
 /// Renders `widget` into a `width` × `height` buffer and describes it.
-pub(crate) fn render(widget: impl Widget, width: u16, height: u16) -> String {
+#[must_use]
+pub fn render(widget: impl Widget, width: u16, height: u16) -> String {
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
     widget.render(buffer.area, &mut buffer);
     describe(&buffer)
 }
 
 /// The buffer's text, its style map and the legend.
-pub(crate) fn describe(buffer: &Buffer) -> String {
+#[must_use]
+pub fn describe(buffer: &Buffer) -> String {
     let area = buffer.area;
     let mut styles: Vec<Style> = Vec::new();
     let mut text = String::new();
