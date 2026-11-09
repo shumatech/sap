@@ -30,6 +30,8 @@ struct Screen {
     answers: bool,
     /// Turning this mode on fails.
     refuse: Option<Mode>,
+    /// The size to take just after the next time the size is asked for.
+    resize_after_asked: Option<(u16, u16)>,
     events: Vec<Event>,
 }
 
@@ -67,6 +69,7 @@ impl Fake {
             cursor_visible: true,
             answers: true,
             refuse: None,
+            resize_after_asked: None,
             events: Vec::new(),
         })))
     }
@@ -257,8 +260,14 @@ impl Backend for FakeBackend {
     }
 
     fn size(&self) -> io::Result<Size> {
-        self.with(|backend| Backend::size(backend))
-            .map_err(io::Error::other)
+        let size = self
+            .with(|backend| Backend::size(backend))
+            .map_err(io::Error::other)?;
+        let pending = self.0.screen().resize_after_asked.take();
+        if let Some((width, height)) = pending {
+            self.0.resize(width, height);
+        }
+        Ok(size)
     }
 
     fn window_size(&mut self) -> io::Result<WindowSize> {
@@ -365,7 +374,11 @@ fn inline_draws_below_the_shell_and_parks_the_cursor_at_the_top() {
         fake.main_rows()[..6],
         ["$ ls", "notes.txt", "$ sap", "title", "progress", ""]
     );
-    assert_eq!(fake.cursor(), Position::new(0, 3));
+    assert_eq!(
+        fake.cursor(),
+        Position::new(1, 3),
+        "column 1: WezTerm moves a cursor in column 0 up a row when it re-wraps"
+    );
     assert!(!fake.cursor_visible());
 }
 
@@ -379,7 +392,7 @@ fn inline_at_the_bottom_scrolls_the_shell_up() {
         fake.main_rows(),
         ["notes.txt", "$ sap", "title", "progress"]
     );
-    assert_eq!(fake.cursor(), Position::new(0, 2));
+    assert_eq!(fake.cursor(), Position::new(1, 2));
 }
 
 #[test]
@@ -471,7 +484,51 @@ fn a_resize_reopens_the_viewport_on_its_row() {
     draw(&mut session, "title\nprogress");
     assert_eq!(session.viewport(), Rect::new(0, 3, 30, 2));
     assert_eq!(fake.main_rows()[..3], SHELL);
-    assert_eq!(fake.cursor(), Position::new(0, 3));
+    assert_eq!(fake.cursor(), Position::new(1, 3));
+}
+
+#[test]
+fn a_resize_follows_the_cursor_and_clears_its_whole_row() {
+    let fake = Fake::new(20, 8, &SHELL);
+    let mut session = open(&fake, INLINE);
+    draw(&mut session, "title\nprogress");
+    // A terminal that re-wraps the shell's lines moves the player, and the cursor with it.
+    {
+        let mut screen = fake.screen();
+        let mut cell = Cell::default();
+        cell.set_symbol("~");
+        screen.main.draw([(0, 4, &cell)].into_iter()).unwrap();
+        Backend::set_cursor_position(&mut screen.main, Position::new(1, 4)).unwrap();
+    }
+    fake.resize(15, 8);
+    draw(&mut session, "title\nprogress");
+    assert_eq!(session.viewport(), Rect::new(0, 4, 15, 2));
+    assert_eq!(
+        fake.main_rows()[3..7],
+        ["title", "title", "progress", ""],
+        "from column 0"
+    );
+}
+
+#[test]
+fn ratatui_never_moves_the_viewport_by_itself() {
+    let fake = Fake::new(20, 8, &SHELL);
+    let mut session = open(&fake, INLINE);
+    draw(&mut session, "title\nprogress");
+    // The terminal narrows after the session looked at its size, before ratatui does. ratatui
+    // would move the viewport to the top and clear the screen.
+    fake.screen().resize_after_asked = Some((15, 8));
+    draw(&mut session, "title\nprogress");
+    assert_eq!(session.viewport(), Rect::new(0, 3, 20, 2));
+    assert_eq!(fake.main_rows()[..3], SHELL);
+    // The next draw follows the resize.
+    assert!(session.draw_queries());
+    draw(&mut session, "title\nprogress");
+    assert_eq!(session.viewport(), Rect::new(0, 3, 15, 2));
+    assert_eq!(
+        fake.main_rows()[..6],
+        ["$ ls", "notes.txt", "$ sap", "title", "progress", ""]
+    );
 }
 
 #[test]
@@ -624,4 +681,50 @@ fn dropping_the_session_puts_the_terminal_back() {
     assert_eq!(fake.modes(), []);
     assert!(!fake.on_alt());
     assert!(fake.cursor_visible());
+}
+
+#[test]
+fn a_new_inline_height_that_falls_back_tells_the_hook() {
+    let fake = Fake::new(20, 8, &SHELL);
+    let mut session = open(&fake, INLINE);
+    let mut hook = Hook::default();
+    draw(&mut session, "title\nprogress");
+    fake.screen().answers = false;
+    session
+        .switch(DisplayMode::Inline { height: 4 }, &mut hook)
+        .unwrap();
+    assert_eq!(session.mode(), DisplayMode::FullScreen);
+    assert!(fake.on_alt());
+    assert_eq!(
+        (hook.left, hook.entered),
+        (0, 1),
+        "the cache must forget images sent on the main screen"
+    );
+}
+
+#[test]
+fn draws_that_would_query_the_terminal_say_so() {
+    let fake = Fake::new(20, 8, &SHELL);
+    let mut session = open(&fake, INLINE);
+    draw(&mut session, "title\nprogress");
+    assert!(!session.draw_queries());
+    session.force_redraw();
+    assert!(
+        session.draw_queries(),
+        "a forced redraw reopens the viewport"
+    );
+    draw(&mut session, "title\nprogress");
+    assert!(!session.draw_queries());
+    fake.resize(30, 8);
+    assert!(session.draw_queries(), "so does a resize");
+
+    // A draw that can't place the viewport again falls back, and says the screen changed.
+    fake.screen().answers = false;
+    draw(&mut session, "title\nprogress");
+    assert_eq!(session.mode(), DisplayMode::FullScreen);
+    assert!(session.take_screen_change());
+    assert!(!session.take_screen_change(), "once");
+    assert!(!session.draw_queries(), "full screen never asks");
+    session.force_redraw();
+    assert!(!session.draw_queries());
 }

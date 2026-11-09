@@ -11,6 +11,26 @@ use clap::{ArgAction, Parser};
 #[derive(Debug, Default, Parser)]
 #[command(name = "sap", version, about)]
 pub struct Cli {
+    /// Files and folders to play (inline by default)
+    #[arg(value_name = "PATH")]
+    pub paths: Vec<PathBuf>,
+
+    /// Start in full screen
+    #[arg(short, long, conflicts_with = "inline")]
+    pub fullscreen: bool,
+
+    /// Start inline, under the prompt
+    #[arg(short, long)]
+    pub inline: bool,
+
+    /// Override the theme for this run
+    #[arg(long, value_name = "NAME")]
+    pub theme: Option<String>,
+
+    /// Disable artwork
+    #[arg(long)]
+    pub no_art: bool,
+
     /// Use an alternate config file
     #[arg(short, long, value_name = "FILE")]
     pub config: Option<PathBuf>,
@@ -39,5 +59,20 @@ mod tests {
             Some(std::path::Path::new("/tmp/x.toml"))
         );
         assert_eq!(Cli::parse_from(["sap"]).verbose, 0);
+    }
+
+    #[test]
+    fn paths_and_display_options() {
+        let cli = Cli::parse_from([
+            "sap", "-f", "--theme", "nord", "--no-art", "a.flac", "Music",
+        ]);
+        assert!(cli.fullscreen && !cli.inline && cli.no_art);
+        assert_eq!(cli.theme.as_deref(), Some("nord"));
+        assert_eq!(cli.paths, ["a.flac", "Music"].map(std::path::PathBuf::from));
+        assert!(Cli::parse_from(["sap", "--inline"]).inline);
+        assert!(
+            Cli::try_parse_from(["sap", "-f", "-i"]).is_err(),
+            "full screen and inline conflict"
+        );
     }
 }

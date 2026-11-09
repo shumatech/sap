@@ -2869,6 +2869,7 @@ dependencies = [
  "humantime-serde",
  "insta",
  "ratatui",
+ "rustix 1.1.6",
  "sap-audio",
  "sap-core",
  "sap-library",
@@ -2958,6 +2959,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+ "tracing",
  "tui-input",
  "unicode-segmentation",
 ]

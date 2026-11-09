@@ -8,8 +8,14 @@
 //! frame, [`ArtworkCache::update`] marks the hits as recently used and asks the worker for the
 //! misses. When the worker finishes one, it calls the notify function so the app redraws, and
 //! [`ArtworkCache::poll`] takes the result.
+//!
+//! The worker knows artwork by what it shows: the tracks of an album with the same cover, in the
+//! folder or embedded in each, share one decoded image and one encoded result at each size. Only
+//! the bytes are loaded again for each track, to see that they're the same.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -34,6 +40,10 @@ pub const DEFAULT_CAPACITY: usize = 256;
 /// again.
 const DECODED_CAPACITY: usize = 16;
 
+/// How many encoded images the worker keeps, so the same cover for another track isn't encoded
+/// again.
+const ENCODED_CAPACITY: usize = 16;
+
 /// Decoded images are shrunk to at most this many pixels on a side: more than the largest
 /// artwork needs, and a 3000×3000 cover would otherwise take 27 MB.
 const DECODED_MAX_SIDE: u32 = 640;
@@ -55,6 +65,13 @@ pub struct ArtRequest {
     pub rows: u16,
 }
 
+/// What artwork shows: a decoded image, by a hash of its bytes, or a built-in image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Content {
+    Image(u64),
+    Generic(GenericArt),
+}
+
 /// The result of a cache lookup.
 pub enum Lookup<'a> {
     /// Ready to draw.
@@ -74,55 +91,100 @@ struct Job {
 struct Done {
     generation: u64,
     request: ArtRequest,
-    result: Result<EncodedArt, String>,
+    result: Result<Arc<EncodedArt>, String>,
 }
 
 /// Loads, decodes and encodes. Runs on the worker thread, or inline in a synchronous cache.
 struct Worker {
     provider: Arc<dyn ArtProvider>,
-    /// Decoded images by artwork; `None` when there is none, or it can't be read.
-    decoded: LruCache<ArtKey, Option<Arc<DynamicImage>>>,
+    /// What each artwork showed when it was loaded.
+    contents: LruCache<ArtKey, Content>,
+    /// Decoded images by content.
+    decoded: LruCache<u64, Arc<DynamicImage>>,
+    /// Encoded images by content and size, for the generation they were made in: a kitty
+    /// image sent on one screen isn't on the other.
+    encoded: LruCache<(Content, u16, u16), Arc<EncodedArt>>,
+    generation: u64,
 }
 
 impl Worker {
     fn new(provider: Arc<dyn ArtProvider>) -> Self {
         Self {
             provider,
+            contents: LruCache::new(nonzero(DEFAULT_CAPACITY)),
             decoded: LruCache::new(nonzero(DECODED_CAPACITY)),
+            encoded: LruCache::new(nonzero(ENCODED_CAPACITY)),
+            generation: 0,
         }
     }
 
     fn handle(&mut self, job: &Job) -> Done {
+        if job.generation != self.generation {
+            self.encoded.clear();
+            self.generation = job.generation;
+        }
         let ArtRequest { art, cols, rows } = &job.request;
-        let (width, height) = job.encoder.pixels(*cols, *rows);
-        let image = match self.source(art) {
-            Some(image) => fit(&image, width, height),
-            None => generic_image(generic_kind(art), width, height),
+        let content = self.content(art);
+        let key = (content, *cols, *rows);
+        let result = if let Some(encoded) = self.encoded.get(&key) {
+            Ok(Arc::clone(encoded))
+        } else {
+            let (width, height) = job.encoder.pixels(*cols, *rows);
+            let image = match content {
+                Content::Image(hash) => self
+                    .decoded
+                    .get(&hash)
+                    .map(|image| fit(image, width, height)),
+                Content::Generic(_) => None,
+            };
+            let image = image.unwrap_or_else(|| generic_image(generic_kind(art), width, height));
+            let encoded = job.encoder.encode(image, *cols, *rows).map(Arc::new);
+            if let Ok(encoded) = &encoded {
+                self.encoded.put(key, Arc::clone(encoded));
+            }
+            encoded
         };
         Done {
             generation: job.generation,
             request: job.request.clone(),
-            result: job.encoder.encode(image, *cols, *rows),
+            result,
         }
     }
 
-    /// The decoded artwork, or `None` to use a built-in image. Missing or unreadable artwork
-    /// falls back to the built-in image, as DESIGN.md §3.6 describes.
-    fn source(&mut self, art: &ArtKey) -> Option<Arc<DynamicImage>> {
+    /// What `art` shows, loading it the first time and decoding it if the image is new. Missing
+    /// or unreadable artwork falls back to the built-in image, as DESIGN.md §3.6 describes.
+    fn content(&mut self, art: &ArtKey) -> Content {
         if matches!(art, ArtKey::Generic(_)) {
-            return None;
+            return Content::Generic(generic_kind(art));
         }
-        if let Some(decoded) = self.decoded.get(art) {
-            return decoded.clone();
+        match self.contents.get(art) {
+            Some(&Content::Image(hash)) if self.decoded.contains(&hash) => {
+                return Content::Image(hash);
+            }
+            Some(&content @ Content::Generic(_)) => return content,
+            // Never loaded, or its image was dropped since.
+            Some(Content::Image(_)) | None => {}
         }
-        let decoded = match self.provider.load(art) {
-            Ok(Some(bytes)) => image::load_from_memory(&bytes)
-                .ok()
-                .map(|image| Arc::new(shrink(image))),
-            Ok(None) | Err(_) => None,
+        let content = self.load(art);
+        self.contents.put(art.clone(), content);
+        content
+    }
+
+    fn load(&mut self, art: &ArtKey) -> Content {
+        let generic = Content::Generic(generic_kind(art));
+        let Ok(Some(bytes)) = self.provider.load(art) else {
+            return generic;
         };
-        self.decoded.put(art.clone(), decoded.clone());
-        decoded
+        let mut hasher = DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        let hash = hasher.finish();
+        if self.decoded.get(&hash).is_none() {
+            let Ok(image) = image::load_from_memory(&bytes) else {
+                return generic;
+            };
+            self.decoded.put(hash, Arc::new(shrink(image)));
+        }
+        Content::Image(hash)
     }
 }
 
@@ -165,9 +227,11 @@ pub struct ArtworkCache {
     cell: CellSize,
     tmux: bool,
     encoder: Option<Arc<Encoder>>,
-    ready: LruCache<ArtRequest, EncodedArt>,
+    ready: LruCache<ArtRequest, Arc<EncodedArt>>,
     pending: HashSet<ArtRequest>,
     failed: HashSet<ArtRequest>,
+    /// The artwork last drawn by [`ArtPainter::draw_holding`](super::ArtPainter::draw_holding).
+    held: RefCell<Option<ArtRequest>>,
     generation: u64,
     backend: Backend,
 }
@@ -221,6 +285,7 @@ impl ArtworkCache {
             ready: LruCache::new(nonzero(DEFAULT_CAPACITY)),
             pending: HashSet::new(),
             failed: HashSet::new(),
+            held: RefCell::new(None),
             generation: 0,
             backend,
         }
@@ -264,6 +329,23 @@ impl ArtworkCache {
             Lookup::Failed
         } else {
             Lookup::Pending
+        }
+    }
+
+    /// The artwork held for a slot of `request`'s size, if it's still ready.
+    pub(crate) fn held(&self, request: &ArtRequest) -> Option<&EncodedArt> {
+        let held = self.held.borrow().clone()?;
+        if (held.cols, held.rows) != (request.cols, request.rows) {
+            return None;
+        }
+        self.ready.peek(&held).map(AsRef::as_ref)
+    }
+
+    /// Holds `request`, which was just drawn ready.
+    pub(crate) fn hold(&self, request: &ArtRequest) {
+        let mut held = self.held.borrow_mut();
+        if held.as_ref() != Some(request) {
+            *held = Some(request.clone());
         }
     }
 
@@ -328,6 +410,7 @@ impl ArtworkCache {
         self.ready.clear();
         self.pending.clear();
         self.failed.clear();
+        self.held.replace(None);
         self.generation += 1;
         if let Backend::Thread { current, .. } = &self.backend {
             current.store(self.generation, Ordering::Relaxed);
@@ -393,11 +476,16 @@ pub(crate) mod tests {
     use sap_core::model::{AlbumId, ArtistId};
     use sap_core::ports::ArtError;
 
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+
     use super::*;
+    use crate::graphics::ArtPainter;
     use crate::graphics::caps::ProbeOutcome;
     use crate::graphics::text_art::TextArt;
 
-    /// Album 1 is a red PNG, album 2 is broken, and everything else has no art. Counts loads.
+    /// Albums 1 and 5 are the same red PNG, album 2 is broken, and everything else has no art.
+    /// Counts loads.
     #[derive(Default)]
     pub(crate) struct FakeArt {
         pub(crate) loads: AtomicUsize,
@@ -411,7 +499,7 @@ pub(crate) mod tests {
             self.loads.fetch_add(1, Ordering::Relaxed);
             thread::sleep(*self.delay.lock().unwrap());
             match key {
-                ArtKey::Album(AlbumId(1)) => {
+                ArtKey::Album(AlbumId(1 | 5)) => {
                     let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(50, 50, Rgb(RED)));
                     let mut bytes = Cursor::new(Vec::new());
                     image.write_to(&mut bytes, ImageFormat::Png).unwrap();
@@ -501,6 +589,84 @@ pub(crate) mod tests {
             cache.poll();
             assert_eq!(ready_text(&cache, &request), generic(kind), "{request:?}");
         }
+    }
+
+    /// The encoding `request` is ready with, by address.
+    fn encoding(cache: &ArtworkCache, request: &ArtRequest) -> *const EncodedArt {
+        match cache.lookup(request) {
+            Lookup::Ready(art) => art,
+            _ => panic!("{request:?} isn't ready"),
+        }
+    }
+
+    #[test]
+    fn the_same_picture_for_another_track_is_shared() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = blocks_cache(Arc::clone(&provider));
+        let [red, also_red, none, also_none] =
+            [1, 5, 4, 6].map(|id| request(ArtKey::Album(AlbumId(id))));
+        cache.update([
+            red.clone(),
+            also_red.clone(),
+            none.clone(),
+            also_none.clone(),
+        ]);
+        cache.poll();
+        assert!(
+            std::ptr::eq(encoding(&cache, &red), encoding(&cache, &also_red)),
+            "one encoding for the same bytes"
+        );
+        assert!(
+            std::ptr::eq(encoding(&cache, &none), encoding(&cache, &also_none)),
+            "and for the built-in image"
+        );
+        assert!(!std::ptr::eq(
+            encoding(&cache, &red),
+            encoding(&cache, &none)
+        ));
+        // Each is loaded once, to compare, and not again at another size.
+        assert_eq!(provider.loads.load(Ordering::Relaxed), 4);
+        cache.update([ArtRequest {
+            cols: 16,
+            rows: 8,
+            ..red
+        }]);
+        cache.poll();
+        assert_eq!(provider.loads.load(Ordering::Relaxed), 4);
+    }
+
+    #[test]
+    fn kitty_images_are_sent_once_per_screen() {
+        let mut kitty_caps = caps();
+        kitty_caps.cell = CellSize::new(8, 18);
+        let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
+        cache.configure(Some(Artwork::Image(ImageProtocol::Kitty)), &kitty_caps);
+        // Whether drawing `art` sends its image to the terminal.
+        let sends = |cache: &mut ArtworkCache, art: &ArtKey| {
+            let mut buf = Buffer::empty(Rect::new(0, 0, 8, 4));
+            let painter = ArtPainter::new(cache);
+            painter.draw(buf.area, &mut buf, art);
+            let used = painter.into_used();
+            cache.update(used);
+            cache.poll();
+            let painter = ArtPainter::new(cache);
+            painter.draw(buf.area, &mut buf, art);
+            buf.content
+                .iter()
+                .any(|cell| cell.symbol().contains("\x1b_G"))
+        };
+        let [red, also_red] = [1, 5].map(|id| ArtKey::Album(AlbumId(id)));
+        assert!(sends(&mut cache, &red));
+        assert!(!sends(&mut cache, &red), "once");
+        assert!(
+            !sends(&mut cache, &also_red),
+            "the same picture is already there"
+        );
+        cache.screen_changed();
+        assert!(
+            sends(&mut cache, &also_red),
+            "the other screen doesn't have it, so it isn't the old encoding"
+        );
     }
 
     #[test]

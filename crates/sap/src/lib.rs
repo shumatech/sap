@@ -10,6 +10,9 @@ pub mod cli;
 pub mod config;
 #[cfg(test)]
 mod harness;
+pub mod input;
+pub mod play_paths;
+pub mod run;
 
 /// Runs sap with parsed arguments.
 ///
@@ -17,6 +20,6 @@ mod harness;
 ///
 /// A startup failure, to print before exiting.
 pub fn run(cli: &cli::Cli) -> anyhow::Result<()> {
-    let _startup = bootstrap::start(cli, &bootstrap::Env::current())?;
-    Ok(())
+    let startup = bootstrap::start(cli, &bootstrap::Env::current())?;
+    run::run_tui(&startup, cli)
 }

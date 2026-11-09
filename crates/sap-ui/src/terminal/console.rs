@@ -95,8 +95,8 @@ impl Console for Crossterm {
 /// Installs a panic hook that puts the terminal back before the previous hook runs, so its
 /// message lands on a working terminal. Installing it again does nothing.
 ///
-/// In inline mode the cursor rests at the viewport's top between frames, so the player is
-/// cleared from there.
+/// In inline mode the cursor rests on the viewport's top row between frames, so the player is
+/// cleared from the start of that row.
 pub fn install_panic_hook() {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
@@ -128,7 +128,11 @@ fn restore_after_panic() {
     if on(Mode::AlternateScreen) {
         let _ = execute!(out, LeaveAlternateScreen);
     } else if on(Mode::Raw) {
-        let _ = execute!(out, Clear(ClearType::FromCursorDown));
+        let _ = execute!(
+            out,
+            cursor::MoveToColumn(0),
+            Clear(ClearType::FromCursorDown)
+        );
     }
     let _ = execute!(out, cursor::Show);
     if on(Mode::Raw) {

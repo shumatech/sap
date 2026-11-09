@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Startup against a temporary home: where the config and log go, and how config problems are
-//! reported.
+//! reported. Without a terminal, each run stops where the UI would start.
 
 use std::fs;
 use std::path::Path;
@@ -37,16 +37,21 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn assert_quiet_success(output: &Output) {
-    assert!(output.status.success(), "{}", text(&output.stderr));
+/// Startup got as far as the terminal UI, which a test has no terminal for: sap stops there
+/// with one line, before opening the library or the audio device.
+fn assert_started(output: &Output) {
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), "");
-    assert_eq!(text(&output.stderr), "");
+    assert_eq!(
+        text(&output.stderr),
+        "sap: sap needs a terminal: run it in one, not with its input or output redirected\n"
+    );
 }
 
 #[test]
 fn first_run_writes_the_config_and_logs_under_home() {
     let home = tempfile::tempdir().unwrap();
-    assert_quiet_success(&run(&mut sap(home.path())));
+    assert_started(&run(&mut sap(home.path())));
 
     let config = home.path().join(".config/sap/config.toml");
     assert!(
@@ -60,7 +65,7 @@ fn first_run_writes_the_config_and_logs_under_home() {
     assert!(log.contains("wrote the default config"), "{log}");
 
     // The second run reads the file it wrote, and appends to the log.
-    assert_quiet_success(&run(&mut sap(home.path())));
+    assert_started(&run(&mut sap(home.path())));
     let log = fs::read_to_string(&log_file).unwrap();
     assert_eq!(log.matches("sap started").count(), 2, "{log}");
     assert_eq!(log.matches("wrote the default config").count(), 1, "{log}");
@@ -71,7 +76,7 @@ fn xdg_variables_move_the_files() {
     let home = tempfile::tempdir().unwrap();
     let config_home = home.path().join("cfg");
     let state_home = home.path().join("st");
-    assert_quiet_success(&run(sap(home.path())
+    assert_started(&run(sap(home.path())
         .env("XDG_CONFIG_HOME", &config_home)
         .env("XDG_STATE_HOME", &state_home)));
 
@@ -85,7 +90,7 @@ fn xdg_variables_move_the_files() {
 fn sap_config_dir_moves_the_config() {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join("dotfiles/sap");
-    assert_quiet_success(&run(sap(home.path()).env("SAP_CONFIG_DIR", &dir)));
+    assert_started(&run(sap(home.path()).env("SAP_CONFIG_DIR", &dir)));
     assert!(dir.join("config.toml").is_file());
     assert!(!home.path().join(".config").exists());
 }
@@ -101,7 +106,7 @@ fn an_alternate_config_file_must_exist() {
     assert!(!file.exists());
 
     fs::write(&file, "[ui]\ntheme = \"dusk\"\n").unwrap();
-    assert_quiet_success(&run(sap(home.path()).arg("-c").arg(&file)));
+    assert_started(&run(sap(home.path()).arg("-c").arg(&file)));
     assert!(!home.path().join(".config/sap/config.toml").exists());
 }
 
@@ -111,7 +116,7 @@ fn unknown_keys_are_logged_and_ignored() {
     let dir = home.path().join(".config/sap");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("config.toml"), "[ui]\ncolour = \"red\"\n").unwrap();
-    assert_quiet_success(&run(&mut sap(home.path())));
+    assert_started(&run(&mut sap(home.path())));
 
     let log = fs::read_to_string(home.path().join(".local/state/sap/sap.log")).unwrap();
     assert!(log.contains("WARN"), "{log}");
@@ -140,14 +145,14 @@ fn verbosity_and_sap_log() {
     let home = tempfile::tempdir().unwrap();
     let log_file = home.path().join(".local/state/sap/sap.log");
 
-    assert_quiet_success(&run(&mut sap(home.path())));
+    assert_started(&run(&mut sap(home.path())));
     assert!(!fs::read_to_string(&log_file).unwrap().contains("DEBUG"));
 
-    assert_quiet_success(&run(sap(home.path()).arg("-v")));
+    assert_started(&run(sap(home.path()).arg("-v")));
     assert!(fs::read_to_string(&log_file).unwrap().contains("DEBUG"));
 
     fs::remove_file(&log_file).unwrap();
-    assert_quiet_success(&run(sap(home.path()).env("SAP_LOG", "sap=loud")));
+    assert_started(&run(sap(home.path()).env("SAP_LOG", "sap=loud")));
     let log = fs::read_to_string(&log_file).unwrap();
     assert!(log.contains(r#"SAP_LOG="sap=loud" ignored"#), "{log}");
 }

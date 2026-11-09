@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
+use sap_core::queue::EntryId;
 use sap_core::status::PlayerStatus;
 use sap_ui::intent::{Intent, Transport};
 use sap_ui::terminal::DisplayMode;
@@ -47,6 +48,11 @@ impl IntentExecutor {
             player,
             options,
         }
+    }
+
+    /// Plays `entry` from its start.
+    pub fn play(&mut self, entry: EntryId, state: &mut AppState) {
+        self.playback.play(&mut state.queue, entry, false);
     }
 
     /// Follows what the engine reports. Returns a message worth showing, if any.

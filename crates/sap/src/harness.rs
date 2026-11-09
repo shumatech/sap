@@ -231,7 +231,7 @@ impl AppHarness {
     pub(crate) fn snapshot(&mut self, width: u16, height: u16) -> String {
         let mut terminal =
             Terminal::new(TestBackend::new(width, height)).unwrap_or_else(|error| match error {});
-        let _ = terminal.draw(|frame| self.app.render(frame));
+        let _ = terminal.draw(|frame| self.app.render(frame, None));
         let _ = self.app.take_dirty();
         sap_ui::snapshot::describe(terminal.backend().buffer())
     }

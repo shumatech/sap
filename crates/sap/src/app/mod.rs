@@ -21,11 +21,13 @@ use std::time::Duration;
 
 use ratatui::Frame;
 use sap_audio::engine::{EventSink, PlayerEvent};
+use sap_core::model::Track;
 use sap_core::ports::LibraryRead;
-use sap_core::queue::PlayQueue;
+use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::PlayerStatus;
 use sap_library::service::{EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{UiState, ViewCtx};
+use sap_ui::graphics::ArtPainter;
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
@@ -49,6 +51,8 @@ pub enum AppEvent {
     Player(PlayerEvent),
     /// The library service reported something.
     Library(LibraryEvent),
+    /// Artwork the screen asked for is ready.
+    ArtReady,
 }
 
 /// The channel every service reports on.
@@ -236,15 +240,33 @@ impl App {
                 }
                 Vec::new()
             }
-            AppEvent::Library(_) | AppEvent::Tick | AppEvent::Resize => Vec::new(),
+            AppEvent::Library(_) | AppEvent::Tick | AppEvent::Resize | AppEvent::ArtReady => {
+                Vec::new()
+            }
         };
         self.state.status = self.player.status();
         self.dirty = true;
         effects
     }
 
-    /// Draws the screen.
-    pub fn render(&mut self, frame: &mut Frame<'_>) {
+    /// Queues `tracks` and plays the first that can be played.
+    pub fn play(&mut self, tracks: Vec<Track>) {
+        let tracks = tracks.into_iter().map(Arc::new).collect();
+        let entries = self.state.queue.apply(QueueOp::Append(tracks));
+        if let Some(&first) = entries.first() {
+            self.executor.play(first, &mut self.state);
+        }
+        self.state.status = self.player.status();
+        self.dirty = true;
+    }
+
+    /// Marks the screen for drawing (after the terminal was given back, say).
+    pub const fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Draws the screen, with artwork from `art`.
+    pub fn render(&mut self, frame: &mut Frame<'_>, art: Option<&ArtPainter<'_>>) {
         let ctx = ViewCtx {
             queue: &self.state.queue,
             status: &self.state.status,
@@ -253,7 +275,7 @@ impl App {
             icons: &self.icons,
             keymap: &self.keymap,
             ui: &self.state.ui,
-            art: None,
+            art,
         };
         self.screen.render(frame, &ctx);
     }
