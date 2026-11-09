@@ -129,19 +129,19 @@ b: bold
 c: dim
 d: fg Cyan
 too small for the manager
-│ sap   1    2    3   [4 Sources]        │
+│                                        │
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │
 │ Track 1  ·  1981  ·  FLAC              │
 │ 1:02 ━━━━━━●····················· 4:36 │
-│ ↑↓ move  a add  r rescan  ? help       │
-│aaaaa.bbb..bbb..bbb..ccccccccccc........│
-│.cccccccccc.............................│
-│.aaaabbbbb..............................│
-│.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
-│.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..c.bbb..c.bbbbbb..c.bbbb.......│
-a: bold
-b: dim
-c: fg Cyan, bold
+│ ␣ play/pause  , . prev/next  ? help    │
+│........................................│
+│.aaaaaaaaaa.............................│
+│.bbbbccccc..............................│
+│.ccccccccccccccccccccccccc..............│
+│.cccc.ddddddbccccccccccccccccccccc.cccc.│
+│.a.cccccccccc..aaa.ccccccccc..a.cccc....│
+a: fg Cyan, bold
+b: bold
+c: dim
 d: fg Cyan

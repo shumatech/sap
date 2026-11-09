@@ -20,6 +20,8 @@ use sap_core::status::{PlayState, PlayerStatus};
 
 use super::*;
 use crate::component::UiState;
+use crate::graphics::testing::{FakeArt, blocks_cache};
+use crate::graphics::{ArtPainter, ArtworkCache};
 use crate::keymap::{Keymap, Preset, parse_sequence};
 use crate::snapshot;
 use crate::theme::{Icons, Theme};
@@ -333,6 +335,29 @@ fn sequences_wait_for_their_second_key() {
     assert_eq!(actions, [Action::Top, Action::Quit]);
 }
 
+/// Draws with block artwork, once to ask for it and again when it's ready.
+fn render_with_art(
+    screen: &mut Screen,
+    world: &World,
+    cache: &mut ArtworkCache,
+    width: u16,
+    height: u16,
+) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    for _ in 0..2 {
+        let painter = ArtPainter::new(cache);
+        let ctx = ViewCtx {
+            art: Some(&painter),
+            ..world.ctx()
+        };
+        terminal.draw(|frame| screen.render(frame, &ctx)).unwrap();
+        let used = painter.into_used();
+        cache.update(used);
+        cache.poll();
+    }
+    snapshot::describe(terminal.backend().buffer())
+}
+
 fn render(screen: &mut Screen, world: &World, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
@@ -367,5 +392,139 @@ fn screens() {
     let _ = writeln!(out, "too small for the manager");
     playing.ui.inline = false;
     out.push_str(&render(&mut screen, &playing, 40, 6));
+    insta::assert_snapshot!(out);
+}
+
+#[test]
+fn the_screen_is_arranged_for_its_size() {
+    let arrange = |inline, layout, width, height| {
+        let ui = UiState {
+            inline,
+            layout,
+            ..UiState::default()
+        };
+        let Arrangement {
+            layout,
+            manager,
+            help,
+        } = Arrangement::new(&ui, Size::new(width, height));
+        (layout == PlayerLayout::Expanded, manager, help)
+    };
+    let (compact, expanded) = (PlayerLayout::Compact, PlayerLayout::Expanded);
+    // Full screen: the manager's 6 rows, the player, the tab bar and the help bar.
+    assert_eq!(arrange(false, expanded, 80, 16), (true, true, true));
+    assert_eq!(
+        arrange(false, expanded, 80, 15),
+        (false, true, true),
+        "compact first"
+    );
+    assert_eq!(arrange(false, compact, 80, 12), (false, true, true));
+    assert_eq!(
+        arrange(false, compact, 80, 11),
+        (false, false, true),
+        "then no manager"
+    );
+    assert_eq!(
+        arrange(false, expanded, 59, 40),
+        (false, true, true),
+        "narrow"
+    );
+    assert_eq!(
+        arrange(false, compact, 29, 11),
+        (false, true, false),
+        "no help bar"
+    );
+    // Inline: only the width counts.
+    assert_eq!(arrange(true, expanded, 60, 3), (true, false, true));
+    assert_eq!(arrange(true, expanded, 59, 3), (false, false, true));
+    assert_eq!(arrange(true, compact, 30, 3), (false, false, true));
+    assert_eq!(arrange(true, compact, 29, 3), (false, false, false));
+
+    let inline = |layout, width| {
+        let ui = UiState {
+            inline: true,
+            layout,
+            ..UiState::default()
+        };
+        Arrangement::new(&ui, Size::new(width, 24)).inline_height()
+    };
+    assert_eq!(
+        [
+            inline(expanded, 80),
+            inline(expanded, 50),
+            inline(compact, 20)
+        ],
+        [9, 5, 4]
+    );
+}
+
+#[test]
+fn a_screen_too_short_for_the_manager_takes_only_global_keys() {
+    let mut world = World::new();
+    world.ui.mode = ManagerMode::Queue;
+    let (actions, typed) = with_recorder(Recorder::new(KeyContext::Queue), &world, |screen| {
+        let _ = render(screen, &world, 80, 11);
+        assert_eq!(screen.context(&world.ctx()), KeyContext::Global);
+        assert_eq!(press(screen, &world, "enter K x q"), [Intent::Quit]);
+        // Taller again, the view has them.
+        let _ = render(screen, &world, 80, 12);
+        assert_eq!(screen.context(&world.ctx()), KeyContext::Queue);
+    });
+    assert!(actions.is_empty() && typed.is_empty());
+}
+
+/// The §7.3 sizes, in each layout, full screen and inline.
+#[test]
+fn snapshot_sizes() {
+    for (width, height) in [(40, 12), (80, 24), (120, 40), (200, 60)] {
+        let mut out = String::new();
+        let mut screen = Screen::new();
+        let mut world = World::playing();
+        world.ui.mode = ManagerMode::Queue;
+        for layout in [PlayerLayout::Compact, PlayerLayout::Expanded] {
+            world.ui.layout = layout;
+            world.ui.inline = false;
+            let _ = writeln!(out, "full screen, {layout:?}");
+            out.push_str(&render(&mut screen, &world, width, height));
+            world.ui.inline = true;
+            let rows = Arrangement::new(&world.ui, Size::new(width, height)).inline_height();
+            let _ = writeln!(out, "inline, {layout:?}");
+            out.push_str(&render(&mut screen, &world, width, rows));
+        }
+        insta::assert_snapshot!(format!("{width}x{height}"), out);
+    }
+}
+
+/// Each side of each rule in §3.13 and §3.5.
+#[test]
+fn snapshot_boundaries() {
+    let mut out = String::new();
+    let mut screen = Screen::new();
+    let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+    let mut world = World::playing();
+    world.ui.mode = ManagerMode::Queue;
+    world.ui.layout = PlayerLayout::Expanded;
+    for (inline, width, height, note) in [
+        (false, 80, 16, "expanded fits"),
+        (false, 80, 15, "expanded drops to compact"),
+        (false, 80, 12, "the manager fits"),
+        (false, 80, 11, "too short for the manager"),
+        (false, 59, 24, "narrow"),
+        (true, 60, 9, "inline, expanded fits"),
+        (true, 59, 5, "inline, compact"),
+        (true, 40, 5, "inline, with artwork room"),
+        (true, 39, 5, "inline, no artwork"),
+        (true, 29, 4, "inline, no help bar"),
+    ] {
+        world.ui.inline = inline;
+        let _ = writeln!(out, "{note} ({width}×{height})");
+        out.push_str(&render_with_art(
+            &mut screen,
+            &world,
+            &mut cache,
+            width,
+            height,
+        ));
+    }
     insta::assert_snapshot!(out);
 }

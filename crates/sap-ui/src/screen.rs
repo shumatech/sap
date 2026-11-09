@@ -6,20 +6,76 @@
 //!
 //! Keys go to the focused view first, looked up in its context; what it doesn't handle is
 //! looked up as a global key and becomes an [`Intent`]. Inline, there's no view: only global keys.
+//!
+//! [`Arrangement`] fits the screen to the terminal (§3.13): the expanded player drops to compact
+//! when it doesn't fit, then a full screen too short for the manager looks like inline mode, and
+//! a terminal too narrow for the help bar goes without it.
 
 #[cfg(test)]
 mod tests;
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Rect, Size};
 use ratatui::widgets::{Block, Borders};
 use sap_core::model::ArtKey;
 
-use crate::component::{Component, Handled, ViewCtx};
+use crate::component::{Component, Handled, UiState, ViewCtx};
 use crate::intent::{Intent, ManagerMode, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
 use crate::theme::StyleKey;
-use crate::widgets::{HelpBar, NowPlaying, PlayerPanel, Tab, TabBar};
+use crate::widgets::{HelpBar, NowPlaying, PlayerLayout, PlayerPanel, Tab, TabBar};
+
+/// The fewest rows the manager area is shown with (§3.13).
+pub const MANAGER_MIN_ROWS: u16 = 6;
+
+/// Below this width the expanded player drops to compact (§3.13's narrow width).
+pub const EXPANDED_MIN_WIDTH: u16 = 60;
+
+/// Below this width the help bar is left out: the player's artwork has already gone (§3.5).
+pub const HELP_MIN_WIDTH: u16 = 30;
+
+/// How the screen fits a terminal of some size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Arrangement {
+    /// The player's layout: the one chosen, or compact when the expanded one doesn't fit.
+    pub layout: PlayerLayout,
+    /// Whether the tab bar and the manager are shown: full screen, with room for them.
+    pub manager: bool,
+    /// Whether the help bar is shown.
+    pub help: bool,
+}
+
+impl Arrangement {
+    /// How the screen in `ui`'s display mode fits a terminal of `size`.
+    #[must_use]
+    pub fn new(ui: &UiState, size: Size) -> Self {
+        let help = size.width >= HELP_MIN_WIDTH;
+        // The tab bar and the help bar.
+        let bars = 1 + u16::from(help);
+        let fits = |layout: PlayerLayout| {
+            ui.inline || size.height >= MANAGER_MIN_ROWS + layout.rows() + bars
+        };
+        let layout = match ui.layout {
+            PlayerLayout::Expanded
+                if size.width < EXPANDED_MIN_WIDTH || !fits(PlayerLayout::Expanded) =>
+            {
+                PlayerLayout::Compact
+            }
+            layout => layout,
+        };
+        Self {
+            layout,
+            manager: !ui.inline && fits(layout),
+            help,
+        }
+    }
+
+    /// The height of an inline viewport: the player and the help bar.
+    #[must_use]
+    pub fn inline_height(self) -> u16 {
+        self.layout.rows() + u16::from(self.help)
+    }
+}
 
 /// A mode's place-holder until its view exists: an empty pane with the mode's name.
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +119,8 @@ impl Component for EmptyView {
 pub struct Screen {
     views: [Box<dyn Component>; 4],
     pending: Vec<KeyChord>,
+    /// Whether the last frame showed the manager: keys go to the view only when it's seen.
+    manager_shown: bool,
 }
 
 impl Default for Screen {
@@ -79,6 +137,7 @@ impl Screen {
             views: ManagerMode::ALL
                 .map(|mode| Box::new(EmptyView::new(mode)) as Box<dyn Component>),
             pending: Vec::new(),
+            manager_shown: true,
         }
     }
 
@@ -87,14 +146,19 @@ impl Screen {
         self.views[mode.index()] = view;
     }
 
-    /// Where keys are looked up now: the focused view's context, or Global inline.
+    /// Where keys are looked up now: the focused view's context, or Global when no view is
+    /// shown (inline, or a full screen too short for the manager).
     #[must_use]
     pub fn context(&self, ctx: &ViewCtx<'_>) -> KeyContext {
-        if ctx.ui.inline {
-            KeyContext::Global
-        } else {
+        if self.shows_view(ctx) {
             self.views[ctx.ui.mode.index()].context()
+        } else {
+            KeyContext::Global
         }
+    }
+
+    fn shows_view(&self, ctx: &ViewCtx<'_>) -> bool {
+        !ctx.ui.inline && self.manager_shown
     }
 
     /// Whether a key sequence is under way (`g` of `g g`).
@@ -107,7 +171,9 @@ impl Screen {
     pub fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Option<Intent> {
         let context = self.context(ctx);
         let lookup = ctx.keymap.lookup(context, &mut self.pending, chord);
-        let view = (!ctx.ui.inline).then(|| &mut self.views[ctx.ui.mode.index()]);
+        let view = self
+            .shows_view(ctx)
+            .then(|| &mut self.views[ctx.ui.mode.index()]);
         let handled = match (lookup, view) {
             (Lookup::Pending, _) => return None,
             (Lookup::Action(action), Some(view)) => match view.handle(action, ctx) {
@@ -124,43 +190,49 @@ impl Screen {
         }
     }
 
-    /// Draws the screen for the display mode in `ctx`.
+    /// Draws the screen for the display mode in `ctx`, arranged for the frame's size.
     pub fn render(&mut self, frame: &mut Frame<'_>, ctx: &ViewCtx<'_>) {
         let area = frame.area();
         if area.is_empty() {
             return;
         }
-        let player_rows = ctx.ui.layout.rows();
-        if ctx.ui.inline {
+        let arranged = Arrangement::new(ctx.ui, area.as_size());
+        self.manager_shown = arranged.manager;
+        let help_rows = u16::from(arranged.help);
+        let help_row = row(area, area.bottom() - 1);
+        let player_height = arranged.layout.rows();
+        if !arranged.manager {
+            // The player above the help bar, as inline.
+            let height = player_height.min(area.height.saturating_sub(help_rows));
             let player = Rect {
-                height: area.height.saturating_sub(1).min(player_rows),
+                y: area.bottom() - help_rows - height,
+                height,
                 ..area
             };
-            render_player(frame, player, ctx);
-            let help = global_help(ctx);
-            render_help(frame, row(area, area.bottom() - 1), &help, ctx);
+            render_player(frame, player, arranged.layout, ctx);
+            if arranged.help {
+                render_help(frame, help_row, &global_help(ctx), ctx);
+            }
             return;
         }
         let tabs = row(area, area.y);
-        let help_row = row(area, area.bottom() - 1);
-        let player_height = player_rows.min(area.height.saturating_sub(2));
         let player = Rect {
-            y: help_row.y.saturating_sub(player_height),
+            y: area.bottom() - help_rows - player_height,
             height: player_height,
             ..area
         };
         let manager = Rect {
             y: area.y + 1,
-            height: player.y.saturating_sub(area.y + 1),
+            height: player.y - (area.y + 1),
             ..area
         };
         render_tabs(frame, tabs, ctx);
-        if !manager.is_empty() {
-            self.views[ctx.ui.mode.index()].render(frame, manager, ctx);
+        self.views[ctx.ui.mode.index()].render(frame, manager, ctx);
+        render_player(frame, player, arranged.layout, ctx);
+        if arranged.help {
+            let help = self.views[ctx.ui.mode.index()].help(ctx);
+            render_help(frame, help_row, &help, ctx);
         }
-        render_player(frame, player, ctx);
-        let help = self.views[ctx.ui.mode.index()].help(ctx);
-        render_help(frame, help_row, &help, ctx);
     }
 }
 
@@ -233,7 +305,7 @@ fn render_tabs(frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
     frame.render_widget(bar, area);
 }
 
-fn render_player(frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+fn render_player(frame: &mut Frame<'_>, area: Rect, layout: PlayerLayout, ctx: &ViewCtx<'_>) {
     if area.is_empty() {
         return;
     }
@@ -251,7 +323,7 @@ fn render_player(frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
     let queue = key_label(ctx, Action::ShowQueue);
     let mut panel = PlayerPanel::new(now, ctx.status, ctx.theme, ctx.icons)
         .repeat(ctx.ui.repeat)
-        .layout(ctx.ui.layout)
+        .layout(layout)
         .time_right(ctx.ui.time_right)
         .progress_style(ctx.ui.progress)
         .idle_keys(&library, &queue);

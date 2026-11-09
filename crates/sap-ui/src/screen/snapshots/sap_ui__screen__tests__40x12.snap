@@ -1,0 +1,92 @@
+---
+source: crates/sap-ui/src/screen/tests.rs
+expression: out
+---
+full screen, Compact
+│ sap   1   [2 Queue]   3    4           │
+│┌ Queue ───────────────────────────────┐│
+││                                      ││
+││                                      ││
+││                                      ││
+││                                      ││
+│└──────────────────────────────────────┘│
+│ Tom Sawyer            ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures               │
+│ Track 1  ·  1981  ·  FLAC              │
+│ 1:02 ━━━━━━●····················· 4:36 │
+│ ↑↓ move  ⏎ play  d remove  ? help      │
+│aaaaa.bbb..ccccccccc..bbb..bbb..........│
+│dcccccccdddddddddddddddddddddddddddddddd│
+│d......................................d│
+│d......................................d│
+│d......................................d│
+│d......................................d│
+│dddddddddddddddddddddddddddddddddddddddd│
+│.cccccccccc.............................│
+│.aaaabbbbb..............................│
+│.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
+│.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbb......│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+inline, Compact
+│ Tom Sawyer            ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures               │
+│ Track 1  ·  1981  ·  FLAC              │
+│ 1:02 ━━━━━━●····················· 4:36 │
+│ ␣ play/pause  , . prev/next  ? help    │
+│.aaaaaaaaaa.............................│
+│.bbbbccccc..............................│
+│.ccccccccccccccccccccccccc..............│
+│.cccc.ddddddbccccccccccccccccccccc.cccc.│
+│.a.cccccccccc..aaa.ccccccccc..a.cccc....│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+full screen, Expanded
+│ sap   1   [2 Queue]   3    4           │
+│┌ Queue ───────────────────────────────┐│
+││                                      ││
+││                                      ││
+││                                      ││
+││                                      ││
+│└──────────────────────────────────────┘│
+│ Tom Sawyer            ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures               │
+│ Track 1  ·  1981  ·  FLAC              │
+│ 1:02 ━━━━━━●····················· 4:36 │
+│ ↑↓ move  ⏎ play  d remove  ? help      │
+│aaaaa.bbb..ccccccccc..bbb..bbb..........│
+│dcccccccdddddddddddddddddddddddddddddddd│
+│d......................................d│
+│d......................................d│
+│d......................................d│
+│d......................................d│
+│dddddddddddddddddddddddddddddddddddddddd│
+│.cccccccccc.............................│
+│.aaaabbbbb..............................│
+│.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
+│.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbb......│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+inline, Expanded
+│ Tom Sawyer            ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures               │
+│ Track 1  ·  1981  ·  FLAC              │
+│ 1:02 ━━━━━━●····················· 4:36 │
+│ ␣ play/pause  , . prev/next  ? help    │
+│.aaaaaaaaaa.............................│
+│.bbbbccccc..............................│
+│.ccccccccccccccccccccccccc..............│
+│.cccc.ddddddbccccccccccccccccccccc.cccc.│
+│.a.cccccccccc..aaa.ccccccccc..a.cccc....│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
