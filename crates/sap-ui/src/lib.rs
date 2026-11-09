@@ -7,5 +7,6 @@
 //! only through `sap-core` types and ports.
 
 pub mod graphics;
+pub mod keymap;
 pub mod terminal;
 pub mod theme;
