@@ -1,0 +1,46 @@
+---
+source: crates/sap-ui/src/widgets/quick_find/tests.rs
+expression: out
+---
+default: /fl▏ 7 of 9
+│ Fleet Foxes              │
+│▌Fleetwood Mac            │
+│ Florence + the Machine   │
+│ Flying Lotus             │
+│ Pink Floyd               │
+│ The Flaming Lips         │
+│ Wolf Alice               │
+│                          │
+│.aa.......................│
+│bccddddddddddddddddddddddd│
+│.aa.......................│
+│.aa.......................│
+│......aa..................│
+│.....aa...................│
+│....a..a..................│
+│..........................│
+a: fg Yellow, underlined
+b: fg Cyan
+c: fg Cyan, underlined, reversed
+d: fg Cyan, reversed
+mono: /fl▏ 7 of 9
+│ Fleet Foxes              │
+│▌Fleetwood Mac            │
+│ Florence + the Machine   │
+│ Flying Lotus             │
+│ Pink Floyd               │
+│ The Flaming Lips         │
+│ Wolf Alice               │
+│                          │
+│.aa.......................│
+│bccddddddddddddddddddddddd│
+│.aa.......................│
+│.aa.......................│
+│......aa..................│
+│.....aa...................│
+│....a..a..................│
+│..........................│
+a: underlined
+b: bold
+c: underlined, reversed
+d: reversed

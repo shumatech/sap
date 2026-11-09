@@ -6,6 +6,7 @@
 
 mod help_bar;
 mod progress;
+mod quick_find;
 mod rich_list;
 mod tab_bar;
 #[cfg(test)]
@@ -14,6 +15,7 @@ mod text_field;
 
 pub use help_bar::{HelpBar, NARROW_ITEMS, NARROW_WIDTH};
 pub use progress::{ProgressBar, ProgressStyle};
+pub use quick_find::{QuickFind, highlighted};
 pub use rich_list::{ListRow, ListState, RichList, RowContext};
 pub use tab_bar::{Tab, TabBar, TabStatus};
 pub use text_field::{Edit, TextField, TextFieldWidget};

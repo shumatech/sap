@@ -222,6 +222,7 @@ pub struct RichList<'a, T> {
     focused: bool,
     pinned: bool,
     marked: Range<usize>,
+    view: Option<&'a [usize]>,
     highlights: Option<&'a dyn Fn(usize) -> Vec<u32>>,
 }
 
@@ -236,6 +237,7 @@ impl<'a, T: ListRow> RichList<'a, T> {
             focused: false,
             pinned: false,
             marked: 0..0,
+            view: None,
             highlights: None,
         }
     }
@@ -261,7 +263,25 @@ impl<'a, T: ListRow> RichList<'a, T> {
         self
     }
 
-    /// With matched positions to highlight, by row index.
+    /// Showing only these rows, in this order (quick-find's matches). The [`ListState`] and
+    /// [`RichList::marked`] then count shown rows.
+    #[must_use]
+    pub const fn view(mut self, rows: &'a [usize]) -> Self {
+        self.view = Some(rows);
+        self
+    }
+
+    /// The row shown at `position`.
+    fn shown(&self, position: usize) -> usize {
+        self.view.map_or(position, |view| view[position])
+    }
+
+    /// How many rows are shown.
+    fn len(&self) -> usize {
+        self.view.map_or(self.rows.len(), <[usize]>::len)
+    }
+
+    /// With matched positions to highlight, by index into the rows.
     #[must_use]
     pub const fn highlights(mut self, highlights: &'a dyn Fn(usize) -> Vec<u32>) -> Self {
         self.highlights = Some(highlights);
@@ -294,18 +314,21 @@ impl<T: ListRow> StatefulWidget for RichList<'_, T> {
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut ListState) {
         let rows = self.rows;
-        let placed = layout(state, rows.len(), self.pinned, area.height, |index| {
-            rows[index].height()
+        let placed = layout(state, self.len(), self.pinned, area.height, |position| {
+            rows[self.shown(position)].height()
         });
         if area.width < 2 {
             return;
         }
         let gutter = self.theme.style(StyleKey::ListGutter);
         for Placed { index, y, height } in placed {
-            let row = &rows[index];
+            let row = &rows[self.shown(index)];
             let full = Rect::new(area.x + 1, area.y + y, area.width - 1, height);
             let clip = full.intersection(area);
-            let highlights = self.highlights.map(|find| find(index)).unwrap_or_default();
+            let highlights = self
+                .highlights
+                .map(|find| find(self.shown(index)))
+                .unwrap_or_default();
             self.draw_row(row, full, clip, buf, &highlights);
             let selected = index == state.cursor;
             let marked = self.marked.contains(&index);

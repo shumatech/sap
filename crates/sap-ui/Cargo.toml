@@ -13,6 +13,7 @@ authors.workspace = true
 [dependencies]
 image.workspace = true
 lru.workspace = true
+nucleo-matcher.workspace = true
 ratatui.workspace = true
 ratatui-image.workspace = true
 sap-core.workspace = true

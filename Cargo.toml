@@ -31,6 +31,8 @@ humantime-serde = "1.1.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.25.5"
 lru = "0.18.5"  # The version ratatui uses, so it builds once.
+# Quick-find's fuzzy matching (fzf syntax and scoring); positions count graphemes.
+nucleo-matcher = "0.3.1"
 pathdiff = "0.2.3"
 ratatui = "0.30.2"
 # For kitty, sixel and iTerm2 only: no chafa and no image defaults (DESIGN.md §5.2).
