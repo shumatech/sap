@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use proptest::prelude::*;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::StatefulWidget;
 
 use super::*;
@@ -312,4 +313,45 @@ fn lists() {
         2,
     ));
     insta::assert_snapshot!(out);
+}
+
+/// A row whose first two columns are artwork.
+struct Pictured;
+
+impl ListRow for Pictured {
+    fn height(&self) -> u16 {
+        1
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, _: &RowContext<'_>) {
+        let picture = Style::new().fg(Color::Red).bg(Color::Blue);
+        buf.set_string(area.x, area.y, "▀▀", picture);
+        buf.set_string(area.x + 2, area.y, " name", Style::new());
+    }
+
+    fn art_width(&self) -> u16 {
+        2
+    }
+}
+
+#[test]
+fn the_selection_leaves_artwork_alone() {
+    let theme = Theme::default();
+    let icons = Icons::default();
+    let rows = [Pictured];
+    let area = Rect::new(0, 0, 10, 1);
+    let mut buf = Buffer::empty(area);
+    let mut state = ListState::default();
+    RichList::new(&rows, &theme, &icons)
+        .focused(true)
+        .render(area, &mut buf, &mut state);
+    let look = |x: u16| {
+        let cell = &buf[(x, 0)];
+        (cell.fg, cell.bg, cell.modifier)
+    };
+    for x in [1, 2] {
+        assert_eq!(look(x), (Color::Red, Color::Blue, Modifier::empty()));
+    }
+    let selected = theme.style(StyleKey::ListSelected);
+    assert!(look(4).2.contains(selected.add_modifier), "{:?}", look(4));
 }

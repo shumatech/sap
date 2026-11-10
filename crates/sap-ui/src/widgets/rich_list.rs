@@ -17,6 +17,9 @@ use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::widgets::StatefulWidget;
 
+use sap_core::model::ArtKey;
+
+use crate::graphics::ArtPainter;
 use crate::theme::{Icons, StyleKey, Theme};
 
 #[cfg(test)]
@@ -31,6 +34,22 @@ pub struct RowContext<'a> {
     pub icons: &'a Icons,
     /// Quick-find's matched character positions in [`ListRow::search_text`], to highlight.
     pub highlights: &'a [u32],
+    /// Artwork, while drawing a frame that has it.
+    pub art: Option<&'a ArtPainter<'a>>,
+    /// Whether the row is cut off at the bottom of the list: it's drawn whole into a buffer of
+    /// its own and copied, so artwork draws with [`ArtPainter::draw_cut_off`].
+    pub cut_off: bool,
+}
+
+impl RowContext<'_> {
+    /// Draws `art` into `area`, if the frame has artwork.
+    pub fn draw_art(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
+        match self.art {
+            Some(painter) if self.cut_off => painter.draw_cut_off(area, buf, art),
+            Some(painter) => painter.draw(area, buf, art),
+            None => {}
+        }
+    }
 }
 
 /// One entry in a [`RichList`].
@@ -41,6 +60,12 @@ pub trait ListRow {
     /// Draws the entry into `area`, which is [`ListRow::height`] lines tall and starts after the
     /// gutter. The list adds the selection style afterwards.
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>);
+
+    /// Columns at the start of the entry that keep their own style when it's selected or
+    /// marked: its artwork, whose colors are the picture.
+    fn art_width(&self) -> u16 {
+        0
+    }
 
     /// The text quick-find matches, usually the first line's.
     #[expect(
@@ -224,6 +249,7 @@ pub struct RichList<'a, T> {
     marked: Range<usize>,
     view: Option<&'a [usize]>,
     highlights: Option<&'a dyn Fn(usize) -> Vec<u32>>,
+    art: Option<&'a ArtPainter<'a>>,
 }
 
 impl<'a, T: ListRow> RichList<'a, T> {
@@ -239,6 +265,7 @@ impl<'a, T: ListRow> RichList<'a, T> {
             marked: 0..0,
             view: None,
             highlights: None,
+            art: None,
         }
     }
 
@@ -281,6 +308,13 @@ impl<'a, T: ListRow> RichList<'a, T> {
         self.view.map_or(self.rows.len(), <[usize]>::len)
     }
 
+    /// With artwork drawn by `art`, for rows that show it.
+    #[must_use]
+    pub const fn art(mut self, art: Option<&'a ArtPainter<'a>>) -> Self {
+        self.art = art;
+        self
+    }
+
     /// With matched positions to highlight, by index into the rows.
     #[must_use]
     pub const fn highlights(mut self, highlights: &'a dyn Fn(usize) -> Vec<u32>) -> Self {
@@ -289,10 +323,12 @@ impl<'a, T: ListRow> RichList<'a, T> {
     }
 
     fn draw_row(&self, row: &T, area: Rect, clip: Rect, buf: &mut Buffer, highlights: &[u32]) {
-        let context = RowContext {
+        let mut context = RowContext {
             theme: self.theme,
             icons: self.icons,
             highlights,
+            art: self.art,
+            cut_off: false,
         };
         if area == clip {
             row.render(area, buf, &context);
@@ -300,6 +336,7 @@ impl<'a, T: ListRow> RichList<'a, T> {
         }
         // Cut off at the bottom: draw it whole elsewhere and copy the part that shows.
         let mut scratch = Buffer::empty(Rect { x: 0, y: 0, ..area });
+        context.cut_off = true;
         row.render(scratch.area, &mut scratch, &context);
         for dy in 0..clip.height {
             for dx in 0..clip.width {
@@ -339,7 +376,13 @@ impl<T: ListRow> StatefulWidget for RichList<'_, T> {
                 (false, _) => ("", None),
             };
             if let Some(key) = style {
-                buf.set_style(clip, self.theme.style(key));
+                let art = row.art_width().min(clip.width);
+                let text = Rect {
+                    x: clip.x + art,
+                    width: clip.width - art,
+                    ..clip
+                };
+                buf.set_style(text, self.theme.style(key));
             }
             if style.is_none() {
                 continue;

@@ -1,0 +1,358 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! The Library's entries (DESIGN.md §3.6 *Entry styles*).
+//!
+//! ```text
+//! artwork  ▓▓▓▓▓▓ Pink Floyd          text  Pink Floyd
+//!          ▓▓▓▓▓▓ 15 albums                 Wish You Were Here (1975)
+//!          ▓▓▓▓▓▓ 165 tracks                ▶4  Wish You Were Here
+//!
+//! tracks    4  Wish You Were Here            all albums   Shine On You Crazy Diamond
+//!              5:34 · FLAC/16·44.1k · +1 copy                  Wish You Were Here (1975) · 13:38
+//! ```
+//!
+//! Artists and albums take three lines with artwork, or one; tracks take two lines, or one.
+//! The pinned *All artists* and *All albums* entries show totals where the others show counts,
+//! and under *All albums* a track shows its album where it would show its number.
+
+use std::borrow::Cow;
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use sap_core::model::{AlbumRow, ArtKey, ArtistRow, GenericArt, TrackRow};
+use sap_core::ports::Totals;
+use sap_core::text::{count_noun, ellipsize_end, fmt_duration, fmt_total, width};
+
+use crate::theme::StyleKey;
+use crate::widgets::{ListRow, RowContext};
+
+/// How a pane's entries look (`v` cycles them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EntryStyle {
+    /// Artists and albums in three lines with artwork, tracks in two.
+    #[default]
+    Artwork,
+    /// One line an entry.
+    Text,
+}
+
+impl EntryStyle {
+    /// The other style.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Artwork => Self::Text,
+            Self::Text => Self::Artwork,
+        }
+    }
+}
+
+/// Lines in a tall artist or album entry: as tall as its artwork.
+pub(super) const TALL_LINES: u16 = 3;
+
+/// Columns between a track's number and its title.
+const NUMBER_GAP: u16 = 2;
+
+/// How far a track's second line under *All albums* is indented.
+const DETAIL_INDENT: u16 = 4;
+
+/// How an artist or album pane's entries are drawn this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Look {
+    /// Three lines, or one.
+    pub(super) tall: bool,
+    /// The artwork's width, or 0 for none.
+    pub(super) art: u16,
+}
+
+/// An entry of the Artists or Albums pane.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Entry<'a> {
+    /// *All artists*, with the view's totals.
+    AllArtists(Totals),
+    /// An artist.
+    Artist(&'a ArtistRow),
+    /// *All albums*, with the Artists entry's totals.
+    AllAlbums(Totals),
+    /// An album.
+    Album(&'a AlbumRow),
+}
+
+/// An artist or album row.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EntryRow<'a> {
+    pub(super) entry: Entry<'a>,
+    pub(super) look: Look,
+}
+
+/// `165 tracks · 11h 52m`, the time left out when there's none.
+fn tracks_and_time(tracks: u64, time: std::time::Duration) -> String {
+    let tracks = count_noun(tracks, "track", "tracks");
+    if time.is_zero() {
+        tracks
+    } else {
+        format!("{tracks} · {}", fmt_total(time))
+    }
+}
+
+impl EntryRow<'_> {
+    /// The single line of the text style.
+    fn line(&self) -> Cow<'_, str> {
+        match self.entry {
+            Entry::AllArtists(_) => "All artists".into(),
+            Entry::AllAlbums(_) => "All albums".into(),
+            Entry::Artist(artist) => artist.name.as_str().into(),
+            Entry::Album(album) => match album.year {
+                Some(year) => format!("{} ({year})", album.title).into(),
+                None => album.title.as_str().into(),
+            },
+        }
+    }
+
+    /// The three lines of the artwork style: the name, then two of details.
+    fn lines(&self) -> [Cow<'_, str>; 3] {
+        match self.entry {
+            Entry::AllArtists(totals) => [
+                "All artists".into(),
+                count_noun(totals.artists, "artist", "artists").into(),
+                count_noun(totals.tracks, "track", "tracks").into(),
+            ],
+            Entry::Artist(artist) => [
+                artist.name.as_str().into(),
+                count_noun(artist.album_count, "album", "albums").into(),
+                count_noun(artist.track_count, "track", "tracks").into(),
+            ],
+            Entry::AllAlbums(totals) => [
+                "All albums".into(),
+                count_noun(totals.albums, "album", "albums").into(),
+                tracks_and_time(totals.tracks, totals.duration).into(),
+            ],
+            Entry::Album(album) => [
+                album.title.as_str().into(),
+                album
+                    .year
+                    .map(|year| year.to_string())
+                    .unwrap_or_default()
+                    .into(),
+                tracks_and_time(album.track_count, album.duration).into(),
+            ],
+        }
+    }
+
+    fn art(&self) -> ArtKey {
+        match self.entry {
+            Entry::AllArtists(_) | Entry::AllAlbums(_) => ArtKey::Generic(GenericArt::Stack),
+            Entry::Artist(artist) => ArtKey::Artist(artist.id),
+            Entry::Album(album) => ArtKey::Album(album.id),
+        }
+    }
+}
+
+impl ListRow for EntryRow<'_> {
+    fn height(&self) -> u16 {
+        if self.look.tall { TALL_LINES } else { 1 }
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
+        let theme = context.theme;
+        let text = theme.style(StyleKey::Text);
+        if !self.look.tall {
+            put(buf, area.x, area.y, area.right(), &self.line(), text);
+            return;
+        }
+        let mut x = area.x;
+        if self.look.art > 0 {
+            let art = Rect {
+                width: self.look.art.min(area.width),
+                height: TALL_LINES,
+                ..area
+            };
+            context.draw_art(art, buf, &self.art());
+            x = x.saturating_add(self.look.art + 1);
+        }
+        let secondary = theme.style(StyleKey::ListSecondary);
+        let styles = [text.add_modifier(Modifier::BOLD), secondary, secondary];
+        for ((line, style), y) in self.lines().iter().zip(styles).zip(area.y..area.bottom()) {
+            put(buf, x, y, area.right(), line, style);
+        }
+    }
+
+    fn art_width(&self) -> u16 {
+        if self.look.tall { self.look.art } else { 0 }
+    }
+
+    fn search_text(&self) -> &str {
+        match self.entry {
+            Entry::Artist(artist) => &artist.name,
+            Entry::Album(album) => &album.title,
+            Entry::AllArtists(_) | Entry::AllAlbums(_) => "",
+        }
+    }
+}
+
+/// How the Tracks pane's rows are drawn this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TrackLook {
+    /// Two lines, or one.
+    pub(super) two_lines: bool,
+    /// Under *All albums*: the album instead of the number.
+    pub(super) all_albums: bool,
+    /// The widest track number.
+    pub(super) number: u16,
+}
+
+impl TrackLook {
+    /// For `rows`.
+    pub(super) fn new(rows: &[TrackRow], two_lines: bool, all_albums: bool) -> Self {
+        let number = rows
+            .iter()
+            .filter_map(|row| row.track_no)
+            .map(|number| number.to_string().len())
+            .max()
+            .unwrap_or(1);
+        Self {
+            two_lines,
+            all_albums,
+            number: u16::try_from(number).unwrap_or(u16::MAX),
+        }
+    }
+}
+
+/// A row of the Tracks pane.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TrackEntry<'a> {
+    pub(super) row: &'a TrackRow,
+    pub(super) look: TrackLook,
+    /// It's the track being heard.
+    pub(super) playing: bool,
+}
+
+impl TrackEntry<'_> {
+    /// The title, with the track artist when it isn't the album artist's.
+    fn title(&self) -> Cow<'_, str> {
+        let row = self.row;
+        match &row.artist {
+            Some(artist) => format!("{} — {artist}", row.title).into(),
+            None => row.title.as_str().into(),
+        }
+    }
+
+    /// `+1 copy`, `+2 copies`, when lower-quality copies are hidden.
+    fn copies(&self) -> Option<String> {
+        match self.row.alternates {
+            0 => None,
+            1 => Some("+1 copy".to_owned()),
+            n => Some(format!("+{n} copies")),
+        }
+    }
+
+    /// The second line in `room` columns: `5:34 · FLAC/16·44.1k`, or under *All albums*
+    /// `Wish You Were Here (1975) · 13:38 · FLAC/16·44.1k`, the format dropped first.
+    fn details(&self, room: usize) -> String {
+        let row = self.row;
+        let album = self.look.all_albums.then(|| match row.year {
+            Some(year) => format!("{} ({year})", row.album),
+            None => row.album.clone(),
+        });
+        let time = row.duration.map(fmt_duration);
+        let format = Some(row.audio.short()).filter(|format| !format.is_empty());
+        let join = |format: Option<String>| {
+            [album.clone(), time.clone(), format, self.copies()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        let full = join(format);
+        if self.look.all_albums && width(&full) > room {
+            join(None)
+        } else {
+            full
+        }
+    }
+}
+
+impl ListRow for TrackEntry<'_> {
+    fn height(&self) -> u16 {
+        if self.look.two_lines { 2 } else { 1 }
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
+        let theme = context.theme;
+        let (text, secondary) = if self.playing {
+            let playing = theme.style(StyleKey::ListPlaying);
+            (playing, playing)
+        } else {
+            (
+                theme.style(StyleKey::Text),
+                theme.style(StyleKey::ListSecondary),
+            )
+        };
+        let right = area.right();
+        if self.playing {
+            put(buf, area.x, area.y, right, context.icons.playing, text);
+        }
+        let x = area.x.saturating_add(1);
+        let look = self.look;
+        let title_x = if look.all_albums {
+            x
+        } else {
+            let number = self
+                .row
+                .track_no
+                .map(|number| number.to_string())
+                .unwrap_or_default();
+            let pad = look.number.saturating_sub(text_width(&number));
+            put(
+                buf,
+                x.saturating_add(pad),
+                area.y,
+                right,
+                &number,
+                secondary,
+            );
+            x.saturating_add(look.number + NUMBER_GAP)
+        };
+        let title = if look.all_albums && !look.two_lines {
+            format!("{} · {}", self.title(), self.row.album).into()
+        } else {
+            self.title()
+        };
+        put(buf, title_x, area.y, right, &title, text);
+        if look.two_lines && area.height > 1 {
+            let detail_x = if look.all_albums {
+                x.saturating_add(DETAIL_INDENT)
+            } else {
+                title_x
+            };
+            let room = usize::from(right.saturating_sub(detail_x));
+            put(
+                buf,
+                detail_x,
+                area.y + 1,
+                right,
+                &self.details(room),
+                secondary,
+            );
+        }
+    }
+
+    fn search_text(&self) -> &str {
+        &self.row.title
+    }
+}
+
+fn text_width(text: &str) -> u16 {
+    u16::try_from(width(text)).unwrap_or(u16::MAX)
+}
+
+/// Draws `text` at (`x`, `y`), cut with an ellipsis at `right`.
+fn put(buf: &mut Buffer, x: u16, y: u16, right: u16, text: &str, style: Style) {
+    let room = usize::from(right.saturating_sub(x));
+    if room == 0 || text.is_empty() {
+        return;
+    }
+    buf.set_stringn(x, y, ellipsize_end(text, room), room, style);
+}

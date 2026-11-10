@@ -5,6 +5,8 @@
 //! quick-find): what it shows comes from the [`ViewCtx`](crate::component::ViewCtx), and what it
 //! changes goes to the app as an [`Intent`](crate::intent::Intent).
 
+mod library;
 mod queue;
 
+pub use library::{EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use queue::{QueueStyle, QueueView};

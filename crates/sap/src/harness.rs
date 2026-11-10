@@ -103,7 +103,7 @@ pub(crate) struct AppHarness {
     app: App,
     player: Arc<FakePlayer>,
     effects: Vec<Effect>,
-    _library: LibraryFixture,
+    library: LibraryFixture,
 }
 
 impl AppHarness {
@@ -131,7 +131,7 @@ impl AppHarness {
             app: App::new(settings, options, services),
             player,
             effects: Vec::new(),
-            _library: library,
+            library,
         }
     }
 
@@ -143,6 +143,12 @@ impl AppHarness {
     /// The app, to change.
     pub(crate) const fn app_mut(&mut self) -> &mut App {
         &mut self.app
+    }
+
+    /// The library the app reads, to fill. The app sees changes once it's sent
+    /// `LibraryEvent::Changed`.
+    pub(crate) const fn library(&mut self) -> &mut LibraryFixture {
+        &mut self.library
     }
 
     /// The fake player.

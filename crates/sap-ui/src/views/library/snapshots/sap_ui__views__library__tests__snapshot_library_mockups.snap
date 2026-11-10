@@ -1,0 +1,238 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: out
+---
+Full: artwork style
+│ Filter ▏                                                                             all 21 tracks │
+│┌ Artists ───────────────────┐┏ Albums ━━━━━━━━━━━━━━━━━━━━┓┌ Tracks ──────────────────────────────┐│
+││ All artists                │┃ All albums                 ┃│▸ 1  Shine On You Crazy Diamond (Part…││
+││ 5 artists                  │┃ 4 albums                   ┃│     13:38 · FLAC/16·44.1k            ││
+││ 21 tracks                  │┃ 11 tracks · 1h 50m         ┃│  2  Welcome to the Machine           ││
+││ Daft Punk                  │┃ Meddle                     ┃│     7:31 · FLAC/16·44.1k             ││
+││ 1 album                    │┃ 1971                       ┃│  3  Have a Cigar                     ││
+││ 2 tracks                   │┃ 2 tracks · 29:28           ┃│     5:08 · FLAC/16·44.1k             ││
+││ Led Zeppelin               │┃ The Dark Side of the Moon  ┃│ ▶4  Wish You Were Here               ││
+││ 2 albums                   │┃ 1973                       ┃│     5:34 · FLAC/16·44.1k · +1 copy   ││
+││ 4 tracks                   │┃ 2 tracks · 9:36            ┃│  5  Shine On You Crazy Diamond (Part…││
+││▸Pink Floyd                 │┃▌Wish You Were Here         ┃│     12:29 · FLAC/16·44.1k            ││
+││ 4 albums                   │┃▌1975                       ┃│                                      ││
+││ 11 tracks                  │┃▌5 tracks · 44:20           ┃│                                      ││
+││ Rush                       │┃ Animals                    ┃│                                      ││
+││ 1 album                    │┃ 1977                       ┃│                                      ││
+││ 2 tracks                   │┃ 2 tracks · 27:23           ┃│                                      ││
+││ The Who                    │┃                            ┃│                                      ││
+││ 1 album                    │┃                            ┃│                                      ││
+│└────────────────────── 3/5 ─┘┗━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛└─────────────────────────── 5 tracks ─┘│
+│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbdaaaaaaaadddddddddddddddddddddbccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│b.eeeeeeeeeee................bd.eeeeeeeeee.................dbddfdddddddddddddddddddddddddddddddddddb│
+│b.bbbbbbbbb..................bd.bbbbbbbb...................db.ddddfffffffffffffffffffffddddddddddddb│
+│b.bbbbbbbbb..................bd.bbbbbbbbbbbbbbbbbb.........db..b...................................b│
+│b.eeeeeeeee..................bd.eeeeee.....................db.....bbbbbbbbbbbbbbbbbbbb.............b│
+│b.bbbbbbb....................bd.bbbb.......................db..b...................................b│
+│b.bbbbbbbb...................bd.bbbbbbbbbbbbbbbb...........db.....bbbbbbbbbbbbbbbbbbbb.............b│
+│b.eeeeeeeeeeee...............bd.eeeeeeeeeeeeeeeeeeeeeeeee..db.aa..aaaaaaaaaaaaaaaaaa...............b│
+│b.bbbbbbbb...................bd.bbbb.......................db.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...b│
+│b.bbbbbbbb...................bd.bbbbbbbbbbbbbbb............db..b...................................b│
+│bdaaaaaaaaaadddddddddddddddddbddgggggggggggggggggghhhhhhhhhdb.....bbbbbbbbbbbbbbbbbbbbb............b│
+│b.ffffffffdddddddddddddddddddbddiiiihhhhhhhhhhhhhhhhhhhhhhhdb......................................b│
+│b.fffffffffddddddddddddddddddbddiiiiiiiiiiiiiiiihhhhhhhhhhhdb......................................b│
+│b.eeee.......................bd.eeeeeee....................db......................................b│
+│b.bbbbbbb....................bd.bbbb.......................db......................................b│
+│b.bbbbbbbb...................bd.bbbbbbbbbbbbbbbb...........db......................................b│
+│b.eeeeeee....................bd............................db......................................b│
+│b.bbbbbbb....................bd............................db......................................b│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbddddddddddddddddddddddddddddddbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: bold, dim
+d: fg Cyan
+e: bold
+f: fg Cyan, dim
+g: fg Cyan, bold, reversed
+h: fg Cyan, reversed
+i: fg Cyan, dim, reversed
+
+Full: text style
+│ Filter ▏                                                                             all 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━━━━━━━┓┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
+│┃ All artists                ┃│ All albums                 ││▸ 2  Dogs                             ││
+│┃ Daft Punk                  ┃│ Meddle (1971)              ││  4  Sheep                            ││
+│┃ Led Zeppelin               ┃│ The Dark Side of the Moon… ││                                      ││
+│┃▌Pink Floyd                 ┃│ Wish You Were Here (1975)  ││                                      ││
+│┃ Rush                       ┃│▸Animals (1977)             ││                                      ││
+│┃ The Who                    ┃│                            ││                                      ││
+│┃                            ┃│                            ││                                      ││
+│┃                            ┃│                            ││                                      ││
+│┃                            ┃│                            ││                                      ││
+│┗━━━━━━━━━━━━━━━━━━━━━━ 3/5 ━┛└────────────────────── 4/4 ─┘└─────────────────────────── 2 tracks ─┘│
+│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
+│caaaaaaaaaccccccccccccccccccccbddddddddbbbbbbbbbbbbbbbbbbbbbbddddddddbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│c............................cb............................bbccecccccccccccccccccccccccccccccccccccb│
+│c............................cb............................bb..b...................................b│
+│c............................cb............................bb......................................b│
+│ccfffffffffffffffffffffffffffcb............................bb......................................b│
+│c............................cbccccccccccccccccccccccccccccbb......................................b│
+│c............................cb............................bb......................................b│
+│c............................cb............................bb......................................b│
+│c............................cb............................bb......................................b│
+│c............................cb............................bb......................................b│
+│ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold, dim
+e: fg Cyan, dim
+f: fg Cyan, reversed
+
+Full: all albums
+│ Filter ▏                                                                             all 21 tracks │
+│┌ Artists ───────────────────┐┌ Albums ────────────────────┐┏ Tracks · all albums ━━━━━━━━━━━━━━━━━┓│
+││ All artists                ││▸All albums                 │┃  One of These Days                   ┃│
+││ Daft Punk                  ││ Meddle (1971)              │┃      Meddle (1971) · 5:57            ┃│
+││ Led Zeppelin               ││ The Dark Side of the Moon… │┃  Echoes                              ┃│
+││▸Pink Floyd                 ││ Wish You Were Here (1975)  │┃      Meddle (1971) · 23:31           ┃│
+││ Rush                       ││ Animals (1977)             │┃  Breathe (In the Air)                ┃│
+││ The Who                    ││                            │┃      The Dark Side of the Moon (1973…┃│
+││                            ││                            │┃▌ Time                                ┃│
+││                            ││                            │┃▌     The Dark Side of the Moon (1973…┃│
+││                            ││                            │┃  Shine On You Crazy Diamond (Parts I…┃│
+││                            ││                            │┃      Wish You Were Here (1975) · 13:…┃│
+││                            ││                            │┃  Welcome to the Machine              ┃│
+│└────────────────────── 3/5 ─┘└────────────────────── All ─┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━ 11 tracks ━┛│
+│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbbccccccccbbbbbbbbbbbbbbbbbbbbbdaaaaaaaaaaaaaaaaaaaaadddddddddddddddddd│
+│b............................bbddddddddddddddddddddddddddddbd......................................d│
+│b............................bb............................bd......bbbbbbbbbbbbbbbbbbbb............d│
+│b............................bb............................bd......................................d│
+│bddddddddddddddddddddddddddddbb............................bd......bbbbbbbbbbbbbbbbbbbbb...........d│
+│b............................bb............................bd......................................d│
+│b............................bb............................bd......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbd│
+│b............................bb............................bddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed│
+│b............................bb............................bddeeeeeffffffffffffffffffffffffffffffffd│
+│b............................bb............................bd......................................d│
+│b............................bb............................bd......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbd│
+│b............................bb............................bd......................................d│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbdddddddddddddddddddddddddddddddddddddddd│
+a: fg Cyan, bold
+b: dim
+c: bold, dim
+d: fg Cyan
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+Minimal: artwork style
+│ Filter ▏                                                                             all 21 tracks │
+│ Artists                 3/5 │ Albums                   3/4 │ Tracks                       5 tracks │
+│ All artists                 │ All albums                   │▸ 1  Shine On You Crazy Diamond (Parts…│
+│ 5 artists                   │ 4 albums                     │     13:38 · FLAC/16·44.1k             │
+│ 21 tracks                   │ 11 tracks · 1h 50m           │  2  Welcome to the Machine            │
+│ Daft Punk                   │ Meddle                       │     7:31 · FLAC/16·44.1k              │
+│ 1 album                     │ 1971                         │  3  Have a Cigar                      │
+│ 2 tracks                    │ 2 tracks · 29:28             │     5:08 · FLAC/16·44.1k              │
+│ Led Zeppelin                │ The Dark Side of the Moon    │ ▶4  Wish You Were Here                │
+│ 2 albums                    │ 1973                         │     5:34 · FLAC/16·44.1k · +1 copy    │
+│ 4 tracks                    │ 2 tracks · 9:36              │  5  Shine On You Crazy Diamond (Parts…│
+│▸Pink Floyd                  │▌Wish You Were Here           │     12:29 · FLAC/16·44.1k             │
+│ 4 albums                    │▌1975                         │                                       │
+│ 11 tracks                   │▌5 tracks · 44:20             │                                       │
+│ Rush                        │ Animals                      │                                       │
+│ 1 album                     │ 1977                         │                                       │
+│ 2 tracks                    │ 2 tracks · 27:23             │                                       │
+│ The Who                     │                              │                                       │
+│ 1 album                     │                              │                                       │
+│ 2 tracks                    │                              │                                       │
+│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
+│.bbbbbbb.....................b.aaaaaa.......................b.bbbbbb................................│
+│.ccccccccccc.................b.cccccccccc...................bddedddddddddddddddddddddddddddddddddddd│
+│.bbbbbbbbb...................b.bbbbbbbb.....................b.ddddeeeeeeeeeeeeeeeeeeeeeddddddddddddd│
+│.bbbbbbbbb...................b.bbbbbbbbbbbbbbbbbb...........b..b....................................│
+│.ccccccccc...................b.cccccc.......................b.....bbbbbbbbbbbbbbbbbbbb..............│
+│.bbbbbbb.....................b.bbbb.........................b..b....................................│
+│.bbbbbbbb....................b.bbbbbbbbbbbbbbbb.............b.....bbbbbbbbbbbbbbbbbbbb..............│
+│.cccccccccccc................b.ccccccccccccccccccccccccc....b.aa..aaaaaaaaaaaaaaaaaa................│
+│.bbbbbbbb....................b.bbbb.........................b.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│.bbbbbbbb....................b.bbbbbbbbbbbbbbb..............b..b....................................│
+│daaaaaaaaaaddddddddddddddddddbdffffffffffffffffffgggggggggggb.....bbbbbbbbbbbbbbbbbbbbb.............│
+│.eeeeeeeeddddddddddddddddddddbdhhhhgggggggggggggggggggggggggb.......................................│
+│.eeeeeeeeedddddddddddddddddddbdhhhhhhhhhhhhhhhhgggggggggggggb.......................................│
+│.cccc........................b.ccccccc......................b.......................................│
+│.bbbbbbb.....................b.bbbb.........................b.......................................│
+│.bbbbbbbb....................b.bbbbbbbbbbbbbbbb.............b.......................................│
+│.ccccccc.....................b..............................b.......................................│
+│.bbbbbbb.....................b..............................b.......................................│
+│.bbbbbbbb....................b..............................b.......................................│
+a: fg Cyan, bold
+b: dim
+c: bold
+d: fg Cyan
+e: fg Cyan, dim
+f: fg Cyan, bold, reversed
+g: fg Cyan, reversed
+h: fg Cyan, dim, reversed
+
+Minimal: text style
+│ Filter ▏                                                                             all 21 tracks │
+│ Artists                 3/5 │ Albums                   4/4 │ Tracks                       2 tracks │
+│ All artists                 │ All albums                   │▸ 2  Dogs                              │
+│ Daft Punk                   │ Meddle (1971)                │  4  Sheep                             │
+│ Led Zeppelin                │ The Dark Side of the Moon (1…│                                       │
+│▌Pink Floyd                  │ Wish You Were Here (1975)    │                                       │
+│ Rush                        │▸Animals (1977)               │                                       │
+│ The Who                     │                              │                                       │
+│                             │                              │                                       │
+│                             │                              │                                       │
+│                             │                              │                                       │
+│                             │                              │                                       │
+│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
+│.aaaaaaa.....................b.bbbbbb.......................b.bbbbbb................................│
+│.............................b..............................bccdcccccccccccccccccccccccccccccccccccc│
+│.............................b..............................b..b....................................│
+│.............................b..............................b.......................................│
+│ceeeeeeeeeeeeeeeeeeeeeeeeeeeeb..............................b.......................................│
+│.............................bccccccccccccccccccccccccccccccb.......................................│
+│.............................b..............................b.......................................│
+│.............................b..............................b.......................................│
+│.............................b..............................b.......................................│
+│.............................b..............................b.......................................│
+│.............................b..............................b.......................................│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, dim
+e: fg Cyan, reversed
+
+Minimal: all albums
+│ Filter ▏                                                                             all 21 tracks │
+│ Artists                 3/5 │ Albums                   All │ Tracks · all albums         11 tracks │
+│ All artists                 │▸All albums                   │  One of These Days                    │
+│ Daft Punk                   │ Meddle (1971)                │      Meddle (1971) · 5:57             │
+│ Led Zeppelin                │ The Dark Side of the Moon (1…│  Echoes                               │
+│▸Pink Floyd                  │ Wish You Were Here (1975)    │      Meddle (1971) · 23:31            │
+│ Rush                        │ Animals (1977)               │  Breathe (In the Air)                 │
+│ The Who                     │                              │      The Dark Side of the Moon (1973)…│
+│                             │                              │▌ Time                                 │
+│                             │                              │▌     The Dark Side of the Moon (1973)…│
+│                             │                              │  Shine On You Crazy Diamond (Parts I–…│
+│                             │                              │      Wish You Were Here (1975) · 13:38│
+│                             │                              │  Welcome to the Machine               │
+│                             │                              │      Wish You Were Here (1975) · 7:31 │
+│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
+│.bbbbbbb.....................b.bbbbbb.......................b.aaaaaaaaaaaaaaaaaaa...................│
+│.............................bccccccccccccccccccccccccccccccb.......................................│
+│.............................b..............................b......bbbbbbbbbbbbbbbbbbbb.............│
+│.............................b..............................b.......................................│
+│cccccccccccccccccccccccccccccb..............................b......bbbbbbbbbbbbbbbbbbbbb............│
+│.............................b..............................b.......................................│
+│.............................b..............................b......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│.............................b..............................bcdddddddddddddddddddddddddddddddddddddd│
+│.............................b..............................bcdddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│.............................b..............................b.......................................│
+│.............................b..............................b......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│.............................b..............................b.......................................│
+│.............................b..............................b......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed

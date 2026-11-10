@@ -1,0 +1,101 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: "format!(\"pending\\n{pending}\\nready\\n{ready}\")"
+---
+pending
+│ Filter ▏                                                         all 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
+│┃ ░░░░░░ All artists   ┃│ ░░░░░░ All albums    ││▸ 1  Give Life Back to Music  ││
+│┃ ░░░░░░ 5 artists     ┃│ ░░░░░░ 1 album       ││     4:34 · FLAC/16·44.1k     ││
+│┃ ░░░░░░ 21 tracks     ┃│ ░░░░░░ 2 tracks · 10…││  8  Get Lucky — Daft Punk fe…││
+│┃▌░░░░░░ Daft Punk     ┃│▸░░░░░░ Random Access…││     6:09 · FLAC/16·44.1k     ││
+│┃▌░░░░░░ 1 album       ┃│ ░░░░░░ 2013          ││                              ││
+│┃▌░░░░░░ 2 tracks      ┃│ ░░░░░░ 2 tracks · 10…││                              ││
+│┃ ░░░░░░ Led Zeppelin  ┃│                      ││                              ││
+│┃ ░░░░░░ 2 albums      ┃│                      ││                              ││
+│┃ ░░░░░░ 4 tracks      ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaa.........................................................bbbbbbbbbbbbbb│
+│caaaaaaaaaccccccccccccccbddddddddbbbbbbbbbbbbbbbbddddddddbbbbbbbbbbbbbbbbbbbbbbb│
+│c.bbbbbb.eeeeeeeeeee...cb.bbbbbb.eeeeeeeeee....bbccfcccccccccccccccccccccccccccb│
+│c.bbbbbb.bbbbbbbbb.....cb.bbbbbb.bbbbbbb.......bb.ccccffffffffffffffffffffcccccb│
+│c.bbbbbb.bbbbbbbbb.....cb.bbbbbb.bbbbbbbbbbbbbbbb..b...........................b│
+│ccbbbbbbghhhhhhhhhgggggcbcbbbbbbcaaaaaaaaaaaaaabb.....bbbbbbbbbbbbbbbbbbbb.....b│
+│ccbbbbbbgiiiiiiigggggggcb.bbbbbbcffffccccccccccbb..............................b│
+│ccbbbbbbgiiiiiiiiggggggcb.bbbbbbcffffffffffffffbb..............................b│
+│c.bbbbbb.eeeeeeeeeeee..cb......................bb..............................b│
+│c.bbbbbb.bbbbbbbb......cb......................bb..............................b│
+│c.bbbbbb.bbbbbbbb......cb......................bb..............................b│
+│ccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold, dim
+e: bold
+f: fg Cyan, dim
+g: fg Cyan, reversed
+h: fg Cyan, bold, reversed
+i: fg Cyan, dim, reversed
+
+ready
+│ Filter ▏                                                         all 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
+│┃ 🬝🬎🬎🬎▏  All artists   ┃│ 🬝🬎🬎🬎▏  All albums    ││▸ 1  Give Life Back to Music  ││
+│┃ 🬉▌▁▁▌  5 artists     ┃│ 🬉▌▁▁▌  1 album       ││     4:34 · FLAC/16·44.1k     ││
+│┃        21 tracks     ┃│        2 tracks · 10…││  8  Get Lucky — Daft Punk fe…││
+│┃▌  ▁▁   Daft Punk     ┃│▸ ▁▂▂▁  Random Access…││     6:09 · FLAC/16·44.1k     ││
+│┃▌ 🬝🬋🬋🬏  1 album       ┃│ ▋▏🬋🬋▉▍ 2013          ││                              ││
+│┃▌▉▏  ▉▏ 2 tracks      ┃│  ▇▆▆▇  2 tracks · 10…││                              ││
+│┃   ▁▁   Led Zeppelin  ┃│                      ││                              ││
+│┃  🬝🬋🬋🬏  2 albums      ┃│                      ││                              ││
+│┃ ▉▏  ▉▏ 4 tracks      ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaa.........................................................bbbbbbbbbbbbbb│
+│caaaaaaaaaccccccccccccccbddddddddbbbbbbbbbbbbbbbbddddddddbbbbbbbbbbbbbbbbbbbbbbb│
+│c.efghij.kkkkkkkkkkk...cb.efghij.kkkkkkkkkk....bbcclcccccccccccccccccccccccccccb│
+│c.mnoopj.bbbbbbbbb.....cb.mnoopj.bbbbbbb.......bb.ccccllllllllllllllllllllcccccb│
+│c.jjjjjj.bbbbbbbbb.....cb.jjjjjj.bbbbbbbbbbbbbbbb..b...........................b│
+│ccjjqqjjrsssssssssrrrrrcbcjtuutjcaaaaaaaaaaaaaabb.....bbbbbbbbbbbbbbbbbbbb.....b│
+│ccjvwwxjryyyyyyyrrrrrrrcb.zABBCDcllllccccccccccbb..............................b│
+│ccEFGGHIryyyyyyyyrrrrrrcb.jJKKJjcllllllllllllllbb..............................b│
+│c.jjqqjj.kkkkkkkkkkkk..cb......................bb..............................b│
+│c.jvwwxj.bbbbbbbb......cb......................bb..............................b│
+│c.EFGGHI.bbbbbbbb......cb......................bb..............................b│
+│ccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold, dim
+e: fg #2A2A30, bg #54545D
+f: fg #2A2A30, bg #4E4E57
+g: fg #2A2A30, bg #4B4B54
+h: fg #2A2A30, bg #4A4A53
+i: fg #2D2D33, bg #2A2A30
+j: fg #2A2A30, bg #2A2A30
+k: bold
+l: fg Cyan, dim
+m: fg #505059, bg #2B2B31
+n: fg #474750, bg #62626D
+o: fg #656570, bg #51515B
+p: fg #62626D, bg #2A2A30
+q: fg #38383F, bg #2A2A30
+r: fg Cyan, reversed
+s: fg Cyan, bold, reversed
+t: fg #43434C, bg #2B2B31
+u: fg #4D4D57, bg #2B2B32
+v: fg #2A2A30, bg #393941
+w: fg #393940, bg #4A4A54
+x: fg #393941, bg #2A2A30
+y: fg Cyan, dim, reversed
+z: fg #2A2A30, bg #404049
+A: fg #4B4B55, bg #4D4D57
+B: fg #63636E, bg #51515B
+C: fg #4D4D57, bg #4B4B55
+D: fg #404049, bg #2A2A30
+E: fg #2A2A30, bg #2C2C33
+F: fg #3E3E46, bg #4D4D57
+G: fg #4E4E58, bg #4E4E58
+H: fg #4D4D57, bg #3E3E46
+I: fg #2C2C33, bg #2A2A30
+J: fg #2B2B31, bg #43434C
+K: fg #2B2B32, bg #4D4D57

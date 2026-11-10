@@ -59,6 +59,9 @@ pub struct ViewCtx<'a> {
     pub playing: Option<&'a QueueEntry>,
     /// The library.
     pub library: &'a dyn LibraryRead,
+    /// Goes up each time the library changes, so views that keep what they read know to read
+    /// it again.
+    pub library_version: u64,
     /// The theme.
     pub theme: &'a Theme,
     /// The icons.

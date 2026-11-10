@@ -5,9 +5,11 @@
 
 use std::path::Path;
 
+use sap_core::ports::ArtistView;
 use sap_ui::component::UiState;
 use sap_ui::keymap::{Keymap, LabelStyle, Preset};
 use sap_ui::theme::{IconSet, Icons, Theme, no_color};
+use sap_ui::views::LibraryOptions;
 use sap_ui::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 use crate::config::{self, Config};
@@ -22,6 +24,8 @@ pub struct Settings {
     pub icons: Icons,
     /// The UI state to start with.
     pub ui: UiState,
+    /// How the Library view starts.
+    pub library: LibraryOptions,
     /// What was wrong in the config's keys or theme, to log (and later show).
     pub warnings: Vec<String>,
 }
@@ -83,11 +87,19 @@ impl Settings {
             },
             ..UiState::default()
         };
+        let library = LibraryOptions {
+            artists: match config.library.artists {
+                config::ArtistsView::Album => ArtistView::Album,
+                config::ArtistsView::Track => ArtistView::Track,
+            },
+            all_copies: config.library.duplicates == config::Duplicates::All,
+        };
         Self {
             keymap,
             theme,
             icons: Icons::new(icon_set),
             ui,
+            library,
             warnings,
         }
     }

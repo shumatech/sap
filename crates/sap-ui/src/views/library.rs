@@ -1,0 +1,657 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! Library mode (DESIGN.md §3.6): Artists → Albums → Tracks, under the filter bar's row.
+//!
+//! ```text
+//!  Filter ▏                                                             all 4,102 tracks
+//! ┏ Artists ━━━━━━━━━━━┓┌ Albums ───────────────┐┌ Tracks ──────────────────────────┐
+//! ┃ All artists        ┃│ All albums            ││  1  Shine On You Crazy Diamond … │
+//! ┃▌Pink Floyd         ┃│▸Wish You Were Here (… ││  2  Welcome to the Machine       │
+//! ┗━━━━━━━━━━━━ 2/5 ━━━┛└───────────── 1/4 ─────┘└──────────────────── 5 tracks ───┘
+//! ```
+//!
+//! The view keeps each pane's rows as it last read them through
+//! [`LibraryRead`](sap_core::ports::LibraryRead). Moving the highlight in a pane marks the panes
+//! to its right to be read again, which happens when they're next needed (drawn, or given a key),
+//! so holding `↓` doesn't read every artist's albums on the way. A new artist puts the Albums
+//! cursor on its first album, a new album the Tracks cursor on its first track. When
+//! [`ViewCtx::library_version`] changes, everything is read again, each cursor staying on its
+//! entry if it's still there.
+
+mod rows;
+#[cfg(test)]
+mod tests;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Rect};
+use ratatui::text::Line;
+use sap_core::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, TrackId, TrackRow};
+use sap_core::ports::{ArtistScope, ArtistView, Browse, LibraryError, Totals, TrackSet};
+use sap_core::status::PlayState;
+use sap_core::text::{count_noun, width};
+
+pub use self::rows::EntryStyle;
+use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
+use crate::component::{Component, Handled, ViewCtx};
+use crate::intent::{Intent, ManagerMode};
+use crate::keymap::{Action, KeyContext};
+use crate::screen::{key_label, key_label_in};
+use crate::theme::StyleKey;
+use crate::widgets::{Borders, ListState, Pane, PaneFrame, RichList};
+
+/// Tall entries need a pane at least this wide (frame included); narrower, they take one line
+/// (DESIGN.md §3.13). The saved style doesn't change.
+pub(crate) const TALL_MIN_WIDTH: u16 = 20;
+
+/// The Library's panes, left to right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum LibraryPane {
+    /// Artists.
+    #[default]
+    Artists,
+    /// Albums.
+    Albums,
+    /// Tracks.
+    Tracks,
+}
+
+impl LibraryPane {
+    const fn left(self) -> Self {
+        match self {
+            Self::Artists | Self::Albums => Self::Artists,
+            Self::Tracks => Self::Albums,
+        }
+    }
+
+    const fn right(self) -> Self {
+        match self {
+            Self::Artists => Self::Albums,
+            Self::Albums | Self::Tracks => Self::Tracks,
+        }
+    }
+}
+
+/// How the Library starts, from the config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LibraryOptions {
+    /// What the Artists pane lists (`library.artists`).
+    pub artists: ArtistView,
+    /// Every copy of a duplicate track (`library.duplicates = "all"`).
+    pub all_copies: bool,
+}
+
+/// A row with an id, so a pane's cursor can stay on it when the rows are read again.
+trait Keyed {
+    type Id: Copy + PartialEq;
+    fn key(&self) -> Self::Id;
+}
+
+impl Keyed for ArtistRow {
+    type Id = ArtistId;
+    fn key(&self) -> ArtistId {
+        self.id
+    }
+}
+
+impl Keyed for AlbumRow {
+    type Id = AlbumId;
+    fn key(&self) -> AlbumId {
+        self.id
+    }
+}
+
+impl Keyed for TrackRow {
+    type Id = TrackId;
+    fn key(&self) -> TrackId {
+        self.id
+    }
+}
+
+/// Where a pane's cursor goes when its rows are read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reload<Id> {
+    /// The first entry after the pinned one.
+    First,
+    /// The same entry if it's still there (`None`: the pinned one), else the first.
+    Keep(Option<Id>),
+}
+
+/// One pane: its rows as last read, the cursor, and its style.
+#[derive(Debug)]
+struct PaneState<T: Keyed> {
+    rows: Result<Vec<T>, String>,
+    list: ListState,
+    style: EntryStyle,
+    /// Row 0 is the pinned *All* entry.
+    pinned: bool,
+    /// To be read again before it's next used.
+    reload: Option<Reload<T::Id>>,
+}
+
+impl<T: Keyed> PaneState<T> {
+    fn new(pinned: bool) -> Self {
+        Self {
+            rows: Ok(Vec::new()),
+            list: ListState::default(),
+            style: EntryStyle::Artwork,
+            pinned,
+            reload: Some(Reload::First),
+        }
+    }
+
+    const fn offset(&self) -> usize {
+        if self.pinned { 1 } else { 0 }
+    }
+
+    fn rows(&self) -> &[T] {
+        ok(&self.rows)
+    }
+
+    /// Entries in the list, the pinned one included.
+    fn len(&self) -> usize {
+        match &self.rows {
+            Ok(rows) => rows.len() + self.offset(),
+            Err(_) => 0,
+        }
+    }
+
+    /// The row under the cursor, unless it's the pinned entry.
+    fn selected(&self) -> Option<&T> {
+        self.list
+            .cursor()
+            .checked_sub(self.offset())
+            .and_then(|index| self.rows().get(index))
+    }
+
+    fn keep(&self) -> Reload<T::Id> {
+        Reload::Keep(self.selected().map(Keyed::key))
+    }
+
+    /// Asks for the rows to be read again keeping the cursor, unless they already will be.
+    fn stale(&mut self) {
+        if self.reload.is_none() {
+            self.reload = Some(self.keep());
+        }
+    }
+
+    /// Takes newly read `rows`, placing the cursor as `reload` says.
+    fn set(&mut self, rows: Result<Vec<T>, LibraryError>, reload: Reload<T::Id>) {
+        self.rows = rows.map_err(|error| error.to_string());
+        let offset = self.offset();
+        let first = if self.rows().is_empty() { 0 } else { offset };
+        let cursor = match reload {
+            Reload::First => first,
+            Reload::Keep(None) => 0,
+            Reload::Keep(Some(id)) => self
+                .rows()
+                .iter()
+                .position(|row| row.key() == id)
+                .map_or(first, |index| index + offset),
+        };
+        let len = self.len();
+        self.list.select(cursor, len);
+    }
+
+    /// Moves the cursor for `action`, if it's a move; whether it did is the answer.
+    fn step(&mut self, action: Action) -> Option<bool> {
+        let len = self.len();
+        let before = self.list.cursor();
+        match action {
+            Action::Up => self.list.up(len),
+            Action::Down => self.list.down(len),
+            Action::PageUp => self.list.page_up(),
+            Action::PageDown => self.list.page_down(len),
+            Action::Top => self.list.home(),
+            Action::Bottom => self.list.end(len),
+            _ => return None,
+        }
+        Some(self.list.cursor() != before)
+    }
+
+    /// `All`, `8/15`, or nothing in an empty or unreadable pane.
+    fn position(&self) -> String {
+        if self.len() <= self.offset() {
+            return String::new();
+        }
+        match self.list.cursor().checked_sub(self.offset()) {
+            Some(index) => format!("{}/{}", index + 1, self.rows().len()),
+            None => "All".to_owned(),
+        }
+    }
+}
+
+/// The Library view.
+#[derive(Debug)]
+pub struct LibraryView {
+    artist_view: ArtistView,
+    browse: Browse,
+    focus: LibraryPane,
+    artists: PaneState<ArtistRow>,
+    albums: PaneState<AlbumRow>,
+    tracks: PaneState<TrackRow>,
+    /// The whole view's totals: *All artists*, and the row above the panes.
+    all: Totals,
+    /// The Artists entry's totals, for *All albums*.
+    scope: Totals,
+    /// The library version the rows were read at.
+    version: Option<u64>,
+}
+
+impl LibraryView {
+    /// The view, set up by `options`, every pane in the artwork style.
+    #[must_use]
+    pub fn new(options: LibraryOptions) -> Self {
+        Self {
+            artist_view: options.artists,
+            browse: Browse {
+                all_copies: options.all_copies,
+                ..Browse::default()
+            },
+            focus: LibraryPane::Artists,
+            artists: PaneState::new(true),
+            albums: PaneState::new(true),
+            tracks: PaneState::new(false),
+            all: Totals::default(),
+            scope: Totals::default(),
+            version: None,
+        }
+    }
+
+    /// The focused pane.
+    #[must_use]
+    pub const fn focus(&self) -> LibraryPane {
+        self.focus
+    }
+
+    /// What the Artists pane lists.
+    #[must_use]
+    pub const fn artist_view(&self) -> ArtistView {
+        self.artist_view
+    }
+
+    /// The style of `pane`'s entries.
+    #[must_use]
+    pub const fn style(&self, pane: LibraryPane) -> EntryStyle {
+        match pane {
+            LibraryPane::Artists => self.artists.style,
+            LibraryPane::Albums => self.albums.style,
+            LibraryPane::Tracks => self.tracks.style,
+        }
+    }
+
+    /// Sets the style of `pane`'s entries.
+    pub const fn set_style(&mut self, pane: LibraryPane, style: EntryStyle) {
+        match pane {
+            LibraryPane::Artists => self.artists.style = style,
+            LibraryPane::Albums => self.albums.style = style,
+            LibraryPane::Tracks => self.tracks.style = style,
+        }
+    }
+
+    /// The Artists entry under the cursor, which scopes the Albums pane.
+    fn artist_scope(&self) -> ArtistScope {
+        match (self.artists.selected(), self.artist_view) {
+            (None, _) => ArtistScope::All,
+            (Some(artist), ArtistView::Album) => ArtistScope::AlbumArtist(artist.id),
+            (Some(artist), ArtistView::Track) => ArtistScope::TrackArtist(artist.id),
+        }
+    }
+
+    /// What the Tracks pane shows.
+    fn track_set(&self) -> TrackSet {
+        let artist = self.artist_scope();
+        match self.albums.selected() {
+            Some(album) => TrackSet::Album {
+                album: album.id,
+                artist,
+            },
+            None => TrackSet::AllAlbums(artist),
+        }
+    }
+
+    /// The library holds nothing (rather than nothing that passes the filter, or no track
+    /// with a credited artist).
+    fn is_empty(&self) -> bool {
+        matches!(&self.artists.rows, Ok(rows) if rows.is_empty())
+            && self.all.tracks == 0
+            && self.browse.filter.terms.is_empty()
+    }
+
+    /// Reads what's stale, from the Artists pane up to `upto`.
+    fn refresh(&mut self, upto: LibraryPane, ctx: &ViewCtx<'_>) {
+        if self.version != Some(ctx.library_version) {
+            self.version = Some(ctx.library_version);
+            self.artists.stale();
+            self.albums.stale();
+            self.tracks.stale();
+        }
+        let library = ctx.library;
+        if let Some(reload) = self.artists.reload.take() {
+            let rows = library.artists(self.artist_view, &self.browse);
+            self.artists.set(rows, reload);
+            self.all = library
+                .totals(self.artist_view, ArtistScope::All, &self.browse)
+                .unwrap_or_default();
+        }
+        if upto == LibraryPane::Artists {
+            return;
+        }
+        if let Some(reload) = self.albums.reload.take() {
+            let scope = self.artist_scope();
+            let rows = library.albums(scope, &self.browse);
+            self.albums.set(rows, reload);
+            self.scope = if scope == ArtistScope::All {
+                self.all
+            } else {
+                library
+                    .totals(self.artist_view, scope, &self.browse)
+                    .unwrap_or_default()
+            };
+        }
+        if upto == LibraryPane::Albums {
+            return;
+        }
+        if let Some(reload) = self.tracks.reload.take() {
+            let rows = library.track_rows(&self.track_set(), &self.browse);
+            self.tracks.set(rows, reload);
+        }
+    }
+
+    /// The panes right of `pane` show something new: their cursors start at the top.
+    fn moved_in(&mut self, pane: LibraryPane) {
+        if pane < LibraryPane::Albums {
+            self.albums.reload = Some(Reload::First);
+        }
+        if pane < LibraryPane::Tracks {
+            self.tracks.reload = Some(Reload::First);
+        }
+    }
+
+    fn step(&mut self, action: Action) -> Option<bool> {
+        match self.focus {
+            LibraryPane::Artists => self.artists.step(action),
+            LibraryPane::Albums => self.albums.step(action),
+            LibraryPane::Tracks => self.tracks.step(action),
+        }
+    }
+
+    /// `t`: album artists ↔ track artists, staying on the same artist and album if they're in
+    /// the other view.
+    fn toggle_artists(&mut self) {
+        self.artist_view = match self.artist_view {
+            ArtistView::Album => ArtistView::Track,
+            ArtistView::Track => ArtistView::Album,
+        };
+        self.artists.reload = Some(self.artists.keep());
+        self.albums.reload = Some(self.albums.keep());
+        self.tracks.reload = Some(self.tracks.keep());
+    }
+
+    /// The pane titles: the Artists one says which artists, the Tracks one *all albums*.
+    fn titles(&self) -> [&'static str; 3] {
+        let artists = match self.artist_view {
+            ArtistView::Album => "Artists",
+            ArtistView::Track => "Track artists",
+        };
+        let tracks = if matches!(self.track_set(), TrackSet::AllAlbums(_)) {
+            "Tracks · all albums"
+        } else {
+            "Tracks"
+        };
+        [artists, "Albums", tracks]
+    }
+
+    /// The row above the panes: the filter bar's place, and the totals.
+    fn render_filter_row(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        let buf = frame.buffer_mut();
+        let prompt = " Filter ▏";
+        let right = area.right();
+        buf.set_stringn(
+            area.x,
+            area.y,
+            prompt,
+            usize::from(area.width),
+            ctx.theme.style(StyleKey::FilterPrompt),
+        );
+        if self.is_empty() || self.error().is_some() {
+            return;
+        }
+        let totals = if self.browse.filter.terms.is_empty() {
+            format!("all {}", count_noun(self.all.tracks, "track", "tracks"))
+        } else {
+            format!(
+                "{} · {}",
+                count_noun(self.all.artists, "artist", "artists"),
+                count_noun(self.all.tracks, "track", "tracks")
+            )
+        };
+        let totals = format!("{totals} ");
+        let totals_width = u16::try_from(width(&totals)).unwrap_or(u16::MAX);
+        let prompt_width = u16::try_from(width(prompt)).unwrap_or(u16::MAX);
+        if prompt_width + 1 + totals_width <= area.width {
+            buf.set_string(
+                right - totals_width,
+                area.y,
+                totals,
+                ctx.theme.style(StyleKey::TextDim),
+            );
+        }
+    }
+
+    /// Why a pane couldn't be read, if one couldn't.
+    fn error(&self) -> Option<&str> {
+        [
+            self.artists.rows.as_ref().err(),
+            self.albums.rows.as_ref().err(),
+            self.tracks.rows.as_ref().err(),
+        ]
+        .into_iter()
+        .flatten()
+        .next()
+        .map(String::as_str)
+    }
+}
+
+/// One pane across the Library with `lines` in it: the empty library, or a read error.
+fn render_message(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    lines: &[(String, StyleKey)],
+    ctx: &ViewCtx<'_>,
+) {
+    let pane_frame = PaneFrame::new(
+        vec![Pane::new("Library").focused(true)],
+        ctx.ui.borders,
+        ctx.theme,
+    );
+    frame.render_widget(&pane_frame, area);
+    let inner = pane_frame.inner(area)[0];
+    let buf = frame.buffer_mut();
+    let x = inner.x.saturating_add(3);
+    let room = usize::from(inner.right().saturating_sub(x));
+    for ((line, style), y) in lines.iter().zip(inner.y.saturating_add(1)..inner.bottom()) {
+        buf.set_stringn(x, y, line, room, ctx.theme.style(*style));
+    }
+}
+
+/// The §3.6 empty-library message.
+fn render_empty(frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+    let sources = key_label(ctx, Action::ShowSources);
+    let enter = key_label_in(ctx, KeyContext::LibraryArtists, Action::Activate);
+    let lines = [
+        ("Your library is empty.".to_owned(), StyleKey::Text),
+        (
+            format!(
+                "Press {sources} to open Sources and add a music folder, or {enter} to go there now."
+            ),
+            StyleKey::Text,
+        ),
+    ];
+    render_message(frame, area, &lines, ctx);
+}
+
+impl Default for LibraryView {
+    fn default() -> Self {
+        Self::new(LibraryOptions::default())
+    }
+}
+
+/// The rows read, or none.
+fn ok<T>(rows: &Result<Vec<T>, String>) -> &[T] {
+    rows.as_deref().unwrap_or_default()
+}
+
+/// An artist or album pane's rows: the pinned entry, then the rest.
+fn entries<'a>(
+    first: Entry<'a>,
+    rest: impl Iterator<Item = Entry<'a>>,
+    look: Look,
+) -> Vec<EntryRow<'a>> {
+    std::iter::once(first)
+        .chain(rest)
+        .map(|entry| EntryRow { entry, look })
+        .collect()
+}
+
+/// How an artist or album pane `inner` wide draws its entries in `style`.
+fn look(style: EntryStyle, inner: Rect, borders: u16, ctx: &ViewCtx<'_>) -> Look {
+    let tall = style == EntryStyle::Artwork && inner.width + borders >= TALL_MIN_WIDTH;
+    let art = ctx
+        .art
+        .filter(|painter| tall && painter.shows_artwork())
+        .map_or(0, |painter| painter.cols(TALL_LINES));
+    Look { tall, art }
+}
+
+impl Component for LibraryView {
+    fn context(&self) -> KeyContext {
+        match self.focus {
+            LibraryPane::Artists => KeyContext::LibraryArtists,
+            LibraryPane::Albums => KeyContext::LibraryAlbums,
+            LibraryPane::Tracks => KeyContext::LibraryTracks,
+        }
+    }
+
+    fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        self.refresh(self.focus, ctx);
+        if self.is_empty() {
+            return match action {
+                Action::Activate => Handled::Intent(Intent::Show(ManagerMode::Sources)),
+                _ => Handled::Ignored,
+            };
+        }
+        if let Some(moved) = self.step(action) {
+            if moved {
+                self.moved_in(self.focus);
+            }
+            return Handled::Consumed;
+        }
+        match action {
+            Action::FocusLeft => self.focus = self.focus.left(),
+            Action::FocusRight => self.focus = self.focus.right(),
+            Action::CycleView => self.set_style(self.focus, self.style(self.focus).next()),
+            Action::ToggleArtists => self.toggle_artists(),
+            _ => return Handled::Ignored,
+        }
+        Handled::Consumed
+    }
+
+    fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        self.refresh(LibraryPane::Tracks, ctx);
+        if area.is_empty() {
+            return;
+        }
+        self.render_filter_row(frame, Rect { height: 1, ..area }, ctx);
+        let area = Rect {
+            y: area.y + 1,
+            height: area.height - 1,
+            ..area
+        };
+        if area.is_empty() {
+            return;
+        }
+        if self.is_empty() {
+            render_empty(frame, area, ctx);
+            return;
+        }
+        if let Some(error) = self.error() {
+            let lines = [(
+                format!("Couldn't read the library: {error}"),
+                StyleKey::TextError,
+            )];
+            render_message(frame, area, &lines, ctx);
+            return;
+        }
+        let [artists_title, albums_title, tracks_title] = self.titles();
+        let tracks_status = count_noun(self.tracks.rows().len() as u64, "track", "tracks");
+        let pane = |title, status: String, pane: LibraryPane, share| {
+            Pane::new(title)
+                .status(Line::from(status))
+                .focused(self.focus == pane)
+                .width(Constraint::Fill(share))
+        };
+        let panes = vec![
+            pane(
+                artists_title,
+                self.artists.position(),
+                LibraryPane::Artists,
+                3,
+            ),
+            pane(albums_title, self.albums.position(), LibraryPane::Albums, 3),
+            pane(tracks_title, tracks_status, LibraryPane::Tracks, 4),
+        ];
+        let pane_frame = PaneFrame::new(panes, ctx.ui.borders, ctx.theme);
+        frame.render_widget(&pane_frame, area);
+        let [artists_area, albums_area, tracks_area] = pane_frame.inner(area)[..] else {
+            return;
+        };
+        let borders = match ctx.ui.borders {
+            Borders::Full => 2,
+            Borders::Minimal => 1,
+        };
+        let (theme, icons) = (ctx.theme, ctx.icons);
+
+        // The rows borrow only the panes' rows, not their lists.
+        let artists = entries(
+            Entry::AllArtists(self.all),
+            ok(&self.artists.rows).iter().map(Entry::Artist),
+            look(self.artists.style, artists_area, borders, ctx),
+        );
+        let list = RichList::new(&artists, theme, icons)
+            .focused(self.focus == LibraryPane::Artists)
+            .pinned(true)
+            .art(ctx.art);
+        frame.render_stateful_widget(list, artists_area, &mut self.artists.list);
+
+        let albums = entries(
+            Entry::AllAlbums(self.scope),
+            ok(&self.albums.rows).iter().map(Entry::Album),
+            look(self.albums.style, albums_area, borders, ctx),
+        );
+        let list = RichList::new(&albums, theme, icons)
+            .focused(self.focus == LibraryPane::Albums)
+            .pinned(true)
+            .art(ctx.art);
+        frame.render_stateful_widget(list, albums_area, &mut self.albums.list);
+
+        let all_albums = matches!(self.track_set(), TrackSet::AllAlbums(_));
+        let tracks = ok(&self.tracks.rows);
+        let two_lines = self.tracks.style == EntryStyle::Artwork;
+        let track_look = TrackLook::new(tracks, two_lines, all_albums);
+        let playing = ctx
+            .playing
+            .filter(|_| ctx.status.state != PlayState::Stopped)
+            .and_then(|entry| entry.track.id);
+        let rows: Vec<TrackEntry<'_>> = tracks
+            .iter()
+            .map(|row| TrackEntry {
+                row,
+                look: track_look,
+                playing: Some(row.id) == playing,
+            })
+            .collect();
+        let list = RichList::new(&rows, theme, icons).focused(self.focus == LibraryPane::Tracks);
+        frame.render_stateful_widget(list, tracks_area, &mut self.tracks.list);
+    }
+}

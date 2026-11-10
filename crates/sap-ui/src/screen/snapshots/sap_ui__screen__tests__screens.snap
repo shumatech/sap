@@ -4,11 +4,11 @@ expression: out
 ---
 full screen, nothing playing
 │ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                         │
+│ Filter ▏                                                                       │
 │┏ Library ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
+│┃   Your library is empty.                                                     ┃│
+│┃   Press 4 to open Sources and add a music folder, or ⏎ to go there now.      ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
@@ -20,8 +20,8 @@ full screen, nothing playing
 │                                                                                │
 │ ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help     │
 │aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc........................│
+│bbbbbbbbb.......................................................................│
 │dbbbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d..............................................................................d│
 │d..............................................................................d│
 │d..............................................................................d│
 │d..............................................................................d│

@@ -29,10 +29,12 @@ use sap_core::status::PlayerStatus;
 use sap_library::service::{EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{UiState, ViewCtx};
 use sap_ui::graphics::ArtPainter;
+use sap_ui::intent::ManagerMode;
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
+use sap_ui::views::LibraryView;
 
 pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
 pub use playback::PlaybackController;
@@ -146,6 +148,8 @@ pub struct AppState {
     pub terminal: Size,
     /// Whether quitting was asked for.
     pub quit: bool,
+    /// Goes up each time the library changes (`ViewCtx::library_version`).
+    pub library_version: u64,
 }
 
 /// The services the app talks to.
@@ -178,6 +182,7 @@ impl App {
             theme,
             icons,
             ui,
+            library,
             warnings,
         } = settings;
         for warning in warnings {
@@ -191,7 +196,11 @@ impl App {
                 terminal: ASSUMED_TERMINAL,
                 ..AppState::default()
             },
-            screen: Screen::new(),
+            screen: {
+                let mut screen = Screen::new();
+                screen.set_view(ManagerMode::Library, Box::new(LibraryView::new(library)));
+                screen
+            },
             executor: IntentExecutor::new(Arc::clone(&services.player), options),
             player: services.player,
             library: services.library,
@@ -233,6 +242,7 @@ impl App {
                     status: &self.state.status,
                     playing: self.state.playing.as_ref(),
                     library: self.library.as_ref(),
+                    library_version: self.state.library_version,
                     theme: &self.theme,
                     icons: &self.icons,
                     keymap: &self.keymap,
@@ -252,6 +262,10 @@ impl App {
                 Vec::new()
             }
             AppEvent::Resize(size) => self.resize(size),
+            AppEvent::Library(LibraryEvent::Changed) => {
+                self.state.library_version += 1;
+                Vec::new()
+            }
             AppEvent::Library(_) | AppEvent::Tick | AppEvent::ArtReady => Vec::new(),
         };
         self.follow_player();
@@ -308,6 +322,7 @@ impl App {
             status: &self.state.status,
             playing: self.state.playing.as_ref(),
             library: self.library.as_ref(),
+            library_version: self.state.library_version,
             theme: &self.theme,
             icons: &self.icons,
             keymap: &self.keymap,

@@ -3,11 +3,13 @@
 
 //! What the component and screen tests share: a [`ViewCtx`] and what it borrows, and tracks.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sap_core::model::{
-    AlbumRow, ArtistRow, AudioProperties, BitrateMode, Codec, Locator, SourceRow, Track, TrackRow,
+    AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, Locator,
+    SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
     ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Totals, TrackSet,
@@ -19,32 +21,376 @@ use crate::component::{UiState, ViewCtx};
 use crate::keymap::Keymap;
 use crate::theme::{Icons, Theme};
 
-/// A library with nothing in it.
-pub(crate) struct NoLibrary;
+/// An album of a [`FakeLibrary`].
+#[derive(Debug, Clone)]
+struct FakeAlbum {
+    id: AlbumId,
+    artist: ArtistId,
+    title: String,
+    year: Option<i32>,
+}
 
-impl LibraryRead for NoLibrary {
+/// A track of a [`FakeLibrary`].
+#[derive(Debug, Clone)]
+struct FakeTrack {
+    row: TrackRow,
+    album: AlbumId,
+    /// Who's credited, for the track-artist view.
+    artists: Vec<ArtistId>,
+}
+
+/// A library in memory, for the Library view's tests: [`FakeLibrary::default`] is empty, and
+/// [`FakeLibrary::mockup`] holds the DESIGN.md §3.6 mockups' artists. It sorts the way the real
+/// one does, and can be made to fail.
+#[derive(Debug, Default)]
+pub(crate) struct FakeLibrary {
+    artists: Vec<(ArtistId, String)>,
+    albums: Vec<FakeAlbum>,
+    tracks: Vec<FakeTrack>,
+    /// Every read fails while set.
+    pub(crate) fail: bool,
+    /// How many reads there were.
+    pub(crate) reads: Cell<usize>,
+}
+
+/// The format of the mockups' tracks.
+pub(crate) fn flac() -> AudioProperties {
+    AudioProperties {
+        bit_depth: Some(16),
+        sample_rate: Some(44_100),
+        ..AudioProperties::new(Codec::Flac)
+    }
+}
+
+impl FakeLibrary {
+    /// The mockups' library: five artists, *Daft Punk feat. Pharrell Williams* credited on one
+    /// track, and a second copy of *Wish You Were Here*.
+    pub(crate) fn mockup() -> Self {
+        let mut library = Self::default();
+        library.add(
+            "Led Zeppelin",
+            "Led Zeppelin IV",
+            1971,
+            &[(1, "Black Dog", 296), (4, "Stairway to Heaven", 482)],
+        );
+        library.add(
+            "Led Zeppelin",
+            "Physical Graffiti",
+            1975,
+            &[(1, "Custard Pie", 253), (8, "Kashmir", 517)],
+        );
+        library.add(
+            "Pink Floyd",
+            "Meddle",
+            1971,
+            &[(1, "One of These Days", 357), (6, "Echoes", 1411)],
+        );
+        library.add(
+            "Pink Floyd",
+            "The Dark Side of the Moon",
+            1973,
+            &[(2, "Breathe (In the Air)", 163), (4, "Time", 413)],
+        );
+        let wish = library.add(
+            "Pink Floyd",
+            "Wish You Were Here",
+            1975,
+            &[
+                (1, "Shine On You Crazy Diamond (Parts I–V)", 818),
+                (2, "Welcome to the Machine", 451),
+                (3, "Have a Cigar", 308),
+                (4, "Wish You Were Here", 334),
+                (5, "Shine On You Crazy Diamond (Parts VI–IX)", 749),
+            ],
+        );
+        library.tracks[wish + 3].row.alternates = 1;
+        library.add(
+            "Pink Floyd",
+            "Animals",
+            1977,
+            &[(2, "Dogs", 1023), (4, "Sheep", 620)],
+        );
+        library.add(
+            "Rush",
+            "Moving Pictures",
+            1981,
+            &[(1, "Tom Sawyer", 276), (3, "YYZ", 266)],
+        );
+        library.add(
+            "The Who",
+            "Who's Next",
+            1971,
+            &[(1, "Baba O'Riley", 300), (8, "Won't Get Fooled Again", 512)],
+        );
+        let lucky = library.add(
+            "Daft Punk",
+            "Random Access Memories",
+            2013,
+            &[(1, "Give Life Back to Music", 274), (8, "Get Lucky", 369)],
+        );
+        let guest = library.artist("Daft Punk feat. Pharrell Williams");
+        let track = &mut library.tracks[lucky + 1];
+        track.row.artist = Some("Daft Punk feat. Pharrell Williams".to_owned());
+        track.artists = vec![guest];
+        library
+    }
+
+    /// The artist called `name`, added if it's new.
+    fn artist(&mut self, name: &str) -> ArtistId {
+        if let Some((id, _)) = self.artists.iter().find(|(_, known)| known == name) {
+            return *id;
+        }
+        let id = ArtistId(i64::try_from(self.artists.len()).unwrap_or(i64::MAX) + 1);
+        self.artists.push((id, name.to_owned()));
+        id
+    }
+
+    /// Adds an album of `tracks` (number, title, seconds), returning where its first track is.
+    pub(crate) fn add(
+        &mut self,
+        artist: &str,
+        title: &str,
+        year: i32,
+        tracks: &[(u32, &str, u64)],
+    ) -> usize {
+        let artist = self.artist(artist);
+        let album = AlbumId(i64::try_from(self.albums.len()).unwrap_or(i64::MAX) + 1);
+        self.albums.push(FakeAlbum {
+            id: album,
+            artist,
+            title: title.to_owned(),
+            year: Some(year),
+        });
+        let first = self.tracks.len();
+        for &(number, name, seconds) in tracks {
+            let id = TrackId(i64::try_from(self.tracks.len()).unwrap_or(i64::MAX) + 1);
+            self.tracks.push(FakeTrack {
+                row: TrackRow {
+                    id,
+                    title: name.to_owned(),
+                    artist: None,
+                    album: title.to_owned(),
+                    year: Some(year),
+                    disc_no: None,
+                    track_no: Some(number),
+                    duration: Some(Duration::from_secs(seconds)),
+                    audio: flac(),
+                    alternates: 0,
+                },
+                album,
+                artists: vec![artist],
+            });
+        }
+        first
+    }
+
+    /// Takes every track's credits away, as if no file had an artist tag.
+    pub(crate) fn uncredit(&mut self) {
+        for track in &mut self.tracks {
+            track.artists.clear();
+        }
+    }
+
+    /// Removes the album called `title`, and its tracks.
+    pub(crate) fn remove_album(&mut self, title: &str) {
+        let ids: Vec<AlbumId> = self
+            .albums
+            .iter()
+            .filter(|album| album.title == title)
+            .map(|album| album.id)
+            .collect();
+        self.albums.retain(|album| !ids.contains(&album.id));
+        self.tracks.retain(|track| !ids.contains(&track.album));
+    }
+
+    fn read(&self) -> Result<(), LibraryError> {
+        self.reads.set(self.reads.get() + 1);
+        if self.fail {
+            Err(LibraryError::new(std::io::Error::other("disk I/O error")))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn album(&self, id: AlbumId) -> &FakeAlbum {
+        self.albums
+            .iter()
+            .find(|album| album.id == id)
+            .unwrap_or_else(|| panic!("no album {id:?}"))
+    }
+
+    fn name(&self, id: ArtistId) -> &str {
+        self.artists
+            .iter()
+            .find(|(known, _)| *known == id)
+            .map_or("", |(_, name)| name)
+    }
+
+    /// The tracks in `scope`.
+    fn in_scope(&self, scope: ArtistScope) -> impl Iterator<Item = &FakeTrack> {
+        self.tracks.iter().filter(move |track| match scope {
+            ArtistScope::All => true,
+            ArtistScope::AlbumArtist(artist) => self.album(track.album).artist == artist,
+            ArtistScope::TrackArtist(artist) => track.artists.contains(&artist),
+        })
+    }
+
+    fn set(&self, set: &TrackSet) -> Vec<&FakeTrack> {
+        let order = |track: &&FakeTrack| (track.row.disc_no, track.row.track_no);
+        match set {
+            TrackSet::Album { album, artist } => {
+                let mut tracks: Vec<&FakeTrack> = self
+                    .in_scope(*artist)
+                    .filter(|track| track.album == *album)
+                    .collect();
+                tracks.sort_by_key(order);
+                tracks
+            }
+            TrackSet::AllAlbums(scope) => {
+                let mut tracks: Vec<&FakeTrack> = self.in_scope(*scope).collect();
+                tracks.sort_by(|a, b| {
+                    let (x, y) = (self.album(a.album), self.album(b.album));
+                    (x.year, &x.title, order(a)).cmp(&(y.year, &y.title, order(b)))
+                });
+                tracks
+            }
+            TrackSet::Tracks(ids) => ids
+                .iter()
+                .filter_map(|id| self.tracks.iter().find(|track| track.row.id == *id))
+                .collect(),
+        }
+    }
+}
+
+/// `name` as it sorts: without a leading "The".
+fn sort_name(name: &str) -> String {
+    name.strip_prefix("The ").unwrap_or(name).to_lowercase()
+}
+
+impl LibraryRead for FakeLibrary {
     fn sources(&self) -> Result<Vec<SourceRow>, LibraryError> {
+        self.read()?;
         Ok(Vec::new())
     }
 
-    fn artists(&self, _: ArtistView, _: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
-        Ok(Vec::new())
+    fn artists(&self, view: ArtistView, _: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
+        self.read()?;
+        let mut rows: Vec<ArtistRow> = self
+            .artists
+            .iter()
+            .filter_map(|&(id, ref name)| {
+                let scope = match view {
+                    ArtistView::Album => ArtistScope::AlbumArtist(id),
+                    ArtistView::Track => ArtistScope::TrackArtist(id),
+                };
+                let tracks: Vec<&FakeTrack> = self.in_scope(scope).collect();
+                let mut albums: Vec<AlbumId> = tracks.iter().map(|track| track.album).collect();
+                albums.sort_unstable();
+                albums.dedup();
+                (!tracks.is_empty()).then(|| ArtistRow {
+                    id,
+                    name: name.clone(),
+                    album_count: albums.len() as u64,
+                    track_count: tracks.len() as u64,
+                })
+            })
+            .collect();
+        rows.sort_by_key(|row| sort_name(&row.name));
+        Ok(rows)
     }
 
-    fn albums(&self, _: ArtistScope, _: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
-        Ok(Vec::new())
+    fn albums(&self, scope: ArtistScope, _: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
+        self.read()?;
+        let mut rows: Vec<(String, AlbumRow)> = self
+            .albums
+            .iter()
+            .filter_map(|album| {
+                let tracks: Vec<&FakeTrack> = self
+                    .in_scope(scope)
+                    .filter(|track| track.album == album.id)
+                    .collect();
+                let artist = self.name(album.artist);
+                (!tracks.is_empty()).then(|| {
+                    let row = AlbumRow {
+                        id: album.id,
+                        artist: artist.to_owned(),
+                        title: album.title.clone(),
+                        year: album.year,
+                        track_count: tracks.len() as u64,
+                        duration: tracks.iter().filter_map(|track| track.row.duration).sum(),
+                    };
+                    (sort_name(artist), row)
+                })
+            })
+            .collect();
+        if scope == ArtistScope::All {
+            rows.sort_by(|(a, x), (b, y)| (a, x.year).cmp(&(b, y.year)));
+        } else {
+            rows.sort_by_key(|(_, row)| row.year);
+        }
+        Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
-    fn track_rows(&self, _: &TrackSet, _: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
-        Ok(Vec::new())
+    fn track_rows(&self, set: &TrackSet, _: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
+        self.read()?;
+        Ok(self
+            .set(set)
+            .into_iter()
+            .map(|track| track.row.clone())
+            .collect())
     }
 
-    fn tracks(&self, _: &TrackSet, _: &Browse) -> Result<Vec<Track>, LibraryError> {
-        Ok(Vec::new())
+    fn tracks(&self, set: &TrackSet, _: &Browse) -> Result<Vec<Track>, LibraryError> {
+        self.read()?;
+        Ok(self
+            .set(set)
+            .into_iter()
+            .map(|track| {
+                let row = &track.row;
+                let album = self.album(track.album);
+                let path = format!(
+                    "/music/{}/{}/{}.flac",
+                    self.name(album.artist),
+                    row.album,
+                    row.title
+                );
+                Track {
+                    id: Some(row.id),
+                    title: Some(row.title.clone()),
+                    artist: Some(
+                        row.artist
+                            .clone()
+                            .unwrap_or_else(|| self.name(album.artist).to_owned()),
+                    ),
+                    album_artist: Some(self.name(album.artist).to_owned()),
+                    album: Some(row.album.clone()),
+                    year: row.year,
+                    track_no: row.track_no,
+                    duration: row.duration,
+                    ..Track::untagged(Locator::File(path.into()), row.audio.clone())
+                }
+            })
+            .collect())
     }
 
-    fn totals(&self, _: ArtistView, _: ArtistScope, _: &Browse) -> Result<Totals, LibraryError> {
-        Ok(Totals::default())
+    fn totals(
+        &self,
+        view: ArtistView,
+        scope: ArtistScope,
+        browse: &Browse,
+    ) -> Result<Totals, LibraryError> {
+        let artists = match scope {
+            ArtistScope::All => self.artists(view, browse)?.len() as u64,
+            _ => 1,
+        };
+        let albums = self.albums(scope, browse)?.len() as u64;
+        let tracks: Vec<&FakeTrack> = self.in_scope(scope).collect();
+        Ok(Totals {
+            artists,
+            albums,
+            tracks: tracks.len() as u64,
+            duration: tracks.iter().filter_map(|track| track.row.duration).sum(),
+        })
     }
 }
 
@@ -56,6 +402,8 @@ pub(crate) struct World {
     pub(crate) icons: Icons,
     pub(crate) keymap: Keymap,
     pub(crate) ui: UiState,
+    pub(crate) library: FakeLibrary,
+    pub(crate) library_version: u64,
 }
 
 impl World {
@@ -67,6 +415,8 @@ impl World {
             icons: Icons::default(),
             keymap: Keymap::defaults(),
             ui: UiState::default(),
+            library: FakeLibrary::default(),
+            library_version: 0,
         }
     }
 
@@ -124,7 +474,8 @@ impl World {
             queue: &self.queue,
             status: &self.status,
             playing: self.status.entry.and_then(|id| self.queue.get(id)),
-            library: &NoLibrary,
+            library: &self.library,
+            library_version: self.library_version,
             theme: &self.theme,
             icons: &self.icons,
             keymap: &self.keymap,
@@ -136,11 +487,7 @@ impl World {
 
 /// The §3.7 mockup's queue.
 pub(crate) fn queue_tracks() -> Vec<Track> {
-    let flac = AudioProperties {
-        bit_depth: Some(16),
-        sample_rate: Some(44_100),
-        ..AudioProperties::new(Codec::Flac)
-    };
+    let flac = flac();
     let mp3 = AudioProperties {
         bitrate_kbps: Some(245),
         bitrate_mode: BitrateMode::Variable,

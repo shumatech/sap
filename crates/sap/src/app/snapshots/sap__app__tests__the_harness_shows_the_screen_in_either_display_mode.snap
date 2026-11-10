@@ -4,11 +4,11 @@ expression: "format!(\"full screen\\n{full}inline\\n{inline}\")"
 ---
 full screen
 │ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                         │
+│ Filter ▏                                                                       │
 │┏ Library ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
+│┃   Your library is empty.                                                     ┃│
+│┃   Press 4 to open Sources and add a music folder, or ⏎ to go there now.      ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
 │ Tom Sawyer                                                    ▶  1/2   vol 70% │
 │ Rush  ·  Moving Pictures                                                       │
@@ -16,8 +16,8 @@ full screen
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help     │
 │aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc........................│
+│bbbbbbbbb.......................................................................│
 │dbbbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d..............................................................................d│
 │d..............................................................................d│
 │d..............................................................................d│
 │d..............................................................................d│

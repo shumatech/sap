@@ -21,7 +21,7 @@ use sap_core::model::ArtKey;
 use crate::component::{Component, Handled, UiState, ViewCtx};
 use crate::intent::{Intent, ManagerMode, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
-use crate::views::QueueView;
+use crate::views::{LibraryView, QueueView};
 use crate::widgets::{
     HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar,
 };
@@ -133,6 +133,7 @@ impl Screen {
         Self {
             views: ManagerMode::ALL.map(|mode| -> Box<dyn Component> {
                 match mode {
+                    ManagerMode::Library => Box::new(LibraryView::default()),
                     ManagerMode::Queue => Box::new(QueueView::new()),
                     _ => Box::new(EmptyView::new(mode)),
                 }

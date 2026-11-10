@@ -582,3 +582,69 @@ fn quick_find_moves_the_queue_cursor_to_what_it_finds() {
     harness.keys("esc d");
     assert_eq!(titles(&harness).len(), 4, "edits work again");
 }
+
+/// A track of `artist`'s `album`, for the library.
+fn library_track(artist: &str, album: &str, number: u32, title: &str) -> Track {
+    let mut track = Track::untagged(
+        Locator::File(format!("/music/{artist}/{album}/{number:02} {title}.flac").into()),
+        AudioProperties::new(Codec::Flac),
+    );
+    track.title = Some(title.to_owned());
+    track.artist = Some(artist.to_owned());
+    track.artists = vec![artist.to_owned()];
+    track.album = Some(album.to_owned());
+    track.track_no = Some(number);
+    track.duration = Some(secs(240));
+    track
+}
+
+#[test]
+fn the_library_view_reads_the_library_again_when_it_changes() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    harness.library().add(
+        music,
+        library_track("Rush", "Moving Pictures", 1, "Tom Sawyer"),
+    );
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Rush"), "{screen}");
+    assert!(screen.contains("Tom Sawyer"), "{screen}");
+
+    harness
+        .library()
+        .add(music, library_track("Pink Floyd", "Animals", 2, "Dogs"));
+    let version = harness.app().state().library_version;
+    assert!(
+        !harness.snapshot(100, 30).contains("Pink Floyd"),
+        "not until told"
+    );
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    assert_eq!(harness.app().state().library_version, version + 1);
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Pink Floyd"), "{screen}");
+    // The cursor stayed on Rush.
+    assert!(screen.contains("Tom Sawyer"), "{screen}");
+}
+
+#[test]
+fn the_config_sets_up_the_library_view() {
+    let mut config = Config::default();
+    config.library.artists = config::ArtistsView::Track;
+    config.library.duplicates = config::Duplicates::All;
+    let settings = Settings::new(&config, Path::new("/nonexistent"), None);
+    assert_eq!(
+        settings.library,
+        sap_ui::views::LibraryOptions {
+            artists: sap_core::ports::ArtistView::Track,
+            all_copies: true,
+        }
+    );
+    let mut harness = AppHarness::with_config(&config);
+    let music = harness.library().source("Music", "/music");
+    harness.library().add(
+        music,
+        library_track("Rush", "Moving Pictures", 1, "Tom Sawyer"),
+    );
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Track artists"), "{screen}");
+}
