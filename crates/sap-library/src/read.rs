@@ -261,6 +261,14 @@ impl ReadConn {
         Ok(())
     }
 
+    fn history(&self) -> Result<Vec<String>, DbError> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT query FROM filter_history ORDER BY used_at DESC, id DESC")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
     fn located(&self, track: TrackId) -> Result<Option<Located>, DbError> {
         let found = self
             .conn
@@ -350,6 +358,10 @@ impl LibraryRead for ReadConn {
 
     fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError> {
         self.located(track).map_err(LibraryError::new)
+    }
+
+    fn filter_history(&self) -> Result<Vec<String>, LibraryError> {
+        self.history().map_err(LibraryError::new)
     }
 
     fn totals(

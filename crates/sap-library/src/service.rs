@@ -57,6 +57,9 @@ pub enum LibraryCommand {
         /// Incremental or full.
         mode: ScanMode,
     },
+    /// Remembers a filter the Library used (`filter_history`). Not a library change: no
+    /// [`LibraryEvent::Changed`] follows.
+    RememberFilter(String),
     /// Cancels the running scan and those queued. [`LibraryHandle::cancel`] also stops the
     /// running scan at once rather than when the command is reached.
     Cancel,
@@ -428,6 +431,13 @@ impl Worker {
                 }
                 Err(error) => self.fail("list the sources", &error),
             },
+            LibraryCommand::RememberFilter(query) => {
+                if let Err(error) =
+                    self.change(|write| write.remember_filter(&query, SystemTime::now()))
+                {
+                    self.fail("remember the filter", &error);
+                }
+            }
             LibraryCommand::Cancel => {
                 self.queue.clear();
                 if let Some(scan) = &self.running {

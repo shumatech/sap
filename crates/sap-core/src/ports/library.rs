@@ -141,6 +141,13 @@ pub trait LibraryRead {
     /// The library can't be read.
     fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError>;
 
+    /// The filters the Library used, newest first (DESIGN.md §3.6).
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn filter_history(&self) -> Result<Vec<String>, LibraryError>;
+
     /// Totals for an Artists entry, counting artists as `view` does.
     ///
     /// # Errors

@@ -23,7 +23,7 @@ use sap_core::ports::SystemClock;
 use sap_core::status::PlayState;
 use sap_library::art::{ArtResolver, ArtSettings};
 use sap_library::sources::FolderSource;
-use sap_library::{LibraryDb, ReadConn, TagReader};
+use sap_library::{LibraryDb, LibraryService, ReadConn, TagReader};
 use sap_ui::graphics::{ArtPainter, ArtworkCache, ArtworkSetting, GraphicsCaps, ProbeOutcome};
 use sap_ui::graphics::{Artwork, probe};
 use sap_ui::terminal::{
@@ -73,6 +73,8 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         .with_context(|| format!("can't read the library {}", paths.db_file.display()))?;
 
     let bus = EventBus::new();
+    let service = LibraryService::spawn(&paths.db_file, bus.library_sink())
+        .context("can't start the library service")?;
     let engine = start_engine(&config, &bus)?;
     let player: Arc<dyn Player> = Arc::new(engine.handle());
     let mut cache = artwork(&config, cli, paths, &caps, &bus);
@@ -93,6 +95,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         Services {
             player,
             library: Box::new(library),
+            library_control: Arc::new(service.handle()),
             clock: Arc::new(SystemClock),
         },
     );
@@ -121,6 +124,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let result = event_loop(&mut app, &mut session, &mut cache, &bus, &input);
     let closed = session.close(&mut cache);
     drop(engine);
+    drop(service);
     result?;
     closed.context("can't put the terminal back")
 }

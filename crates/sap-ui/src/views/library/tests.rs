@@ -1000,3 +1000,177 @@ fn play_and_enqueue_carry_the_filter() {
     assert_eq!(tracks.set, TrackSet::AllAlbums(ArtistScope::All));
     assert_eq!(tracks.browse.filter, filter::parse("wish").unwrap());
 }
+
+#[test]
+fn leaving_the_bar_remembers_a_new_valid_filter() {
+    let mut world = world();
+    world.library.history = vec!["floyd".to_owned()];
+    let mut view = LibraryView::default();
+    type_filter(&mut view, &world, " rush ");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::RememberFilter("rush".to_owned()))
+    );
+    assert_eq!(
+        view.history.as_deref(),
+        Some(&["rush".to_owned(), "floyd".to_owned()][..])
+    );
+    for (text, why) in [
+        ("", "empty"),
+        ("yeer>1", "invalid"),
+        ("rush", "already the newest"),
+        ("floyd", "in the history: it keeps its place"),
+    ] {
+        act(&mut view, &world, &[Action::SwitchFocus, Action::ClearLine]);
+        type_filter(&mut view, &world, text);
+        assert_eq!(
+            act(&mut view, &world, &[Action::Submit]),
+            Handled::Consumed,
+            "{why}"
+        );
+    }
+    assert_eq!(
+        view.history.as_deref(),
+        Some(&["rush".to_owned(), "floyd".to_owned()][..])
+    );
+    act(&mut view, &world, &[Action::SwitchFocus, Action::ClearLine]);
+    type_filter(&mut view, &world, "who");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Back]),
+        Handled::Consumed,
+        "Esc forgets it"
+    );
+}
+
+/// The filter bar's text.
+fn bar(view: &LibraryView) -> &str {
+    view.filter.value()
+}
+
+/// The mockup's library with `history`, newest first, and a view on it.
+fn with_history(history: &[&str]) -> (World, LibraryView) {
+    let mut world = world();
+    world.library.history = history.iter().map(|&used| used.to_owned()).collect();
+    (world, LibraryView::default())
+}
+
+#[test]
+fn up_and_down_step_through_the_history() {
+    let (world, mut view) = with_history(&["floyd", "rush"]);
+    type_filter(&mut view, &world, "who");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(
+        bar(&view),
+        "who",
+        "not in the history: already past the newest"
+    );
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "floyd", "the newest");
+    assert_eq!(
+        artist_names(&mut view, &world),
+        ["Pink Floyd"],
+        "applied at once"
+    );
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "rush");
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "rush", "the oldest");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "floyd");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "who", "past the newest: what was being typed");
+    assert_eq!(artist_names(&mut view, &world), ["The Who"]);
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "who", "and nothing below it");
+
+    // An edited filter is new text: `↑` starts from the newest, and `↓` brings the edit back.
+    act(&mut view, &world, &[Action::Up, Action::Up]);
+    type_filter(&mut view, &world, " x");
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "floyd");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "rush x");
+}
+
+#[test]
+fn down_from_the_newest_clears_the_filter_with_nothing_typed() {
+    // At start-up, with nothing typed.
+    let (world, mut view) = with_history(&["floyd", "rush"]);
+    act(
+        &mut view,
+        &world,
+        &[Action::SwitchFocus, Action::Up, Action::Down],
+    );
+    assert_eq!(bar(&view), "");
+
+    // After a new filter, which is now the newest: `↑` goes on to the one before it.
+    let (world, mut view) = with_history(&["floyd", "rush"]);
+    type_filter(&mut view, &world, "who");
+    act(
+        &mut view,
+        &world,
+        &[Action::Submit, Action::SwitchFocus, Action::Up],
+    );
+    assert_eq!(bar(&view), "floyd");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "who");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "");
+
+    // Text kept aside by `↑` is dropped when the bar is left.
+    let (world, mut view) = with_history(&["floyd"]);
+    type_filter(&mut view, &world, "who");
+    act(&mut view, &world, &[Action::Up, Action::SwitchFocus]);
+    act(&mut view, &world, &[Action::SwitchFocus, Action::Down]);
+    assert_eq!(bar(&view), "");
+}
+
+#[test]
+fn a_stray_arrow_while_typing_loses_nothing() {
+    let (world, mut view) = with_history(&["floyd", "rush"]);
+    type_filter(&mut view, &world, "genre=ro");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "genre=ro", "↓ does nothing");
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "floyd");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(bar(&view), "genre=ro", "↓ from the newest brings it back");
+    type_filter(&mut view, &world, "ck");
+    assert_eq!(bar(&view), "genre=rock", "and typing carries on");
+}
+
+#[test]
+fn leaving_and_coming_back_keeps_the_place_in_the_history() {
+    let (world, mut view) = with_history(&["floyd", "rush", "who"]);
+    act(
+        &mut view,
+        &world,
+        &[Action::SwitchFocus, Action::Up, Action::Up],
+    );
+    assert_eq!(bar(&view), "rush");
+    assert_eq!(
+        act(&mut view, &world, &[Action::SwitchFocus]),
+        Handled::Consumed,
+        "nothing to save"
+    );
+    act(&mut view, &world, &[Action::SwitchFocus, Action::Up]);
+    assert_eq!(bar(&view), "who", "the next older, not `rush` again");
+    act(&mut view, &world, &[Action::Down, Action::Down]);
+    assert_eq!(bar(&view), "floyd");
+}
+
+#[test]
+fn a_remembered_filter_is_recalled_at_once() {
+    let (mut world, mut view) = with_history(&["floyd"]);
+    type_filter(&mut view, &world, "rush");
+    act(
+        &mut view,
+        &world,
+        &[Action::Submit, Action::SwitchFocus, Action::ClearLine],
+    );
+    world.library.history.clear();
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "rush", "kept by the view, not read again");
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(bar(&view), "floyd");
+}

@@ -14,11 +14,13 @@ use sap_core::model::TrackId;
 use sap_core::ports::{LibraryError, LibraryRead};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
+use sap_library::LibraryCommand;
 use sap_ui::intent::{Intent, LibraryTracks, QueueEdit, QueueSelect, QueueSort, Transport, Where};
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
 
+use super::library::LibraryControl;
 use super::playback::PlaybackController;
 use super::player::Player;
 use super::{AppState, Effect};
@@ -96,6 +98,7 @@ impl ExecutorOptions {
 /// Intents to state changes and service commands.
 pub struct IntentExecutor {
     player: Arc<dyn Player>,
+    library: Arc<dyn LibraryControl>,
     playback: PlaybackController,
     options: PlaybackOptions,
     ignore_articles: Vec<String>,
@@ -103,9 +106,13 @@ pub struct IntentExecutor {
 }
 
 impl IntentExecutor {
-    /// An executor driving `player`.
+    /// An executor driving `player` and `library`.
     #[must_use]
-    pub fn new(player: Arc<dyn Player>, options: ExecutorOptions) -> Self {
+    pub fn new(
+        player: Arc<dyn Player>,
+        library: Arc<dyn LibraryControl>,
+        options: ExecutorOptions,
+    ) -> Self {
         let ExecutorOptions {
             playback,
             ignore_articles,
@@ -114,6 +121,7 @@ impl IntentExecutor {
         Self {
             playback: PlaybackController::new(Arc::clone(&player), playback.gapless),
             player,
+            library,
             options: playback,
             ignore_articles,
             seeds,
@@ -248,6 +256,10 @@ impl IntentExecutor {
             }
             Intent::PlayEntry(entry) => {
                 self.play(entry, state);
+                Vec::new()
+            }
+            Intent::RememberFilter(query) => {
+                self.library.send(LibraryCommand::RememberFilter(query));
                 Vec::new()
             }
             Intent::Enqueue { tracks, at } => {

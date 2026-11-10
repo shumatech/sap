@@ -565,3 +565,15 @@ fn a_scan_interrupted_by_a_killed_sap_is_reset() {
     let rows = ReadConn::open(&db, Vec::new()).unwrap().sources().unwrap();
     assert_eq!(rows[0].status, SourceStatus::Ok);
 }
+
+#[test]
+fn remembering_a_filter_writes_its_history_without_a_change() {
+    let harness = Harness::new();
+    harness.send(LibraryCommand::RememberFilter("rush".to_owned()));
+    harness.send(LibraryCommand::RememberFilter("year>1970".to_owned()));
+    // Something that does say it changed the library, to know the filters were written.
+    harness.send(LibraryCommand::RenameSource(SourceId(1), "x".to_owned()));
+    assert_eq!(harness.until(|_| true), ["changed"], "nothing before it");
+    let reader = ReadConn::open(&harness.db, Vec::new()).unwrap();
+    assert_eq!(reader.filter_history().unwrap(), ["year>1970", "rush"]);
+}

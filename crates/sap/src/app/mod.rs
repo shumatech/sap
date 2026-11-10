@@ -9,6 +9,7 @@
 //! has to do comes back as [`Effect`]s for the run loop, so the app runs headless in tests.
 
 mod executor;
+mod library;
 mod playback;
 mod player;
 mod settings;
@@ -37,6 +38,7 @@ use sap_ui::theme::{Icons, Theme};
 use sap_ui::views::LibraryView;
 
 pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
+pub use library::LibraryControl;
 pub use playback::PlaybackController;
 pub use player::Player;
 pub use settings::Settings;
@@ -158,6 +160,8 @@ pub struct Services {
     pub player: Arc<dyn Player>,
     /// The library, read on the UI thread.
     pub library: Box<dyn LibraryRead>,
+    /// The library service, for changes.
+    pub library_control: Arc<dyn LibraryControl>,
     /// The time, for the views' waits.
     pub clock: Arc<dyn Clock>,
 }
@@ -223,7 +227,11 @@ impl App {
                 screen.set_view(ManagerMode::Library, Box::new(LibraryView::new(library)));
                 screen
             },
-            executor: IntentExecutor::new(Arc::clone(&services.player), options),
+            executor: IntentExecutor::new(
+                Arc::clone(&services.player),
+                Arc::clone(&services.library_control),
+                options,
+            ),
             player: services.player,
             library: services.library,
             clock: services.clock,

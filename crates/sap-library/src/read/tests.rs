@@ -683,3 +683,18 @@ fn locate_finds_a_tracks_album_and_artists() {
 
     assert_eq!(library.reader.locate(TrackId(9999)).unwrap(), None);
 }
+
+#[test]
+fn filter_history_newest_first() {
+    let mut library = Library::new();
+    assert_eq!(
+        library.reader.filter_history().unwrap(),
+        Vec::<String>::new()
+    );
+    let write = library.fixture.write();
+    let at = |seconds| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+    write.remember_filter("rush", at(1)).unwrap();
+    write.remember_filter("floyd", at(2)).unwrap();
+    write.commit().unwrap();
+    assert_eq!(library.reader.filter_history().unwrap(), ["floyd", "rush"]);
+}

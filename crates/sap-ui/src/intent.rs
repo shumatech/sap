@@ -171,6 +171,8 @@ pub enum Intent {
     QueueEdit(QueueEdit),
     /// Play this queue entry from its start.
     PlayEntry(EntryId),
+    /// Save a filter the Library used to its history.
+    RememberFilter(String),
     /// Add tracks to the queue, undoably.
     Enqueue {
         /// The tracks.

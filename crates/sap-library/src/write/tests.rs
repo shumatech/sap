@@ -561,3 +561,32 @@ fn release_groups_merge_and_separate() {
         "different release groups stay apart; a copy without one joins the first"
     );
 }
+
+#[test]
+fn filters_are_remembered_newest_first_up_to_the_limit() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    let write = db.write().unwrap();
+    write.remember_filter("rush", at(1)).unwrap();
+    write.remember_filter("floyd", at(2)).unwrap();
+    write.remember_filter("rush", at(3)).unwrap();
+    write.commit().unwrap();
+    let history = "SELECT query FROM filter_history ORDER BY used_at DESC";
+    assert_eq!(
+        rows(&db, history),
+        ["rush", "floyd"],
+        "used again: to the front"
+    );
+
+    let write = db.write().unwrap();
+    for n in 0..FILTER_HISTORY_LIMIT {
+        write
+            .remember_filter(&format!("year={n}"), at(10 + n.unsigned_abs()))
+            .unwrap();
+    }
+    write.commit().unwrap();
+    let kept = rows(&db, history);
+    assert_eq!(kept.len(), 100);
+    assert_eq!(kept[0], "year=99");
+    assert_eq!(kept[99], "year=0", "the oldest went");
+}

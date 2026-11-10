@@ -62,6 +62,9 @@ pub(crate) const TALL_MIN_WIDTH: u16 = 20;
 /// The filter bar's field keeps at least this many columns before the totals or error show.
 const FIELD_MIN_WIDTH: u16 = 12;
 
+/// How many filters the history keeps, as the library does.
+const FILTER_HISTORY_LIMIT: usize = 100;
+
 /// How long the filter bar waits after an edit before applying it (DESIGN.md §3.6).
 pub(crate) const FILTER_PAUSE: Duration = Duration::from_millis(150);
 
@@ -287,6 +290,11 @@ pub struct LibraryView {
     filter_due: Option<Instant>,
     /// Why the filter bar's text doesn't parse; the panes keep the last valid filter.
     filter_error: Option<ParseError>,
+    /// The filters used before, newest first: read once, then kept up to date here.
+    history: Option<Vec<String>>,
+    /// What was being typed when `↑` went into the history, for `↓` from the newest to bring
+    /// back. Dropped when the bar is left.
+    draft: Option<String>,
 }
 
 impl LibraryView {
@@ -311,6 +319,8 @@ impl LibraryView {
             filtering: false,
             filter_due: None,
             filter_error: None,
+            history: None,
+            draft: None,
         }
     }
 
@@ -486,20 +496,26 @@ impl LibraryView {
 
     /// A key while the filter bar has focus.
     fn handle_filter(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        let mut handled = Handled::Consumed;
         match action {
             Action::Submit | Action::SwitchFocus => {
                 if self.filter_due.is_some() {
                     self.apply_filter();
                 }
                 self.filtering = false;
+                self.draft = None;
+                if let Some(intent) = self.remember(ctx) {
+                    handled = Handled::Intent(intent);
+                }
             }
             Action::Back => {
                 self.filter.clear();
                 self.apply_filter();
                 self.filtering = false;
+                self.draft = None;
             }
-            // History arrives with step 34b.
-            Action::Up | Action::Down => {}
+            Action::Up => self.recall_older(ctx),
+            Action::Down => self.recall_newer(ctx),
             Action::ClearLine | Action::DeleteWord => {
                 let edit = self.filter.apply(action);
                 self.edited(edit, ctx);
@@ -507,7 +523,7 @@ impl LibraryView {
             _ => return Handled::Ignored,
         }
         self.refresh(self.focus, ctx);
-        Handled::Consumed
+        handled
     }
 
     /// After an edit to the filter bar: a change applies once the bar has been left alone for
@@ -516,6 +532,75 @@ impl LibraryView {
         if edit == Edit::Changed {
             self.filter_due = Some(ctx.now + FILTER_PAUSE);
         }
+    }
+
+    /// The filters used before, read the first time they're needed.
+    fn history(&mut self, ctx: &ViewCtx<'_>) -> &mut Vec<String> {
+        self.history.get_or_insert_with(|| {
+            ctx.library.filter_history().unwrap_or_else(|error| {
+                tracing::warn!(%error, "can't read the filter history");
+                Vec::new()
+            })
+        })
+    }
+
+    /// Leaving the bar: a valid, non-empty filter that isn't in the history yet goes in as the
+    /// newest, and is to be saved. One from the history, edited or not, keeps its place.
+    fn remember(&mut self, ctx: &ViewCtx<'_>) -> Option<Intent> {
+        let text = self.filter.value().trim().to_owned();
+        if text.is_empty() || self.filter_error.is_some() {
+            return None;
+        }
+        let history = self.history(ctx);
+        if history.contains(&text) {
+            return None;
+        }
+        history.insert(0, text.clone());
+        history.truncate(FILTER_HISTORY_LIMIT);
+        Some(Intent::RememberFilter(text))
+    }
+
+    /// Where the bar's text is in the history, newest first, if it's there.
+    fn recalled(&mut self, ctx: &ViewCtx<'_>) -> Option<usize> {
+        let text = self.filter.value().trim().to_owned();
+        self.history(ctx).iter().position(|used| *used == text)
+    }
+
+    /// `↑`: from a filter in the history, the next older one; from anything else, the newest,
+    /// keeping what was typed for `↓` to bring back. Applied at once.
+    fn recall_older(&mut self, ctx: &ViewCtx<'_>) {
+        let recalled = self.recalled(ctx);
+        let at = recalled.map_or(0, |at| at + 1);
+        let Some(text) = self.history(ctx).get(at).cloned() else {
+            return;
+        };
+        if recalled.is_none() {
+            self.draft = Some(self.filter.value().to_owned());
+        }
+        self.show_filter(text);
+    }
+
+    /// `↓`: from a filter in the history, the next newer one; from the newest, what was being
+    /// typed before `↑`, or no filter. Text that isn't in the history is already past the
+    /// newest: nothing to do.
+    fn recall_newer(&mut self, ctx: &ViewCtx<'_>) {
+        match self.recalled(ctx) {
+            Some(0) => {
+                let draft = self.draft.take().unwrap_or_default();
+                self.show_filter(draft);
+            }
+            Some(at) => {
+                let text = self.history(ctx)[at - 1].clone();
+                self.show_filter(text);
+            }
+            None => {}
+        }
+    }
+
+    /// Puts `text` in the bar and applies it at once.
+    fn show_filter(&mut self, text: String) {
+        self.filter = TextField::with_value(text);
+        self.apply_filter();
     }
 
     /// Reads what's stale, from the Artists pane up to `upto`, once a filter that's due has

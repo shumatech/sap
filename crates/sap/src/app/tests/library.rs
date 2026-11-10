@@ -3,6 +3,8 @@
 
 //! Playing from the Library, through the app against a real library (DESIGN.md §3.6).
 
+use sap_library::LibraryCommand;
+
 use super::*;
 
 /// The app with Pink Floyd's *Animals* and Rush's *Moving Pictures*. The Library starts on
@@ -130,4 +132,27 @@ fn typing_a_filter_narrows_the_library_once_typing_pauses() {
     // `⏎` back to the panes, then `a` adds what the filter shows.
     harness.keys("backspace enter a");
     assert_eq!(titles(&harness), ["Tom Sawyer", "Red Barchetta", "YYZ"]);
+}
+
+#[test]
+fn filters_are_remembered_and_recalled() {
+    let mut harness = library_harness(&Config::default());
+    // A filter from another session.
+    let write = harness.library().write();
+    write
+        .remember_filter("floyd", std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    write.commit().unwrap();
+
+    harness.keys("tab r u s h enter");
+    assert_eq!(
+        harness.library_commands(),
+        [LibraryCommand::RememberFilter("rush".to_owned())]
+    );
+    harness.keys("tab ctrl-u up");
+    assert!(harness.snapshot(100, 20).contains("Filter ▏rush"));
+    harness.keys("up");
+    let screen = harness.snapshot(100, 20);
+    assert!(screen.contains("Filter ▏floyd"), "{screen}");
+    assert!(!screen.contains("Rush"), "applied at once: {screen}");
 }

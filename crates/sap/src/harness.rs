@@ -21,10 +21,13 @@ use sap_core::model::Track;
 use sap_core::ports::{Clock, ManualClock};
 use sap_core::queue::{EntryId, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
+use sap_library::LibraryCommand;
 use sap_library::fixture::LibraryFixture;
 use sap_ui::keymap::parse_sequence;
 
-use crate::app::{App, AppEvent, Effect, ExecutorOptions, Player, Seeds, Services, Settings};
+use crate::app::{
+    App, AppEvent, Effect, ExecutorOptions, LibraryControl, Player, Seeds, Services, Settings,
+};
 use crate::config::Config;
 
 /// The seed every shuffle in tests uses.
@@ -99,12 +102,35 @@ impl Player for FakePlayer {
     }
 }
 
+/// A library service that records the commands it's sent.
+#[derive(Debug, Default)]
+pub(crate) struct FakeLibraryControl {
+    commands: Mutex<Vec<LibraryCommand>>,
+}
+
+impl FakeLibraryControl {
+    /// The commands sent since the last call.
+    pub(crate) fn take_commands(&self) -> Vec<LibraryCommand> {
+        std::mem::take(&mut *self.commands.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl LibraryControl for FakeLibraryControl {
+    fn send(&self, command: LibraryCommand) {
+        self.commands
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(command);
+    }
+}
+
 /// The app with fake services.
 pub(crate) struct AppHarness {
     app: App,
     player: Arc<FakePlayer>,
     effects: Vec<Effect>,
     library: LibraryFixture,
+    library_control: Arc<FakeLibraryControl>,
     clock: Arc<ManualClock>,
 }
 
@@ -120,6 +146,7 @@ impl AppHarness {
         player.set_status(|status| status.volume = 70);
         let library = LibraryFixture::new();
         let clock = Arc::new(ManualClock::new());
+        let library_control = Arc::new(FakeLibraryControl::default());
         let settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
         // Shuffles come out the same every run.
         let options = ExecutorOptions {
@@ -129,6 +156,7 @@ impl AppHarness {
         let services = Services {
             player: Arc::clone(&player) as Arc<dyn Player>,
             library: Box::new(library.reader()),
+            library_control: Arc::clone(&library_control) as Arc<dyn LibraryControl>,
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
         };
         Self {
@@ -136,6 +164,7 @@ impl AppHarness {
             player,
             effects: Vec::new(),
             library,
+            library_control,
             clock,
         }
     }
@@ -160,6 +189,11 @@ impl AppHarness {
     pub(crate) fn advance(&mut self, by: Duration) -> &mut Self {
         self.clock.advance(by);
         self.event(AppEvent::Tick)
+    }
+
+    /// The commands sent to the library service since the last call.
+    pub(crate) fn library_commands(&self) -> Vec<LibraryCommand> {
+        self.library_control.take_commands()
     }
 
     /// The fake player.

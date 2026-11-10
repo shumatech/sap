@@ -18,6 +18,9 @@ use crate::db::{DbError, LibraryDb, columns};
 use crate::dedup::{self, Touched};
 use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
 
+/// How many filters the Library remembers.
+pub(crate) const FILTER_HISTORY_LIMIT: i64 = 100;
+
 /// A track row as a rescan compares it with the listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stored {
@@ -319,6 +322,26 @@ impl WriteConn<'_> {
         self.tx.execute(
             "UPDATE sources SET name = CASE WHEN ?2 = '' THEN location ELSE ?2 END WHERE id = ?1",
             params![source.0, name.trim()],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers a filter the Library used at `at` (DESIGN.md §3.6): one used before moves to the
+    /// front. Only the newest [`FILTER_HISTORY_LIMIT`] are kept.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn remember_filter(&self, query: &str, at: SystemTime) -> Result<(), DbError> {
+        self.tx.execute(
+            "INSERT INTO filter_history (query, used_at) VALUES (?1, ?2) \
+             ON CONFLICT (query) DO UPDATE SET used_at = excluded.used_at",
+            params![query, columns::time_ns(at)],
+        )?;
+        self.tx.execute(
+            "DELETE FROM filter_history WHERE id NOT IN \
+             (SELECT id FROM filter_history ORDER BY used_at DESC, id DESC LIMIT ?1)",
+            [FILTER_HISTORY_LIMIT],
         )?;
         Ok(())
     }

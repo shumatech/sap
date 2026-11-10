@@ -52,6 +52,8 @@ pub(crate) struct FakeLibrary {
     pub(crate) fail: bool,
     /// How many reads there were.
     pub(crate) reads: Cell<usize>,
+    /// The filters remembered, newest first.
+    pub(crate) history: Vec<String>,
 }
 
 /// The format of the mockups' tracks.
@@ -396,6 +398,11 @@ impl LibraryRead for FakeLibrary {
                 }
             })
             .collect())
+    }
+
+    fn filter_history(&self) -> Result<Vec<String>, LibraryError> {
+        self.read()?;
+        Ok(self.history.clone())
     }
 
     fn locate(&self, id: TrackId) -> Result<Option<Located>, LibraryError> {
