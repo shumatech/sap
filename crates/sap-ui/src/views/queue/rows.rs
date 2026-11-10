@@ -15,14 +15,17 @@
 //! cursor inside a block selection. The table drops Album as the pane narrows, then Year, and
 //! below [`TABLE_MIN_WIDTH`] it's Title and Time with the artist underneath.
 
+use std::borrow::Cow;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use sap_core::queue::QueueEntry;
 use sap_core::text::{ellipsize_end, fmt_duration, width};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme::StyleKey;
-use crate::widgets::{ListRow, RowContext};
+use crate::widgets::{ListRow, RowContext, highlighted};
 
 /// The pane width the table shows Album from.
 pub(super) const ALBUM_MIN_WIDTH: u16 = 90;
@@ -175,6 +178,37 @@ impl Cells<'_> {
         put(buf, x, self.y, self.right(), text, room, style);
     }
 
+    /// The title, with quick-find's matched graphemes at `highlights` in `matched`.
+    fn title(
+        &self,
+        buf: &mut Buffer,
+        title: &str,
+        style: Style,
+        highlights: &[u32],
+        matched: Style,
+    ) {
+        if highlights.is_empty() {
+            self.text(buf, 0, title, self.columns.title, style);
+            return;
+        }
+        let x = self.area.x + self.columns.title_x();
+        let room = self.columns.title.min(self.right().saturating_sub(x));
+        if room == 0 {
+            return;
+        }
+        let cut = ellipsize_end(title, usize::from(room));
+        // A match past the cut isn't shown, and the ellipsis isn't a match.
+        let shown: Vec<u32> = if cut == title {
+            highlights.to_vec()
+        } else {
+            let kept =
+                u32::try_from(cut.graphemes(true).count().saturating_sub(1)).unwrap_or(u32::MAX);
+            highlights.iter().copied().filter(|&at| at < kept).collect()
+        };
+        let line = highlighted(&cut, &shown, style, matched);
+        buf.set_line(x, self.y, &line, room);
+    }
+
     fn number(&self, buf: &mut Buffer, number: &str, style: Style) {
         let room = self.columns.number;
         let pad = room.saturating_sub(text_width(number));
@@ -226,6 +260,8 @@ impl Cells<'_> {
 /// One queue entry.
 pub(super) struct QueueRow<'a> {
     pub(super) entry: &'a QueueEntry,
+    /// Its title, or its file name if it has none: what quick-find matches.
+    pub(super) title: Cow<'a, str>,
     /// Its place in the queue, from 1.
     pub(super) number: usize,
     pub(super) mark: Mark,
@@ -286,7 +322,13 @@ impl ListRow for QueueRow<'_> {
         };
         put(buf, area.x, area.y, area.right(), mark, 1, mark_style);
         first.number(buf, &self.number.to_string(), secondary);
-        first.text(buf, 0, &track.display_title(), columns.title, text);
+        first.title(
+            buf,
+            &self.title,
+            text,
+            context.highlights,
+            theme.style(StyleKey::ListMatch),
+        );
         let time = track.duration.map(fmt_duration).unwrap_or_default();
         match columns.style {
             QueueStyle::OneLine => {
@@ -316,7 +358,7 @@ impl ListRow for QueueRow<'_> {
     }
 
     fn search_text(&self) -> &str {
-        self.entry.track.title.as_deref().unwrap_or_default()
+        &self.title
     }
 }
 

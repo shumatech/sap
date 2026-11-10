@@ -7,7 +7,7 @@
 //! state changes and service commands. More arrive with the views that need them (playing a
 //! track set, sources, playlists, deleting files).
 
-use sap_core::queue::{EntryId, Move};
+use sap_core::queue::{EntryId, Move, SortKey};
 
 /// The manager area's modes, in tab order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -103,8 +103,24 @@ pub enum QueueEdit {
     Remove,
     /// Remove everything.
     Clear,
+    /// Sort the selection, or the whole queue.
+    Sort(QueueSort),
     /// Undo the last edit.
     Undo,
+}
+
+/// How the sort menu sorts (DESIGN.md §3.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QueueSort {
+    /// By `key`, high to low if `descending`.
+    By {
+        /// What to sort by. A [`SortKey::Random`] shuffles with its own seed.
+        key: SortKey,
+        /// High to low.
+        descending: bool,
+    },
+    /// A shuffle, from a seed the app picks.
+    Shuffle,
 }
 
 /// What the app is asked to do.

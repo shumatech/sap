@@ -23,8 +23,11 @@ use sap_core::status::{PlayState, PlayerStatus};
 use sap_library::fixture::LibraryFixture;
 use sap_ui::keymap::parse_sequence;
 
-use crate::app::{App, AppEvent, Effect, PlaybackOptions, Player, Services, Settings};
+use crate::app::{App, AppEvent, Effect, ExecutorOptions, Player, Seeds, Services, Settings};
 use crate::config::Config;
+
+/// The seed every shuffle in tests uses.
+pub(crate) const SHUFFLE_SEED: u64 = 7;
 
 /// A player that records commands and acts them out on its status.
 #[derive(Debug, Default)]
@@ -115,17 +118,17 @@ impl AppHarness {
         player.set_status(|status| status.volume = 70);
         let library = LibraryFixture::new();
         let settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
-        let playback = PlaybackOptions {
-            seek_small: config.playback.seek_small,
-            seek_large: config.playback.seek_large,
-            gapless: config.playback.gapless,
+        // Shuffles come out the same every run.
+        let options = ExecutorOptions {
+            seeds: Seeds::Fixed(SHUFFLE_SEED),
+            ..ExecutorOptions::new(config)
         };
         let services = Services {
             player: Arc::clone(&player) as Arc<dyn Player>,
             library: Box::new(library.reader()),
         };
         Self {
-            app: App::new(settings, playback, services),
+            app: App::new(settings, options, services),
             player,
             effects: Vec::new(),
             _library: library,

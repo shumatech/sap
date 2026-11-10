@@ -90,6 +90,36 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: bold, dim
+Full, a query in 40
+│┏ Albums ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃                                      ┃│
+│┗ /floyd▏ ━━━━━━━━━━━━━━━━━━━ 6 of 15 ━┛│
+│abbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a......................................a│
+│acccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Yellow, bold
+Full, a query in 26
+│┏ Albums ━━━━━━━━━━━━━━━━┓│
+│┃                        ┃│
+│┗ /floyd▏ ━━━━━ 6 of 15 ━┛│
+│abbbbbbbbaaaaaaaaaaaaaaaaa│
+│a........................a│
+│acccccccccaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Yellow, bold
+Full, a query in 16
+│┏ Albums ━━━━━━┓│
+│┃              ┃│
+│┗ /floyd▏ ━━━━━┛│
+│abbbbbbbbaaaaaaa│
+│a..............a│
+│acccccccccaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Yellow, bold
 Minimal, pane 0 focused
 │ Artists    196/318 │ Albums        8/15 │ Tracks    5 tracks │
 │                    │                    │                    │
@@ -165,3 +195,30 @@ Minimal, narrow panes
 │....b....b....│
 a: fg Cyan, bold
 b: dim
+Minimal, a query in 40
+│ Albums  /floyd▏                6 of 15 │
+│                                        │
+│                                        │
+│.aaaaaa..bbbbbbb........................│
+│........................................│
+│........................................│
+a: fg Cyan, bold
+b: fg Yellow, bold
+Minimal, a query in 26
+│ Albums  /floyd▏  6 of 15 │
+│                          │
+│                          │
+│.aaaaaa..bbbbbbb..........│
+│..........................│
+│..........................│
+a: fg Cyan, bold
+b: fg Yellow, bold
+Minimal, a query in 16
+│ Albu…  /floyd▏ │
+│                │
+│                │
+│.aaaaa..bbbbbbb.│
+│................│
+│................│
+a: fg Cyan, bold
+b: fg Yellow, bold

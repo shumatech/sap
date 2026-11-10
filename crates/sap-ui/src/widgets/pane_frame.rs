@@ -5,17 +5,19 @@
 //! `ui.borders` says.
 //!
 //! ```text
-//! full      ┌ Artists ─────── 196/318 ─┐┏ Albums ━━━━━━━━ 8/15 ━┓
+//! full      ┌ Artists ─────── 196/318 ─┐┏ Albums ━━━━━━━━━━━━━━━┓
 //!           │ …                        │┃ …                     ┃
-//!           └──────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━┛
-//! minimal    Artists           196/318 │ Albums             8/15
+//!           └──────────────────────────┘┗ /fl▏ ━━━━━━━━ 6 of 15 ━┛
+//! minimal    Artists           196/318 │ Albums  /fl▏    6 of 15
 //!            …                         │ …
 //! ```
 //!
 //! With full borders the title is in the top border and the status in the bottom one, and the
 //! focused pane's border is heavy. With minimal borders each pane starts with a header row, the
 //! title on the left and the status on the right, the focused title bold in `border.focused`,
-//! and neighbours are split by one line. Floating windows keep their borders either way: they
+//! and neighbours are split by one line. A quick-find query goes at the bottom left with full
+//! borders, after the title with minimal ones, in `pane.query`; when it's tight the status goes
+//! first. Floating windows keep their borders either way: they
 //! don't use this.
 
 use ratatui::buffer::Buffer;
@@ -29,6 +31,10 @@ use crate::theme::{StyleKey, Theme};
 
 /// The title keeps this many columns (or all of a shorter one) before any status shows.
 const TITLE_KEEPS: u16 = 10;
+
+/// With minimal borders, the title keeps this many columns (or all of a shorter one) before a
+/// quick-find query shows.
+const QUERY_TITLE_KEEPS: u16 = 3;
 
 /// How panes are framed (`ui.borders`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,8 +51,10 @@ pub enum Borders {
 pub struct Pane<'a> {
     /// The pane's name.
     pub title: &'a str,
-    /// Its position or status (`196/318`, a quick-find query), drawn on the right.
+    /// Its position or status (`196/318`, quick-find's count), drawn on the right.
     pub status: Line<'a>,
+    /// Quick-find's query (`/fl▏`), drawn on the left in `pane.query`; empty when not narrowed.
+    pub query: &'a str,
     /// Whether it has focus.
     pub focused: bool,
     /// Its share of the width.
@@ -60,6 +68,7 @@ impl<'a> Pane<'a> {
         Self {
             title,
             status: Line::default(),
+            query: "",
             focused: false,
             width: Constraint::Fill(1),
         }
@@ -69,6 +78,13 @@ impl<'a> Pane<'a> {
     #[must_use]
     pub fn status(mut self, status: impl Into<Line<'a>>) -> Self {
         self.status = status.into();
+        self
+    }
+
+    /// With quick-find's `query` on the left.
+    #[must_use]
+    pub const fn query(mut self, query: &'a str) -> Self {
+        self.query = query;
         self
     }
 
@@ -167,11 +183,26 @@ impl<'a> PaneFrame<'a> {
         // each side of it.
         let room = outer.width - 2;
         let status_width = line_width(&pane.status);
-        let status_room = if status_width == 0 || status_width + 4 > room {
+        let mut status_room = if status_width == 0 || status_width + 4 > room {
             0
         } else {
             status_width + 2
         };
+        // ` query ` after the bottom corner, with a line between it and the status.
+        let query_width = text_width(pane.query);
+        if query_width > 0 && status_room > 0 && query_width + 2 + 1 + status_room + 1 > room {
+            status_room = 0;
+        }
+        if query_width > 0 && room >= 4 {
+            let query = padded(pane.query, room - 1);
+            buf.set_stringn(
+                outer.x + 1,
+                outer.bottom() - 1,
+                &query,
+                usize::from(room - 1),
+                self.style(StyleKey::PaneQuery),
+            );
+        }
         let title_room = room;
         let title = padded(pane.title, title_room);
         buf.set_stringn(
@@ -198,12 +229,20 @@ impl<'a> PaneFrame<'a> {
         // A space each side of the header.
         let room = outer.width - 2;
         let status_width = line_width(&pane.status);
-        let shows_status = status_width > 0 && title_keeps(pane.title) + 1 + status_width <= room;
-        let title_room = if shows_status {
-            room - status_width - 1
-        } else {
-            room
-        };
+        let keeps = title_keeps(pane.title);
+        let query_width = text_width(pane.query);
+        // Two columns between the title and the query. The query matters more than the rest of
+        // the title: it can cut the title to a few columns.
+        let query_room =
+            if query_width > 0 && keeps.min(QUERY_TITLE_KEEPS) + 2 + query_width <= room {
+                query_width + 2
+            } else {
+                0
+            };
+        let shows_status = status_width > 0 && keeps + query_room + 1 + status_width <= room;
+        let title_room = room
+            .saturating_sub(query_room)
+            .saturating_sub(if shows_status { status_width + 1 } else { 0 });
         let title_style = if pane.focused {
             self.style(StyleKey::PaneTitle)
                 .patch(self.style(StyleKey::BorderFocused))
@@ -219,6 +258,16 @@ impl<'a> PaneFrame<'a> {
             usize::from(title_room),
             title_style,
         );
+        if query_room > 0 {
+            let x = outer.x + 1 + text_width(&title).min(title_room) + 2;
+            buf.set_stringn(
+                x,
+                outer.y,
+                pane.query,
+                usize::from(query_width),
+                self.style(StyleKey::PaneQuery),
+            );
+        }
         if shows_status {
             let x = outer.right() - 1 - status_width;
             buf.set_line(x, outer.y, &pane.status, status_width);
@@ -257,6 +306,10 @@ impl Widget for &PaneFrame<'_> {
             self.render_separators(&outer, buf);
         }
     }
+}
+
+fn text_width(text: &str) -> u16 {
+    u16::try_from(width(text)).unwrap_or(u16::MAX)
 }
 
 /// How much of `title` is kept before a status shows.

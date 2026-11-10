@@ -4,13 +4,15 @@
 //! Carries out intents (DESIGN.md §4.4 `executor`): state changes, service commands, and effects
 //! on the terminal for the run loop. The only place that knows every service.
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
-use sap_core::queue::{EntryId, QueueOp};
+use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
-use sap_ui::intent::{Intent, QueueEdit, QueueSelect, Transport};
+use sap_ui::intent::{Intent, QueueEdit, QueueSelect, QueueSort, Transport};
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
@@ -18,6 +20,7 @@ use sap_ui::widgets::PlayerLayout;
 use super::playback::PlaybackController;
 use super::player::Player;
 use super::{AppState, Effect};
+use crate::config::Config;
 
 /// How much the volume keys change the volume, in percent.
 const VOLUME_STEP: u8 = 5;
@@ -33,21 +36,98 @@ pub struct PlaybackOptions {
     pub gapless: bool,
 }
 
+impl PlaybackOptions {
+    /// From `[playback]`.
+    #[must_use]
+    pub const fn new(config: &Config) -> Self {
+        Self {
+            seek_small: config.playback.seek_small,
+            seek_large: config.playback.seek_large,
+            gapless: config.playback.gapless,
+        }
+    }
+}
+
+/// Where shuffles get their seeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seeds {
+    /// A new random seed each time.
+    Random,
+    /// Always this one, so tests know the order.
+    Fixed(u64),
+}
+
+impl Seeds {
+    /// A seed.
+    fn next(self) -> u64 {
+        match self {
+            // Each `RandomState` has new random keys.
+            Self::Random => RandomState::new().build_hasher().finish(),
+            Self::Fixed(seed) => seed,
+        }
+    }
+}
+
+/// What the executor is configured with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutorOptions {
+    /// How playback keys behave.
+    pub playback: PlaybackOptions,
+    /// Leading words skipped when sorting the queue by name (`library.ignore_articles`).
+    pub ignore_articles: Vec<String>,
+    /// Where shuffles get their seeds.
+    pub seeds: Seeds,
+}
+
+impl ExecutorOptions {
+    /// From `config`, with random shuffles.
+    #[must_use]
+    pub fn new(config: &Config) -> Self {
+        Self {
+            playback: PlaybackOptions::new(config),
+            ignore_articles: config.library.ignore_articles.clone(),
+            seeds: Seeds::Random,
+        }
+    }
+}
+
 /// Intents to state changes and service commands.
 pub struct IntentExecutor {
     player: Arc<dyn Player>,
     playback: PlaybackController,
     options: PlaybackOptions,
+    ignore_articles: Vec<String>,
+    seeds: Seeds,
 }
 
 impl IntentExecutor {
     /// An executor driving `player`.
     #[must_use]
-    pub fn new(player: Arc<dyn Player>, options: PlaybackOptions) -> Self {
+    pub fn new(player: Arc<dyn Player>, options: ExecutorOptions) -> Self {
+        let ExecutorOptions {
+            playback,
+            ignore_articles,
+            seeds,
+        } = options;
         Self {
-            playback: PlaybackController::new(Arc::clone(&player), options.gapless),
+            playback: PlaybackController::new(Arc::clone(&player), playback.gapless),
             player,
-            options,
+            options: playback,
+            ignore_articles,
+            seeds,
+        }
+    }
+
+    /// The sort `sort` asks for.
+    fn sort_spec(&self, sort: QueueSort) -> SortSpec {
+        let (key, descending) = match sort {
+            QueueSort::By { key, descending } => (key, descending),
+            QueueSort::Shuffle => (SortKey::Random(self.seeds.next()), false),
+        };
+        SortSpec {
+            key,
+            descending,
+            ignore_articles: self.ignore_articles.clone(),
         }
     }
 
@@ -117,6 +197,9 @@ impl IntentExecutor {
             Intent::QueueEdit(edit) => {
                 let queue = &mut state.queue;
                 match edit {
+                    QueueEdit::Sort(sort) => {
+                        queue.apply(QueueOp::Sort(self.sort_spec(sort)));
+                    }
                     QueueEdit::Move(to) => {
                         queue.apply(QueueOp::Move(to));
                     }

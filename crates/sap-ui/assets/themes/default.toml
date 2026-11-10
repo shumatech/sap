@@ -21,6 +21,7 @@ error  = "red"
 "border"               = { dim = true }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { bold = true }
+"pane.query"           = { fg = "warn", bold = true }
 "list.secondary"       = { dim = true }
 "list.selected"        = { fg = "accent", reverse = true }
 "list.selected.blur"   = { fg = "accent", reverse = false }

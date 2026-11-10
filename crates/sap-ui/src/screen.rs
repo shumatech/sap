@@ -278,8 +278,13 @@ const fn row(area: Rect, y: u16) -> Rect {
 
 /// The first key bound to a global action, as the help bar shows it.
 pub(crate) fn key_label(ctx: &ViewCtx<'_>, action: Action) -> String {
+    key_label_in(ctx, KeyContext::Global, action)
+}
+
+/// The first single key bound to `action` in `context`, as the help bar shows it.
+pub(crate) fn key_label_in(ctx: &ViewCtx<'_>, context: KeyContext, action: Action) -> String {
     ctx.keymap
-        .binding(KeyContext::Global, action)
+        .binding(context, action)
         .and_then(|binding| binding.keys.iter().find(|keys| keys.len() == 1))
         .map(|keys| keys[0].label(ctx.ui.keys))
         .unwrap_or_default()

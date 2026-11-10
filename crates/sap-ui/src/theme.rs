@@ -85,6 +85,8 @@ style_keys! {
     BorderFocused = "border.focused",
     /// A pane's title and the counts in its border.
     PaneTitle = "pane.title",
+    /// Quick-find's query in a pane's border, so a narrowed list stands out.
+    PaneQuery = "pane.query",
     /// The second and third lines of list entries.
     ListSecondary = "list.secondary",
     /// The selected row in the focused pane.

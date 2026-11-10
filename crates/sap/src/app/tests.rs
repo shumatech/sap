@@ -7,7 +7,7 @@ use std::time::Duration;
 use ratatui::layout::Size;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::model::{AudioProperties, Codec, Locator, Track};
-use sap_core::queue::RepeatMode;
+use sap_core::queue::{RepeatMode, SortKey, SortSpec};
 use sap_core::status::PlayState;
 use sap_library::service::LibraryEvent;
 use sap_ui::intent::ManagerMode;
@@ -311,7 +311,7 @@ fn queue_keys_move_the_cursor_and_the_selection() {
     };
     harness.keys("2 down down");
     assert_eq!(selection(&harness), (2, 2));
-    harness.keys("shift-up shift-up shift-up");
+    harness.keys("ctrl-up ctrl-up ctrl-up");
     assert_eq!(selection(&harness), (2, 0), "a block, stopping at the top");
     harness.keys("esc");
     assert_eq!(selection(&harness), (0, 0), "just the cursor");
@@ -321,7 +321,7 @@ fn queue_keys_move_the_cursor_and_the_selection() {
     assert_eq!(selection(&harness), (0, 3));
     harness.keys("home end c");
     assert_eq!(selection(&harness), (0, 0), "back to the playing entry");
-    insta::assert_snapshot!(harness.keys("shift-down").snapshot(80, 12));
+    insta::assert_snapshot!(harness.keys("ctrl-down").snapshot(80, 12));
 }
 
 /// The titles in the queue, in order.
@@ -396,7 +396,7 @@ fn removing_the_playing_entry_keeps_it_playing_and_shown() {
     let mut harness = AppHarness::new();
     let tracks = ["A", "B", "C", "D"];
     harness.playing(tracks.map(|title| track(title, 200)).to_vec(), secs(10));
-    harness.keys("2 shift-down d");
+    harness.keys("2 ctrl-down d");
     assert_eq!(titles(&harness), ["C", "D"]);
     assert_eq!(told(&harness), ["next C"], "the one after where it was");
     let state = harness.app().state();
@@ -439,4 +439,146 @@ fn enter_plays_the_entry_under_the_cursor() {
         duration: Some(secs(200)),
     });
     assert_eq!(told(&harness), ["next B"]);
+}
+
+/// Five tracks from four albums, out of every order.
+fn mixed() -> Vec<Track> {
+    let tagged = |title: &str, artist: &str, album: &str, year: i32, genre: &str, number: u32| {
+        let mut track = track(title, 200);
+        track.artist = Some(artist.to_owned());
+        track.album = Some(album.to_owned());
+        track.year = Some(year);
+        track.genre = Some(genre.to_owned());
+        track.track_no = Some(number);
+        track
+    };
+    let floyd = "The Dark Side of the Moon";
+    vec![
+        tagged("Tom Sawyer", "Rush", "Moving Pictures", 1981, "Rock", 1),
+        tagged("Time", "Pink Floyd", floyd, 1973, "Progressive Rock", 4),
+        tagged(
+            "Kashmir",
+            "Led Zeppelin",
+            "Physical Graffiti",
+            1975,
+            "Hard Rock",
+            2,
+        ),
+        tagged("Breathe", "Pink Floyd", floyd, 1973, "Progressive Rock", 2),
+        tagged(
+            "Sirius",
+            "The Alan Parsons Project",
+            "Eye in the Sky",
+            1982,
+            "Art Rock",
+            1,
+        ),
+    ]
+}
+
+#[test]
+fn the_sort_menu_sorts_by_every_key_both_ways() {
+    let mut harness = AppHarness::new();
+    harness.queue(mixed());
+    harness.keys("2");
+    // "The" is skipped: The Alan Parsons Project sorts under A, The Dark Side under D. A
+    // descending sort keeps an album's tracks in order.
+    let cases: [(&str, [&str; 5]); 12] = [
+        ("a", ["Sirius", "Kashmir", "Breathe", "Time", "Tom Sawyer"]),
+        ("A", ["Tom Sawyer", "Breathe", "Time", "Kashmir", "Sirius"]),
+        ("l", ["Breathe", "Time", "Sirius", "Tom Sawyer", "Kashmir"]),
+        ("L", ["Kashmir", "Tom Sawyer", "Sirius", "Breathe", "Time"]),
+        ("t", ["Breathe", "Kashmir", "Sirius", "Time", "Tom Sawyer"]),
+        ("T", ["Tom Sawyer", "Time", "Sirius", "Kashmir", "Breathe"]),
+        ("n", ["Sirius", "Tom Sawyer", "Kashmir", "Breathe", "Time"]),
+        ("N", ["Time", "Kashmir", "Breathe", "Sirius", "Tom Sawyer"]),
+        ("y", ["Breathe", "Time", "Kashmir", "Tom Sawyer", "Sirius"]),
+        ("Y", ["Sirius", "Tom Sawyer", "Kashmir", "Breathe", "Time"]),
+        ("g", ["Sirius", "Kashmir", "Breathe", "Time", "Tom Sawyer"]),
+        ("G", ["Tom Sawyer", "Breathe", "Time", "Kashmir", "Sirius"]),
+    ];
+    for (key, sorted) in cases {
+        harness.keys(&format!("s {key}"));
+        assert_eq!(titles(&harness), sorted, "s {key}");
+    }
+    // Each sort is an edit.
+    harness.keys("u");
+    assert_eq!(titles(&harness), cases[10].1);
+}
+
+#[test]
+fn the_shuffle_reorders_the_queue_with_the_seed() {
+    let mut harness = AppHarness::new();
+    harness.queue(mixed());
+    let mut expected = harness.app().state().queue.clone();
+    expected.apply(QueueOp::Sort(SortSpec::new(SortKey::Random(
+        crate::harness::SHUFFLE_SEED,
+    ))));
+    harness.keys("2 s r");
+    let shuffled: Vec<_> = expected
+        .entries()
+        .iter()
+        .map(|entry| entry.track.display_title().into_owned())
+        .collect();
+    assert_eq!(titles(&harness), shuffled);
+    assert_ne!(
+        titles(&harness),
+        ["Tom Sawyer", "Time", "Kashmir", "Breathe", "Sirius"]
+    );
+}
+
+#[test]
+fn sorting_a_selection_sorts_only_it_and_the_playing_track_plays_on() {
+    let mut harness = AppHarness::new();
+    harness.playing(mixed(), secs(10));
+    harness.keys("2 down ctrl-down ctrl-down s t");
+    assert_eq!(
+        titles(&harness),
+        ["Tom Sawyer", "Breathe", "Kashmir", "Time", "Sirius"]
+    );
+    let queue = &harness.app().state().queue;
+    let selection = queue.selection().unwrap();
+    assert_eq!(
+        (selection.range(), selection.count()),
+        (1..=3, 3),
+        "still selected"
+    );
+    assert_eq!(told(&harness), ["next Breathe"]);
+    // Sorting the whole queue moves the playing track; what follows it is told.
+    harness.keys("esc s T");
+    assert_eq!(
+        titles(&harness),
+        ["Tom Sawyer", "Time", "Sirius", "Kashmir", "Breathe"]
+    );
+    assert_eq!(
+        harness.app().state().queue.current(),
+        Some(harness.app().state().queue.entries()[0].id),
+        "Tom Sawyer is still current"
+    );
+    assert_eq!(told(&harness), ["next Time"]);
+    harness.keys("s esc");
+    assert_eq!(told(&harness), Vec::<String>::new(), "Esc sorts nothing");
+}
+
+#[test]
+fn quick_find_moves_the_queue_cursor_to_what_it_finds() {
+    let mut harness = AppHarness::new();
+    harness.queue(mixed());
+    let cursor = |harness: &AppHarness| harness.app().state().queue.selection().unwrap().cursor;
+    harness.keys("2 / s i");
+    assert_eq!(cursor(&harness), 4, "Sirius");
+    insta::assert_snapshot!(harness.snapshot(80, 12));
+    harness.keys("down");
+    assert_eq!(cursor(&harness), 2, "Kashmir, the next match");
+    harness.keys("backspace backspace t i");
+    assert_eq!(cursor(&harness), 1, "Time, the only match");
+    harness.keys("enter d J");
+    assert_eq!(titles(&harness).len(), 5, "no edits while narrowed");
+    assert_eq!(cursor(&harness), 1);
+    harness.keys("esc");
+    assert_eq!(cursor(&harness), 1, "on what was found");
+    harness.keys("/ k a enter enter");
+    assert_eq!(told(&harness), ["load Kashmir"]);
+    harness.keys("esc d");
+    assert_eq!(titles(&harness).len(), 4, "edits work again");
 }

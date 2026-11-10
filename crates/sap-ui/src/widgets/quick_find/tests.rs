@@ -76,7 +76,7 @@ fn typing_narrows_the_list_best_match_first() {
     let mut state = ListState::default();
     assert!(!find.is_open());
     assert_eq!(find.matches(), None);
-    assert_eq!(find.status(), None);
+    assert_eq!((find.label(), find.count()), (None, None));
     find.open(&ARTISTS, &mut state);
     assert!(find.is_open() && find.is_typing());
     assert_eq!(
@@ -84,7 +84,8 @@ fn typing_narrows_the_list_best_match_first() {
         9,
         "an empty query shows everything"
     );
-    assert_eq!(find.status().unwrap(), "/▏ 9 of 9");
+    let status = |find: &QuickFind| (find.label().unwrap(), find.count().unwrap());
+    assert_eq!(status(&find), ("/▏".into(), "9 of 9".into()));
     type_in(&mut find, "f l", &ARTISTS, &mut state);
     let found = shown(&find, &ARTISTS);
     assert_eq!(found.len(), 7, "{found:?}");
@@ -95,7 +96,7 @@ fn typing_narrows_the_list_best_match_first() {
         Some(&"Wolf Alice"),
         "a scattered match scores lowest"
     );
-    assert_eq!(find.status().unwrap(), "/fl▏ 7 of 9");
+    assert_eq!(status(&find), ("/fl▏".into(), "7 of 9".into()));
     type_in(&mut find, "o y", &ARTISTS, &mut state);
     assert_eq!(shown(&find, &ARTISTS), ["Pink Floyd"]);
     type_in(&mut find, "backspace backspace", &ARTISTS, &mut state);
@@ -106,7 +107,7 @@ fn typing_narrows_the_list_best_match_first() {
     );
     find.keep();
     assert!(find.is_open() && !find.is_typing());
-    assert_eq!(find.status().unwrap(), "/fl · 7 of 9");
+    assert_eq!(status(&find), ("/fl".into(), "7 of 9".into()));
 }
 
 #[test]
@@ -279,7 +280,12 @@ fn narrowed_lists() {
             .highlights(&highlights);
         let mut buffer = Buffer::empty(Rect::new(0, 0, 26, 8));
         list.render(buffer.area, &mut buffer, &mut state);
-        let _ = writeln!(out, "{name}: {}", find.status().unwrap());
+        let _ = writeln!(
+            out,
+            "{name}: {} {}",
+            find.label().unwrap(),
+            find.count().unwrap()
+        );
         out.push_str(&snapshot::describe(&buffer));
     }
     insta::assert_snapshot!(out);

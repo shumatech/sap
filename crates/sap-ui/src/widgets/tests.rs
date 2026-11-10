@@ -496,6 +496,28 @@ fn pane_frames() {
             14,
             3,
         ));
+        // Quick-find's query; when it's tight the count goes first.
+        for width in [40, 26, 16] {
+            let _ = writeln!(out, "{borders:?}, a query in {width}");
+            let found = vec![
+                Pane::new("Albums")
+                    .status("6 of 15")
+                    .query("/floyd▏")
+                    .focused(true),
+            ];
+            out.push_str(&snapshot::render(
+                &PaneFrame::new(found, borders, &theme),
+                width,
+                3,
+            ));
+        }
     }
     insta::assert_snapshot!(out);
+}
+
+#[test]
+fn overlays_center_and_shrink_to_fit() {
+    let area = Rect::new(2, 1, 40, 10);
+    assert_eq!(super::centered(area, 30, 6), Rect::new(7, 3, 30, 6));
+    assert_eq!(super::centered(area, 50, 20), area, "cut to the area");
 }

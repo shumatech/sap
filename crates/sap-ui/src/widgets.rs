@@ -5,6 +5,7 @@
 //! [`Theme`](crate::theme::Theme)'s styles.
 
 mod help_bar;
+mod overlay;
 mod pane_frame;
 mod player;
 mod progress;
@@ -16,6 +17,7 @@ mod tests;
 mod text_field;
 
 pub use help_bar::{HelpBar, NARROW_ITEMS, NARROW_WIDTH};
+pub use overlay::{OverlayFrame, centered};
 pub use pane_frame::{Borders, Pane, PaneFrame};
 pub use player::{NowPlaying, PlayerLayout, PlayerPanel, TimeRight};
 pub use progress::{ProgressBar, ProgressStyle};

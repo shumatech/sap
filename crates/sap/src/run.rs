@@ -30,7 +30,7 @@ use sap_ui::terminal::{
     install_panic_hook,
 };
 
-use crate::app::{App, AppEvent, Effect, EventBus, PlaybackOptions, Player, Services, Settings};
+use crate::app::{App, AppEvent, Effect, EventBus, ExecutorOptions, Player, Services, Settings};
 use crate::bootstrap::Startup;
 use crate::cli::Cli;
 use crate::config::{self, Config};
@@ -86,14 +86,9 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
         cache.configure(Some(Artwork::Ascii), &caps);
     }
-    let playback = PlaybackOptions {
-        seek_small: config.playback.seek_small,
-        seek_large: config.playback.seek_large,
-        gapless: config.playback.gapless,
-    };
     let mut app = App::new(
         settings,
-        playback,
+        ExecutorOptions::new(&config),
         Services {
             player,
             library: Box::new(library),

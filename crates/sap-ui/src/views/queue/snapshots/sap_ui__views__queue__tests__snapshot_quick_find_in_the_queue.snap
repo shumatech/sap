@@ -1,0 +1,59 @@
+---
+source: crates/sap-ui/src/views/queue/tests.rs
+expression: out
+---
+typing
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                          Artist                 Album                  Year  Time ┃│
+│┃▌  4  Time                           Pink Floyd             The Dark Side of the…  1973  6:53 ┃│
+│┃   2  Breathe (In the Air)           Pink Floyd             The Dark Side of the…  1973  2:43 ┃│
+│┃ !11  The Song Remains the Same (m…  Led Zeppelin           Houses of the Holy     1973  5:29 ┃│
+│┃                                                                                              ┃│
+│┃                                                                                              ┃│
+│┗ /ti▏ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 of 12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc..........................cccccc.................ccccc..................cccc..cccc.a│
+│aaddeddffdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeeeeddeeeeda│
+│a...c..............g....g...........................................................cccc..cccc.a│
+│a.hcc..ccccccccccccccccciccccccccccc..cccccccccccc...........cccccccccccccccccc.....cccc..cccc.a│
+│a..............................................................................................a│
+│a..............................................................................................a│
+│ajjjjjjaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed
+f: fg Cyan, underlined, reversed
+g: fg Yellow, underlined
+h: fg Red
+i: fg Yellow, dim, underlined
+j: fg Yellow, bold
+
+kept, minimal
+│ Queue · 12 tracks · 1h 01m · 56:00 left  /ti                                           3 of 12 │
+│   #  Title                            Artist                 Album                  Year  Time │
+│▌  4  Time                             Pink Floyd             The Dark Side of the…  1973  6:53 │
+│   2  Breathe (In the Air)             Pink Floyd             The Dark Side of the…  1973  2:43 │
+│ !11  The Song Remains the Same (mis…  Led Zeppelin           Houses of the Holy     1973  5:29 │
+│                                                                                                │
+│                                                                                                │
+│                                                                                                │
+│.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..bbb...................................................│
+│...c..ccccc............................cccccc.................ccccc..................cccc..cccc.│
+│deefeeggeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffe│
+│...c..............h....h.............................................................cccc..cccc.│
+│.icc..cccccccccccccccccjccccccccccjcc..cccccccccccc...........cccccccccccccccccc.....cccc..cccc.│
+│................................................................................................│
+│................................................................................................│
+│................................................................................................│
+a: fg Cyan, bold
+b: fg Yellow, bold
+c: dim
+d: fg Cyan
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Cyan, underlined, reversed
+h: fg Yellow, underlined
+i: fg Red
+j: fg Yellow, dim, underlined

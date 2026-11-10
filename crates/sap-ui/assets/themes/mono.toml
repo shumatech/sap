@@ -16,6 +16,7 @@ name = "mono"
 "border"               = { dim = true }
 "border.focused"       = { bold = true }
 "pane.title"           = { bold = true }
+"pane.query"           = { bold = true, underline = true }
 "list.secondary"       = { dim = true }
 "list.selected"        = { reverse = true }
 "list.selected.blur"   = { bold = true, reverse = false }

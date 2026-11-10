@@ -8,7 +8,7 @@ default Global (80)
 a: fg Cyan, bold
 b: dim
 default Queue (100)
-│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help            │
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help            │
 │.aa.bbbb..aaa.bbbbbb..aaaaa.bbbbbbbbbb..a.bbbb..a.bbbbbb..a.bbbb..a.bbbb..a.bbbb..a.bbbb............│
 a: fg Cyan, bold
 b: dim
@@ -28,7 +28,7 @@ mono Global (80)
 a: bold
 b: dim
 mono Queue (100)
-│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help            │
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help            │
 │.aa.bbbb..aaa.bbbbbb..aaaaa.bbbbbbbbbb..a.bbbb..a.bbbbbb..a.bbbb..a.bbbb..a.bbbb..a.bbbb............│
 a: bold
 b: dim

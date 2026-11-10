@@ -32,6 +32,10 @@ const fn ctrl(c: char) -> KeyChord {
     KeyChord::ctrl(c)
 }
 
+const fn ctrl_key(key: Key) -> KeyChord {
+    KeyChord::ctrl_key(key)
+}
+
 const fn alt(key: Key) -> KeyChord {
     KeyChord::alt(key)
 }
@@ -179,13 +183,13 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(
         C::Queue,
         A::ExtendUp,
-        &[shift(Up)],
+        &[ctrl_key(Up)],
         "Extend the selection up",
     ),
     b(
         C::Queue,
         A::ExtendDown,
-        &[shift(Down)],
+        &[ctrl_key(Down)],
         "Extend the selection down",
     ),
     b(C::Queue, A::SelectAll, &[ctrl('a')], "Select all"),

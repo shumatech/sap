@@ -243,14 +243,21 @@ impl QuickFind {
         indices
     }
 
-    /// The pane border's status: `/fl▏ 6 of 318` while typing, `/fl · 6 of 318` once kept.
+    /// The query for the pane's border, `/fl▏` while typing and `/fl` once kept; `None` while
+    /// closed.
     #[must_use]
-    pub fn status(&self) -> Option<String> {
+    pub fn label(&self) -> Option<String> {
+        self.matches.as_ref()?;
+        let cursor = if self.typing { "▏" } else { "" };
+        Some(format!("/{}{cursor}", self.query.value()))
+    }
+
+    /// The pane's status while narrowed: `6 of 318`; `None` while closed.
+    #[must_use]
+    pub fn count(&self) -> Option<String> {
         let matches = self.matches.as_ref()?;
-        let cursor = if self.typing { "▏" } else { " ·" };
         Some(format!(
-            "/{}{cursor} {} of {}",
-            self.query.value(),
+            "{} of {}",
             sap_core::text::fmt_count(matches.len() as u64),
             sap_core::text::fmt_count(self.total as u64)
         ))

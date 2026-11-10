@@ -1,6 +1,6 @@
 ---
 source: crates/sap/src/app/tests.rs
-expression: "harness.keys(\"shift-down\").snapshot(80, 12)"
+expression: "harness.keys(\"ctrl-down\").snapshot(80, 12)"
 ---
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
 │┏ Queue · 4 tracks · 13:20 · 13:10 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -13,7 +13,7 @@ expression: "harness.keys(\"shift-down\").snapshot(80, 12)"
 │ Rush  ·  Moving Pictures                                                       │
 │ FLAC                                                                           │
 │ 0:10 ━━━●································································ 3:20 │
-│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
 │dcccccccccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│

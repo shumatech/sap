@@ -1,0 +1,116 @@
+---
+source: crates/sap-ui/src/views/queue/tests.rs
+expression: out
+---
+Full: 3 selected
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                          Artist                 Album                  Year  Time ┃│
+│┃   1  Speak to Me               ┏ Sort 3 selected ━━━━━━━━━━━┓e Dark Side of the…  1973  1:13 ┃│
+│┃   2  Breathe (In the Air)      ┃  a  Artist                 ┃e Dark Side of the…  1973  2:43 ┃│
+│┃ ▶ 3  On the Run                ┃  l  Album                  ┃e Dark Side of the…  1973  3:36 ┃│
+│┃   4  Time                      ┃  t  Title                  ┃e Dark Side of the…  1973  6:53 ┃│
+│┃▌  5  Tom Sawyer                ┃  n  Track number           ┃ving Pictures        1981  4:36 ┃│
+│┃▌  6  Red Barchetta             ┃  y  Year                   ┃ving Pictures        1981  6:10 ┃│
+│┃▌› 7  YYZ                       ┃  g  Genre                  ┃ving Pictures        1981  4:26 ┃│
+│┃   8  Limelight                 ┃  r  Random (shuffle)       ┃ving Pictures        1981  4:21 ┃│
+│┃   9  Kashmir                   ┃                            ┃ysical Graffiti      1975  8:37 ┃│
+│┃  10  Ten Years Gone            ┃  ⇧ + key = descending      ┃ysical Graffiti      1975  6:32 ┃│
+│┃ !11  The Song Remains the Same ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛uses of the Holy     1973  5:29 ┃│
+│┃  12  Sirius / Eye in the Sky        The Alan Parsons Pro…  Eye in the Sky         1982  6:25 ┃│
+│┃                                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc..........................cccccc.................ccccc..................cccc..cccc.a│
+│a...c............................abbbbbbbbbbbbbbbbbaaaaaaaaaaaa.....................cccc..cccc.a│
+│a...c............................a..b.........................a.....................cccc..cccc.a│
+│a.b.b..bbbbbbbbbb................a..b.........................abbbbbbbbbbbbbbbbbbb..bbbb..bbbb.a│
+│a...c............................a..b.........................a.....................cccc..cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..b.........................aaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..b.........................aaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeea..b.........................aeeeeeeeeeeeeeeeeeeeeeffffeeffffea│
+│a...c............................a..b.........................a.....................cccc..cccc.a│
+│a...c............................a............................a.....................cccc..cccc.a│
+│a..cc............................acccccccccccccccccccccc......a.....................cccc..cccc.a│
+│a.gcc..ccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccc.....cccc..cccc.a│
+│a..cc...............................................................................cccc..cccc.a│
+│a..............................................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+Minimal: 3 selected
+│ Queue · 12 tracks · 1h 01m · 56:00 left                                      3 selected · 7/12 │
+│   #  Title                            Artist                 Album                  Year  Time │
+│   1  Speak to Me                ┏ Sort 3 selected ━━━━━━━━━━━┓he Dark Side of the…  1973  1:13 │
+│   2  Breathe (In the Air)       ┃  a  Artist                 ┃he Dark Side of the…  1973  2:43 │
+│ ▶ 3  On the Run                 ┃  l  Album                  ┃he Dark Side of the…  1973  3:36 │
+│   4  Time                       ┃  t  Title                  ┃he Dark Side of the…  1973  6:53 │
+│▌  5  Tom Sawyer                 ┃  n  Track number           ┃oving Pictures        1981  4:36 │
+│▌  6  Red Barchetta              ┃  y  Year                   ┃oving Pictures        1981  6:10 │
+│▌› 7  YYZ                        ┃  g  Genre                  ┃oving Pictures        1981  4:26 │
+│   8  Limelight                  ┃  r  Random (shuffle)       ┃oving Pictures        1981  4:21 │
+│   9  Kashmir                    ┃                            ┃hysical Graffiti      1975  8:37 │
+│  10  Ten Years Gone             ┃  ⇧ + key = descending      ┃hysical Graffiti      1975  6:32 │
+│ !11  The Song Remains the Same (┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ouses of the Holy     1973  5:29 │
+│  12  Sirius / Eye in the Sky          The Alan Parsons Pro…  Eye in the Sky         1982  6:25 │
+│                                                                                                │
+│                                                                                                │
+│.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........................................................│
+│...b..bbbbb............................bbbbbb.................bbbbb..................bbbb..bbbb.│
+│...b.............................caaaaaaaaaaaaaaaaacccccccccccc......................bbbb..bbbb.│
+│...b.............................c..a.........................c......................bbbb..bbbb.│
+│.a.a..aaaaaaaaaa.................c..a.........................caaaaaaaaaaaaaaaaaaaa..aaaa..aaaa.│
+│...b.............................c..a.........................c......................bbbb..bbbb.│
+│cccdcccccccccccccccccccccccccccccc..a.........................cccccccccccccccccccccccddddccddddc│
+│cccdcccccccccccccccccccccccccccccc..a.........................cccccccccccccccccccccccddddccddddc│
+│ceefeeeeeeeeeeeeeeeeeeeeeeeeeeeeec..a.........................ceeeeeeeeeeeeeeeeeeeeeeffffeeffffe│
+│...b.............................c..a.........................c......................bbbb..bbbb.│
+│...b.............................c............................c......................bbbb..bbbb.│
+│..bb.............................cbbbbbbbbbbbbbbbbbbbbbb......c......................bbbb..bbbb.│
+│.gbb..bbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbb.....bbbb..bbbb.│
+│..bb.................................................................................bbbb..bbbb.│
+│................................................................................................│
+│................................................................................................│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+the whole queue, ASCII keys
+│┏ Que┏ Sort queue ━━━━━━━━━━━━━━━━┓━━━━┓│
+│┃   #┃  a  Artist                 ┃ime ┃│
+│┃▌  1┃  l  Album                  ┃:13 ┃│
+│┃▌   ┃  t  Title                  ┃    ┃│
+│┃   2┃  n  Track number           ┃:43 ┃│
+│┃    ┃  y  Year                   ┃    ┃│
+│┃   3┃  g  Genre                  ┃:36 ┃│
+│┃    ┃  r  Random (shuffle)       ┃    ┃│
+│┃   4┃                            ┃:53 ┃│
+│┃    ┃  Shift + key = descending  ┃    ┃│
+│┃   5┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛:36 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/12 ━┛│
+│abbbbabbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaa│
+│a...ca..b.........................accc.a│
+│aaddea..b.........................aeeeda│
+│aaddda..b.........................adddda│
+│a...ca..b.........................accc.a│
+│a....a..b.........................a....a│
+│a...ca..b.........................accc.a│
+│a....a..b.........................a....a│
+│a...ca............................accc.a│
+│a....acccccccccccccccccccccccccc..a....a│
+│a...caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccc.a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed

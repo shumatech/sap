@@ -24,6 +24,7 @@ error   = "#fb4934"
 "border"               = { fg = "dim" }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { fg = "fg", bold = true }
+"pane.query"           = { fg = "warn", bold = true }
 "list.secondary"       = { fg = "dim" }
 "list.selected"        = { fg = "bg", bg = "accent" }
 "list.selected.blur"   = { fg = "accent", bg = "surface" }

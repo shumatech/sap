@@ -42,7 +42,7 @@ full screen, Compact
 │ Rush  ·  Moving Pictures                                                                                               │
 │ Track 1  ·  1981  ·  FLAC                                                                                              │
 │ 1:02 ━━━━━━━━━━━━━━━━━━━━━━━━●··················································································· 4:36 │
-│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb................................................................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb.....................................bbbbbb........................bbbbb.........................bbbb..bbbb.d│
@@ -144,7 +144,7 @@ full screen, Expanded
 │ Format  FLAC                                                                                                           │
 │                                                                                                                        │
 │ 1:02 ━━━━━━━━━━━━━━━━━━━━━━━━●··················································································· 4:36 │
-│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb................................................................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb.....................................bbbbbb........................bbbbb.........................bbbb..bbbb.d│

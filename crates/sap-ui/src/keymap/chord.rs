@@ -145,6 +145,15 @@ impl KeyChord {
         }
     }
 
+    /// `Ctrl-` and a key that isn't a character.
+    #[must_use]
+    pub const fn ctrl_key(key: Key) -> Self {
+        Self {
+            key,
+            mods: Mods::CTRL,
+        }
+    }
+
     /// `Alt-` and `key`.
     #[must_use]
     pub const fn alt(key: Key) -> Self {

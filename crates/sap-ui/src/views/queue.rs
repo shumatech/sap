@@ -7,35 +7,49 @@
 //! cursor is and how many entries are selected. The cursor and the block selection belong to
 //! the [`PlayQueue`], since edits move them, so keys that move them come back as
 //! [`Intent::QueueSelect`]; edits come back as [`Intent::QueueEdit`], and `⏎` as
-//! [`Intent::PlayEntry`]. The view keeps the scroll position and the row style.
+//! [`Intent::PlayEntry`]. The view keeps the scroll position, the row style, the sort menu and
+//! quick-find.
+//!
+//! Quick-find (`/`) shows the matches best first, so while the queue is narrowed the cursor moves
+//! through them (the queue's cursor follows), `⏎` plays, and the keys that select a block or edit
+//! the queue do nothing: they need the queue in order. `Esc` shows the whole queue again, the
+//! cursor on what was found.
 
 mod rows;
+mod sort_menu;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::time::Duration;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use sap_core::queue::{Move, PlayQueue};
+use sap_core::queue::{EntryId, Move, PlayQueue};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_core::text::{count_noun, fmt_duration, fmt_total, width};
 
 pub use self::rows::QueueStyle;
 use self::rows::{Columns, Mark, QueueRow};
+use self::sort_menu::SortMenu;
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, QueueEdit, QueueSelect};
-use crate::keymap::{Action, KeyContext};
+use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::theme::StyleKey;
-use crate::widgets::{ListState, Pane, PaneFrame, RichList};
+use crate::widgets::{Edit, ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext};
 
 /// The Queue view.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct QueueView {
+    /// The list as drawn: while narrowed, its cursor counts the matches shown.
     list: ListState,
     style: QueueStyle,
+    menu: Option<SortMenu>,
+    find: QuickFind,
+    /// The entries quick-find last matched, to notice when the queue changes underneath.
+    found: Vec<EntryId>,
 }
 
 impl QueueView {
@@ -49,6 +63,18 @@ impl QueueView {
     #[must_use]
     pub const fn style(&self) -> QueueStyle {
         self.style
+    }
+
+    /// The sort menu's title, while it's open.
+    #[must_use]
+    pub fn sort_menu(&self) -> Option<&str> {
+        self.menu.as_ref().map(SortMenu::title)
+    }
+
+    /// Quick-find, open or closed.
+    #[must_use]
+    pub const fn find(&self) -> &QuickFind {
+        &self.find
     }
 
     /// Where `action` puts the cursor, given the list as last drawn.
@@ -66,21 +92,173 @@ impl QueueView {
         }
         Some(list.cursor())
     }
+
+    /// A key while the sort menu is open: a sort closes it, and so does `Esc`.
+    fn handle_menu(&mut self, action: Action) -> Handled {
+        if action == Action::Cancel {
+            self.menu = None;
+            return Handled::Consumed;
+        }
+        SortMenu::sort(action).map_or(Handled::Ignored, |sort| {
+            self.menu = None;
+            Handled::Intent(Intent::QueueEdit(QueueEdit::Sort(sort)))
+        })
+    }
+
+    /// `/` in the whole queue: starts quick-find with the cursor where it is. A block selection
+    /// doesn't survive narrowing.
+    fn open_find(&mut self, queue: &PlayQueue) -> Handled {
+        let Some(selection) = queue.selection() else {
+            return Handled::Ignored;
+        };
+        let rows = findable(queue);
+        self.list.select(selection.cursor, rows.len());
+        self.find.open(&rows, &mut self.list);
+        self.found = ids(queue);
+        if selection.count() > 1 {
+            select(QueueSelect::To(selection.cursor))
+        } else {
+            Handled::Consumed
+        }
+    }
+
+    /// `Esc` in quick-find: the whole queue again, the cursor on the entry it was on.
+    fn close_find(&mut self) -> Handled {
+        let row = self.find.row_at(&self.list);
+        self.find.close(&mut self.list);
+        self.found.clear();
+        row.map_or(Handled::Consumed, |row| select(QueueSelect::To(row)))
+    }
+
+    /// Matches again if the queue changed since quick-find last looked (tracks added from the
+    /// Library, say). An emptied queue closes it.
+    fn follow_queue(&mut self, queue: &PlayQueue) {
+        if !self.find.is_open()
+            || queue
+                .entries()
+                .iter()
+                .map(|entry| entry.id)
+                .eq(self.found.iter().copied())
+        {
+            return;
+        }
+        if queue.is_empty() {
+            self.find.close(&mut self.list);
+            self.found.clear();
+            return;
+        }
+        let keep = queue.selection().map(|selection| selection.cursor);
+        self.find
+            .rows_changed(&findable(queue), &mut self.list, keep);
+        self.found = ids(queue);
+    }
+
+    /// The queue's cursor to the match under the list's cursor.
+    fn follow_match(&self) -> Handled {
+        self.find
+            .row_at(&self.list)
+            .filter(|_| {
+                self.find
+                    .matches()
+                    .is_some_and(|matches| !matches.is_empty())
+            })
+            .map_or(Handled::Consumed, |row| select(QueueSelect::To(row)))
+    }
+
+    /// Moves the list's cursor through the matches for `action`, if it's a move.
+    fn move_in_matches(&mut self, action: Action) -> Option<Handled> {
+        let shown = self.find.matches().map_or(0, <[usize]>::len);
+        let to = self.moved(action, self.list.cursor(), shown)?;
+        self.list.select(to, shown);
+        Some(self.follow_match())
+    }
+
+    /// A key while typing the query.
+    fn handle_typing(&mut self, action: Action, queue: &PlayQueue) -> Handled {
+        match action {
+            Action::Submit => {
+                self.find.keep();
+                Handled::Consumed
+            }
+            Action::Back => self.close_find(),
+            Action::Up | Action::Down => self.move_in_matches(action).unwrap_or(Handled::Consumed),
+            Action::ClearLine | Action::DeleteWord => {
+                let edit = self.find.apply(action, &findable(queue), &mut self.list);
+                self.after_edit(edit)
+            }
+            _ => Handled::Ignored,
+        }
+    }
+
+    /// A key while the queue is narrowed and the query kept.
+    fn handle_narrowed(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        let queue = ctx.queue;
+        if let Some(handled) = self.move_in_matches(action) {
+            return handled;
+        }
+        match action {
+            Action::QuickFind => {
+                self.find.open(&findable(queue), &mut self.list);
+                Handled::Consumed
+            }
+            Action::Back => self.close_find(),
+            Action::Activate => self
+                .find
+                .row_at(&self.list)
+                .and_then(|row| queue.entries().get(row))
+                .map_or(Handled::Consumed, |entry| {
+                    Handled::Intent(Intent::PlayEntry(entry.id))
+                }),
+            Action::Reveal => {
+                let shown = self.find.matches().unwrap_or_default();
+                let len = shown.len();
+                let at = playing_index(queue, ctx.status)
+                    .and_then(|row| shown.iter().position(|&shown| shown == row));
+                at.map_or(Handled::Consumed, |at| {
+                    self.list.select(at, len);
+                    self.follow_match()
+                })
+            }
+            _ => Handled::Ignored,
+        }
+    }
+
+    fn after_edit(&self, edit: Edit) -> Handled {
+        match edit {
+            Edit::Changed => self.follow_match(),
+            _ => Handled::Consumed,
+        }
+    }
 }
 
 impl Component for QueueView {
     fn context(&self) -> KeyContext {
-        KeyContext::Queue
+        if self.menu.is_some() {
+            KeyContext::SortMenu
+        } else if self.find.is_typing() {
+            KeyContext::QuickFindInput
+        } else {
+            KeyContext::Queue
+        }
     }
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
-        let select = |select| Handled::Intent(Intent::QueueSelect(select));
+        if self.menu.is_some() {
+            return self.handle_menu(action);
+        }
+        self.follow_queue(ctx.queue);
+        if self.find.is_typing() {
+            return self.handle_typing(action, ctx.queue);
+        }
         if action == Action::CycleView {
             self.style = match self.style {
                 QueueStyle::OneLine => QueueStyle::TwoLine,
                 QueueStyle::TwoLine => QueueStyle::OneLine,
             };
             return Handled::Consumed;
+        }
+        if self.find.is_open() {
+            return self.handle_narrowed(action, ctx);
         }
         let edit = |edit| Handled::Intent(Intent::QueueEdit(edit));
         if action == Action::Undo {
@@ -95,6 +273,11 @@ impl Component for QueueView {
             return select(QueueSelect::To(to));
         }
         match action {
+            Action::QuickFind => self.open_find(queue),
+            Action::Sort => {
+                self.menu = Some(SortMenu::new(selection.count()));
+                Handled::Consumed
+            }
             Action::ExtendUp => select(QueueSelect::Extend(-1)),
             Action::ExtendDown => select(QueueSelect::Extend(1)),
             Action::SelectAll => select(QueueSelect::All),
@@ -118,10 +301,24 @@ impl Component for QueueView {
         }
     }
 
+    fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if !self.find.is_typing() {
+            return Handled::Ignored;
+        }
+        self.follow_queue(ctx.queue);
+        let edit = self
+            .find
+            .handle(chord, &findable(ctx.queue), &mut self.list);
+        self.after_edit(edit)
+    }
+
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let queue = ctx.queue;
+        self.follow_queue(queue);
         let title = title(queue, ctx.status);
-        let pane = Pane::new(&title).status(status(queue)).focused(true);
+        let status = self.find.count().map_or_else(|| status(queue), Line::from);
+        let query = self.find.label().unwrap_or_default();
+        let pane = Pane::new(&title).status(status).query(&query).focused(true);
         let pane_frame = PaneFrame::new(vec![pane], ctx.ui.borders, ctx.theme);
         frame.render_widget(&pane_frame, area);
         let inner = pane_frame.inner(area)[0];
@@ -165,7 +362,8 @@ impl Component for QueueView {
             list_area.height -= 1;
         }
         let selection = queue.selection();
-        let block = selection.filter(|selection| selection.count() > 1);
+        let shown = self.find.matches();
+        let block = selection.filter(|selection| shown.is_none() && selection.count() > 1);
         let playing = playing_index(queue, ctx.status);
         let rows: Vec<QueueRow<'_>> = queue
             .entries()
@@ -183,24 +381,73 @@ impl Component for QueueView {
                 };
                 QueueRow {
                     entry,
+                    title: entry.track.display_title(),
                     number: index + 1,
                     mark,
                     columns,
                 }
             })
             .collect();
+        // The list's cursor shows the queue's, among the matches while narrowed (if it's one).
         if let Some(selection) = selection {
-            self.list.select(selection.cursor, rows.len());
+            match shown {
+                Some(shown) => {
+                    if let Some(at) = shown.iter().position(|&row| row == selection.cursor) {
+                        self.list.select(at, shown.len());
+                    }
+                }
+                None => self.list.select(selection.cursor, rows.len()),
+            }
         }
         let marked = block.map_or(0..0, |block| {
             let range = block.range();
             *range.start()..*range.end() + 1
         });
-        let list = RichList::new(&rows, ctx.theme, ctx.icons)
+        let find = &self.find;
+        let highlights = |row: usize| find.highlights(&rows[row].title);
+        let mut list = RichList::new(&rows, ctx.theme, ctx.icons)
             .focused(true)
             .marked(marked);
+        if let Some(shown) = shown {
+            list = list.view(shown).highlights(&highlights);
+        }
         frame.render_stateful_widget(list, list_area, &mut self.list);
+        if let Some(menu) = &self.menu {
+            menu.render(frame, area, ctx);
+        }
     }
+}
+
+/// A cursor or selection change.
+const fn select(select: QueueSelect) -> Handled {
+    Handled::Intent(Intent::QueueSelect(select))
+}
+
+/// An entry as quick-find sees it: its title, or its file name.
+struct Findable<'a>(Cow<'a, str>);
+
+impl ListRow for Findable<'_> {
+    fn height(&self) -> u16 {
+        1
+    }
+
+    fn render(&self, _: Rect, _: &mut ratatui::buffer::Buffer, _: &RowContext<'_>) {}
+
+    fn search_text(&self) -> &str {
+        &self.0
+    }
+}
+
+fn findable(queue: &PlayQueue) -> Vec<Findable<'_>> {
+    queue
+        .entries()
+        .iter()
+        .map(|entry| Findable(entry.track.display_title()))
+        .collect()
+}
+
+fn ids(queue: &PlayQueue) -> Vec<EntryId> {
+    queue.entries().iter().map(|entry| entry.id).collect()
 }
 
 /// Where the entry being played is, if it's in the queue.

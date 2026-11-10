@@ -34,7 +34,7 @@ use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
 
-pub use executor::{IntentExecutor, PlaybackOptions, display_mode};
+pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
 pub use playback::PlaybackController;
 pub use player::Player;
 pub use settings::Settings;
@@ -172,7 +172,7 @@ pub struct App {
 impl App {
     /// The app with `settings`, driving `services`.
     #[must_use]
-    pub fn new(settings: Settings, playback: PlaybackOptions, services: Services) -> Self {
+    pub fn new(settings: Settings, options: ExecutorOptions, services: Services) -> Self {
         let Settings {
             keymap,
             theme,
@@ -192,7 +192,7 @@ impl App {
                 ..AppState::default()
             },
             screen: Screen::new(),
-            executor: IntentExecutor::new(Arc::clone(&services.player), playback),
+            executor: IntentExecutor::new(Arc::clone(&services.player), options),
             player: services.player,
             library: services.library,
             keymap,

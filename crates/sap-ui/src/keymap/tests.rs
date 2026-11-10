@@ -610,7 +610,7 @@ fn help_bars_show_the_bound_keys() {
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),
-        "↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help"
+        "↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::QuickFindInput, short),
@@ -618,7 +618,7 @@ fn help_bars_show_the_bound_keys() {
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, LabelStyle::Ascii),
-        "Up Down move  Shift-Up Shift-Down select  Alt-Up Alt-Down move items  Enter play  \
+        "Up Down move  Ctrl-Up Ctrl-Down select  Alt-Up Alt-Down move items  Enter play  \
          d remove  s sort  w save  u undo  ? help"
     );
     // Every item has its keys by default.
@@ -718,5 +718,31 @@ fn the_help_overlay_lists_what_works_here() {
 
     for &context in KeyContext::ALL {
         assert_ne!(context.title(), "");
+    }
+}
+
+#[test]
+fn no_default_uses_shift_with_a_movement_key() {
+    // Terminals keep these for scrollback and selection.
+    let movement = [
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Home,
+        Key::End,
+        Key::PageUp,
+        Key::PageDown,
+    ];
+    for binding in Keymap::defaults().bindings() {
+        for chord in binding.keys.iter().flatten() {
+            assert!(
+                !(chord.mods.contains(Mods::SHIFT) && movement.contains(&chord.key)),
+                "{:?} in {:?}: {}",
+                binding.action,
+                binding.context,
+                chord.label(LabelStyle::Long)
+            );
+        }
     }
 }
