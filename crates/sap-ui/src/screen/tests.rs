@@ -3,11 +3,13 @@
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::style::Style;
 
 use super::*;
 use crate::component::UiState;
@@ -428,4 +430,76 @@ fn snapshot_boundaries() {
         ));
     }
     insta::assert_snapshot!(out);
+}
+
+/// A view whose `⏎` opens the file picker to add a source from `start`.
+struct Opener(PathBuf);
+
+impl Component for Opener {
+    fn context(&self) -> KeyContext {
+        KeyContext::Sources
+    }
+
+    fn handle(&mut self, action: Action, _ctx: &ViewCtx<'_>) -> Handled {
+        if action == Action::Activate {
+            Handled::Intent(Intent::OpenPicker(PickerRequest {
+                purpose: crate::intent::PickerPurpose::AddSource,
+                start: Some(self.0.clone()),
+            }))
+        } else {
+            Handled::Ignored
+        }
+    }
+
+    fn render(&mut self, frame: &mut Frame<'_>, area: Rect, _ctx: &ViewCtx<'_>) {
+        frame
+            .buffer_mut()
+            .set_string(area.x, area.y, "the opener", Style::new());
+    }
+}
+
+#[test]
+fn the_picker_covers_the_mode_that_opened_it_until_it_closes() {
+    let music = tempfile::tempdir().unwrap();
+    std::fs::create_dir(music.path().join("Jazz")).unwrap();
+    let mut screen = Screen::new();
+    screen.set_view(
+        ManagerMode::Sources,
+        Box::new(Opener(music.path().to_owned())),
+    );
+    let mut world = World::new();
+    world.ui.mode = ManagerMode::Sources;
+    assert_eq!(
+        press(&mut screen, &world, "enter"),
+        [],
+        "the screen opens it"
+    );
+    assert!(screen.picker(ManagerMode::Sources).is_some());
+    assert_eq!(screen.context(&world.ctx()), KeyContext::Picker);
+    let shown = render(&mut screen, &world, 80, 12);
+    assert!(shown.contains("4 Sources › Add source"), "{shown}");
+    assert!(!shown.contains("2 Queue"), "only the breadcrumb: {shown}");
+    assert!(shown.contains("directories only"), "{shown}");
+
+    // Another mode shows its own view; coming back, the picker is still there.
+    world.ui.mode = ManagerMode::Queue;
+    assert!(!render(&mut screen, &world, 80, 12).contains("Add source"));
+    world.ui.mode = ManagerMode::Sources;
+    assert!(render(&mut screen, &world, 80, 12).contains("Add source"));
+
+    // `Esc` closes it.
+    assert_eq!(press(&mut screen, &world, "esc"), []);
+    assert!(screen.picker(ManagerMode::Sources).is_none());
+    assert!(render(&mut screen, &world, 80, 12).contains("the opener"));
+
+    // `⏎` on a directory picks it, and closes the picker.
+    press(&mut screen, &world, "enter");
+    assert_eq!(
+        press(&mut screen, &world, "down down enter"),
+        [Intent::Picked {
+            purpose: crate::intent::PickerPurpose::AddSource,
+            path: music.path().join("Jazz"),
+        }]
+    );
+    assert!(screen.picker(ManagerMode::Sources).is_none());
 }

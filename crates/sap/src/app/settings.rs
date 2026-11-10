@@ -9,7 +9,7 @@ use sap_core::ports::ArtistView;
 use sap_ui::component::UiState;
 use sap_ui::keymap::{Keymap, LabelStyle, Preset};
 use sap_ui::theme::{IconSet, Icons, Theme, no_color};
-use sap_ui::views::{Enter, LibraryOptions};
+use sap_ui::views::{Enter, LibraryOptions, Places};
 use sap_ui::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 use crate::config::{self, Config};
@@ -26,6 +26,8 @@ pub struct Settings {
     pub ui: UiState,
     /// How the Library view starts.
     pub library: LibraryOptions,
+    /// Where the file picker's usual places are; set from the bootstrap paths.
+    pub places: Places,
     /// What was wrong in the config's keys or theme, to log (and later show).
     pub warnings: Vec<String>,
 }
@@ -105,6 +107,7 @@ impl Settings {
             icons: Icons::new(icon_set),
             ui,
             library,
+            places: Places::default(),
             warnings,
         }
     }

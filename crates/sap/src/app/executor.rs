@@ -14,8 +14,10 @@ use sap_core::model::TrackId;
 use sap_core::ports::{LibraryError, LibraryRead};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
-use sap_library::LibraryCommand;
-use sap_ui::intent::{Intent, LibraryTracks, QueueEdit, QueueSelect, QueueSort, Transport, Where};
+use sap_library::{LibraryCommand, SourceSpec};
+use sap_ui::intent::{
+    Intent, LibraryTracks, PickerPurpose, QueueEdit, QueueSelect, QueueSort, Transport, Where,
+};
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
@@ -258,32 +260,59 @@ impl IntentExecutor {
                 self.play(entry, state);
                 Vec::new()
             }
+            Intent::Picked { .. }
+            | Intent::OpenPicker(_)
+            | Intent::RememberFilter(_)
+            | Intent::Enqueue { .. }
+            | Intent::Play { .. } => {
+                self.library_intent(intent, library, state);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The intents that go to the library, or take tracks from it.
+    fn library_intent(&mut self, intent: Intent, library: &dyn LibraryRead, state: &mut AppState) {
+        match intent {
+            Intent::Picked {
+                purpose: PickerPurpose::AddSource,
+                path,
+            } => {
+                self.library.send(LibraryCommand::AddSource {
+                    spec: SourceSpec::Folder(path),
+                    merge: false,
+                });
+            }
+            Intent::Picked {
+                purpose: PickerPurpose::OpenPlaylist,
+                path,
+            } => {
+                // Opening playlists arrives with step 37.
+                tracing::info!(path = %path.display(), "a playlist was picked");
+            }
             Intent::RememberFilter(query) => {
                 self.library.send(LibraryCommand::RememberFilter(query));
-                Vec::new()
             }
             Intent::Enqueue { tracks, at } => {
                 if let Err(error) = self.enqueue(&tracks, at, library, state) {
                     // Toasts arrive with step 39.
                     tracing::warn!("can't read the tracks to add: {error}");
                 }
-                Vec::new()
             }
-            Intent::Play { tracks, at, from } => {
-                match self.enqueue(&tracks, at, library, state) {
-                    Ok(added) => {
-                        let start = added
-                            .iter()
-                            .find(|(_, track)| from.is_some() && *track == from)
-                            .or_else(|| added.first());
-                        if let Some(&(entry, _)) = start {
-                            self.play(entry, state);
-                        }
+            Intent::Play { tracks, at, from } => match self.enqueue(&tracks, at, library, state) {
+                Ok(added) => {
+                    let start = added
+                        .iter()
+                        .find(|(_, track)| from.is_some() && *track == from)
+                        .or_else(|| added.first());
+                    if let Some(&(entry, _)) = start {
+                        self.play(entry, state);
                     }
-                    Err(error) => tracing::warn!("can't read the tracks to play: {error}"),
                 }
-                Vec::new()
-            }
+                Err(error) => tracing::warn!("can't read the tracks to play: {error}"),
+            },
+            // The screen opens the picker; the rest aren't library intents.
+            _ => {}
         }
     }
 

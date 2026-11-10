@@ -652,3 +652,29 @@ fn the_config_sets_up_the_library_view() {
     let screen = harness.snapshot(100, 30);
     assert!(screen.contains("Track artists"), "{screen}");
 }
+
+#[test]
+fn picking_a_folder_adds_it_as_a_source() {
+    let music = tempfile::tempdir().unwrap();
+    std::fs::create_dir(music.path().join("Jazz")).unwrap();
+    let mut harness = AppHarness::new();
+    harness.app_mut().state_mut().ui.mode = ManagerMode::Sources;
+    harness.app_mut().screen_mut().open_picker(
+        ManagerMode::Sources,
+        sap_ui::intent::PickerRequest {
+            purpose: sap_ui::intent::PickerPurpose::AddSource,
+            start: Some(music.path().to_owned()),
+        },
+    );
+    let screen = harness.snapshot(80, 16);
+    assert!(screen.contains("4 Sources › Add source"), "{screen}");
+    harness.keys("down down enter");
+    assert_eq!(
+        harness.library_commands(),
+        [sap_library::LibraryCommand::AddSource {
+            spec: sap_library::SourceSpec::Folder(music.path().join("Jazz")),
+            merge: false,
+        }]
+    );
+    assert!(!harness.snapshot(80, 16).contains("Add source"), "closed");
+}

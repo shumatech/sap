@@ -57,6 +57,7 @@ const MIN_STATUS: u16 = 8;
 pub struct TabBar<'a> {
     tabs: &'a [Tab<'a>],
     active: usize,
+    breadcrumb: Option<&'a str>,
     status: TabStatus<'a>,
     progress: ProgressStyle,
     theme: &'a Theme,
@@ -75,11 +76,20 @@ impl<'a> TabBar<'a> {
         Self {
             tabs,
             active,
+            breadcrumb: None,
             status: TabStatus::None,
             progress: ProgressStyle::Dots,
             theme,
             icons,
         }
+    }
+
+    /// Showing only the active tab, followed by `crumb` (`4 Sources › Add source`), while the
+    /// file picker is open over it.
+    #[must_use]
+    pub const fn breadcrumb(mut self, crumb: Option<&'a str>) -> Self {
+        self.breadcrumb = crumb;
+        self
     }
 
     /// With `status` on the right.
@@ -100,6 +110,14 @@ impl<'a> TabBar<'a> {
     /// others, or just their keys when `short`.
     fn pieces(&self, short: bool) -> Vec<(String, Style)> {
         let mut pieces = vec![(" sap ".to_owned(), self.theme.style(StyleKey::PaneTitle))];
+        if let (Some(crumb), Some(tab)) = (self.breadcrumb, self.tabs.get(self.active)) {
+            pieces.push(("  ".to_owned(), Style::new()));
+            pieces.push((
+                format!("{} {} › {crumb}", tab.key, tab.name),
+                self.theme.style(StyleKey::TabActive),
+            ));
+            return pieces;
+        }
         for (index, tab) in self.tabs.iter().enumerate() {
             let gap = if index == 0 { " " } else { "  " };
             pieces.push((gap.to_owned(), Style::new()));

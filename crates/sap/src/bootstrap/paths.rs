@@ -88,8 +88,10 @@ pub struct Paths {
     pub art_dir: PathBuf,
     /// Saved playlists.
     pub playlists_dir: PathBuf,
-    /// For `~` in config paths.
-    home: PathBuf,
+    /// The system music folder, if there is one: where the file picker adds sources from.
+    pub music_dir: Option<PathBuf>,
+    /// For `~` in config paths, and the file picker's home.
+    pub home: PathBuf,
 }
 
 impl Paths {
@@ -106,6 +108,7 @@ impl Paths {
             Some(file) => (file.clone(), false),
             None => (config_dir.join("config.toml"), true),
         };
+        let music_dir = dirs.music.clone();
         let playlists_dir = dirs.music.map_or_else(
             || dirs.data.join("playlists"),
             |music| music.join("Playlists"),
@@ -124,6 +127,7 @@ impl Paths {
             art_dir: dirs.cache.join("art"),
             cache_dir: dirs.cache,
             playlists_dir,
+            music_dir,
             home: dirs.home,
         }
     }

@@ -7,6 +7,8 @@
 //! state changes and service commands. More arrive with the views that need them (sources,
 //! playlists, deleting files).
 
+use std::path::PathBuf;
+
 use sap_core::model::TrackId;
 use sap_core::ports::{Browse, TrackSet};
 use sap_core::queue::{EntryId, Move, SortKey};
@@ -148,6 +150,35 @@ pub enum Where {
     Replace,
 }
 
+/// Why the file picker is open (DESIGN.md §3.11), which decides what it lists and selects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PickerPurpose {
+    /// Sources → add: a directory.
+    AddSource,
+    /// Playlists → open: an `*.m3u` or `*.m3u8` file.
+    OpenPlaylist,
+}
+
+impl PickerPurpose {
+    /// What the tab bar's breadcrumb calls it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AddSource => "Add source",
+            Self::OpenPlaylist => "Open playlist",
+        }
+    }
+}
+
+/// A file picker to open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickerRequest {
+    /// What it's for.
+    pub purpose: PickerPurpose,
+    /// Where it starts; `None` for the purpose's usual place.
+    pub start: Option<PathBuf>,
+}
+
 /// What the app is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -171,6 +202,15 @@ pub enum Intent {
     QueueEdit(QueueEdit),
     /// Play this queue entry from its start.
     PlayEntry(EntryId),
+    /// Open the file picker over the current mode. The screen takes this one itself.
+    OpenPicker(PickerRequest),
+    /// The file picker chose `path` for `purpose`.
+    Picked {
+        /// What it was for.
+        purpose: PickerPurpose,
+        /// The directory or file chosen.
+        path: PathBuf,
+    },
     /// Save a filter the Library used to its history.
     RememberFilter(String),
     /// Add tracks to the queue, undoably.

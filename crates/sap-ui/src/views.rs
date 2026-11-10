@@ -6,7 +6,9 @@
 //! changes goes to the app as an [`Intent`](crate::intent::Intent).
 
 mod library;
+mod picker;
 mod queue;
 
 pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
+pub use picker::{FilePickerView, PickerOutcome, Places};
 pub use queue::{QueueStyle, QueueView};

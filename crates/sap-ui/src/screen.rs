@@ -21,9 +21,9 @@ use ratatui::layout::{Rect, Size};
 use sap_core::model::ArtKey;
 
 use crate::component::{Component, Handled, UiState, ViewCtx};
-use crate::intent::{Intent, ManagerMode, Transport};
+use crate::intent::{Intent, ManagerMode, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
-use crate::views::{LibraryView, QueueView};
+use crate::views::{FilePickerView, LibraryView, PickerOutcome, Places, QueueView};
 use crate::widgets::{
     HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar,
 };
@@ -114,9 +114,14 @@ impl Component for EmptyView {
     }
 }
 
-/// The screen: one view per mode, and the keys of a sequence so far.
+/// The screen: one view per mode, the file picker open over one of them, and the keys of a
+/// sequence so far.
 pub struct Screen {
     views: [Box<dyn Component>; 4],
+    /// The file picker and the mode that opened it, which it covers while that mode is shown.
+    picker: Option<(ManagerMode, FilePickerView)>,
+    /// Where the picker starts.
+    places: Places,
     pending: Vec<KeyChord>,
     /// Whether the last frame showed the manager: keys go to the view only when it's seen.
     manager_shown: bool,
@@ -140,8 +145,52 @@ impl Screen {
                     _ => Box::new(EmptyView::new(mode)),
                 }
             }),
+            picker: None,
+            places: Places::default(),
             pending: Vec::new(),
             manager_shown: true,
+        }
+    }
+
+    /// Where the file picker's usual places are.
+    pub fn set_places(&mut self, places: Places) {
+        self.places = places;
+    }
+
+    /// Opens the file picker over `mode`, replacing one already open.
+    pub fn open_picker(&mut self, mode: ManagerMode, request: PickerRequest) {
+        self.picker = Some((mode, FilePickerView::new(request, &self.places)));
+    }
+
+    /// The file picker open over `mode`, if there is one.
+    #[must_use]
+    pub fn picker(&self, mode: ManagerMode) -> Option<&FilePickerView> {
+        self.picker
+            .as_ref()
+            .filter(|(over, _)| *over == mode)
+            .map(|(_, picker)| picker)
+    }
+
+    /// What `mode` shows: the picker opened over it, else its view.
+    fn shown(&mut self, mode: ManagerMode) -> &mut dyn Component {
+        match &mut self.picker {
+            Some((over, picker)) if *over == mode => picker,
+            _ => self.views[mode.index()].as_mut(),
+        }
+    }
+
+    /// Closes the picker over `mode` if it's finished: picking gives the app the path.
+    fn finish_picker(&mut self, mode: ManagerMode) -> Option<Intent> {
+        let (over, picker) = self.picker.as_mut()?;
+        if *over != mode {
+            return None;
+        }
+        let outcome = picker.take_outcome()?;
+        let purpose = picker.purpose();
+        self.picker = None;
+        match outcome {
+            PickerOutcome::Cancelled => None,
+            PickerOutcome::Picked(path) => Some(Intent::Picked { purpose, path }),
         }
     }
 
@@ -155,7 +204,10 @@ impl Screen {
     #[must_use]
     pub fn context(&self, ctx: &ViewCtx<'_>) -> KeyContext {
         if self.shows_view(ctx) {
-            self.views[ctx.ui.mode.index()].context()
+            match self.picker(ctx.ui.mode) {
+                Some(picker) => picker.context(),
+                None => self.views[ctx.ui.mode.index()].context(),
+            }
         } else {
             KeyContext::Global
         }
@@ -188,9 +240,12 @@ impl Screen {
     pub fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Option<Intent> {
         let context = self.context(ctx);
         let lookup = ctx.keymap.lookup(context, &mut self.pending, chord);
-        let view = self
-            .shows_view(ctx)
-            .then(|| &mut self.views[ctx.ui.mode.index()]);
+        let mode = ctx.ui.mode;
+        let view = if self.shows_view(ctx) {
+            Some(self.shown(mode))
+        } else {
+            None
+        };
         let handled = match (lookup, view) {
             (Lookup::Pending, _) => return None,
             (Lookup::Action(action), Some(view)) => match view.handle(action, ctx) {
@@ -201,7 +256,14 @@ impl Screen {
             (Lookup::Unbound, Some(view)) => view.key(chord, ctx),
             (Lookup::Unbound, None) => Handled::Ignored,
         };
+        if let Some(intent) = self.finish_picker(mode) {
+            return Some(intent);
+        }
         match handled {
+            Handled::Intent(Intent::OpenPicker(request)) => {
+                self.open_picker(mode, request);
+                None
+            }
             Handled::Intent(intent) => Some(intent),
             Handled::Consumed | Handled::Ignored => None,
         }
@@ -243,11 +305,15 @@ impl Screen {
             height: player.y - (area.y + 1),
             ..area
         };
-        render_tabs(frame, tabs, ctx);
-        self.views[ctx.ui.mode.index()].render(frame, manager, ctx);
+        let crumb = self
+            .picker(ctx.ui.mode)
+            .map(|picker| picker.purpose().label());
+        render_tabs(frame, tabs, crumb, ctx);
+        let shown = self.shown(ctx.ui.mode);
+        shown.render(frame, manager, ctx);
+        let help = arranged.help.then(|| shown.help(ctx));
         render_player(frame, player, arranged.layout, ctx);
-        if arranged.help {
-            let help = self.views[ctx.ui.mode.index()].help(ctx);
+        if let Some(help) = help {
             render_help(frame, help_row, &help, ctx);
         }
     }
@@ -306,7 +372,7 @@ pub(crate) fn key_label_in(ctx: &ViewCtx<'_>, context: KeyContext, action: Actio
         .unwrap_or_default()
 }
 
-fn render_tabs(frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+fn render_tabs(frame: &mut Frame<'_>, area: Rect, crumb: Option<&str>, ctx: &ViewCtx<'_>) {
     let keys = [
         Action::ShowLibrary,
         Action::ShowQueue,
@@ -323,6 +389,7 @@ fn render_tabs(frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         })
         .collect();
     let bar = TabBar::new(&tabs, ctx.ui.mode.index(), ctx.theme, ctx.icons)
+        .breadcrumb(crumb)
         .progress_style(ctx.ui.progress);
     frame.render_widget(bar, area);
 }

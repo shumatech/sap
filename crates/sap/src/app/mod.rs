@@ -209,6 +209,7 @@ impl App {
             icons,
             ui,
             library,
+            places,
             warnings,
         } = settings;
         for warning in warnings {
@@ -225,6 +226,7 @@ impl App {
             screen: {
                 let mut screen = Screen::new();
                 screen.set_view(ManagerMode::Library, Box::new(LibraryView::new(library)));
+                screen.set_places(places);
                 screen
             },
             executor: IntentExecutor::new(
@@ -251,6 +253,12 @@ impl App {
     /// The state, to change (for setting up and for tests).
     pub const fn state_mut(&mut self) -> &mut AppState {
         &mut self.state
+    }
+
+    /// The screen, to set up views and overlays in tests.
+    #[cfg(test)]
+    pub(crate) const fn screen_mut(&mut self) -> &mut Screen {
+        &mut self.screen
     }
 
     /// The display mode the state asks for.

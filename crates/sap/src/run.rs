@@ -30,6 +30,7 @@ use sap_ui::terminal::{
     Crossterm, DisplayMode, InlineExit, ScreenHook, SessionOptions, TerminalSession,
     install_panic_hook,
 };
+use sap_ui::views::Places;
 
 use crate::app::{App, AppEvent, Effect, EventBus, ExecutorOptions, Player, Services, Settings};
 use crate::bootstrap::Startup;
@@ -79,11 +80,15 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let player: Arc<dyn Player> = Arc::new(engine.handle());
     let mut cache = artwork(&config, cli, paths, &caps, &bus);
 
-    let settings = Settings::new(
+    let mut settings = Settings::new(
         &config,
         &paths.themes_dir,
         std::env::var_os("NO_COLOR").as_deref(),
     );
+    settings.places = Places {
+        home: paths.home.clone(),
+        music: paths.music_dir.clone(),
+    };
     let theme_has_color = settings.theme.uses_color();
     if !theme_has_color && cache.artwork() == Some(Artwork::Blocks) {
         // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
