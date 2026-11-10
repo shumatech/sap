@@ -19,6 +19,9 @@
 //! [`ViewCtx::library_version`] changes, everything is read again, each cursor staying on its
 //! entry if it's still there.
 //!
+//! Below [`PANES_MIN_WIDTH`] only the focused pane shows, at full width, with a breadcrumb for
+//! its title (`Pink Floyd › Wish You Were Here`), so `→` drills in and `←` goes back up.
+//!
 //! `⏎` plays the focused pane's entry, and `a` `A` `i` add it to the queue: an artist (or *All
 //! artists*) brings all its tracks, an album (or *All albums*) its tracks, a track itself. `c`
 //! reveals the playing track.
@@ -47,6 +50,9 @@ use crate::widgets::{Borders, ListState, Pane, PaneFrame, RichList};
 /// Tall entries need a pane at least this wide (frame included); narrower, they take one line
 /// (DESIGN.md §3.13). The saved style doesn't change.
 pub(crate) const TALL_MIN_WIDTH: u16 = 20;
+
+/// Narrower than this (DESIGN.md §3.13), the Library shows only the focused pane.
+pub(crate) const PANES_MIN_WIDTH: u16 = 60;
 
 /// The Library's panes, left to right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -492,18 +498,34 @@ impl LibraryView {
         self.tracks.reload = Some(self.tracks.keep());
     }
 
-    /// The pane titles: the Artists one says which artists, the Tracks one *all albums*.
-    fn titles(&self) -> [&'static str; 3] {
+    /// The pane titles: the Artists one says which artists, the Tracks one *all albums*. When
+    /// `narrow`, the Albums and Tracks titles are breadcrumbs of the entries to their left.
+    fn titles(&self, narrow: bool) -> [String; 3] {
         let artists = match self.artist_view {
             ArtistView::Album => "Artists",
             ArtistView::Track => "Track artists",
         };
+        if narrow {
+            let artist = self
+                .artists
+                .selected()
+                .map_or("All artists", |artist| artist.name.as_str());
+            let album = self
+                .albums
+                .selected()
+                .map_or("All albums", |album| album.title.as_str());
+            return [
+                artists.to_owned(),
+                artist.to_owned(),
+                format!("{artist} › {album}"),
+            ];
+        }
         let tracks = if matches!(self.track_set(), TrackSet::AllAlbums(_)) {
             "Tracks · all albums"
         } else {
             "Tracks"
         };
-        [artists, "Albums", tracks]
+        [artists.to_owned(), "Albums".to_owned(), tracks.to_owned()]
     }
 
     /// The row above the panes: the filter bar's place, and the totals.
@@ -710,58 +732,90 @@ impl Component for LibraryView {
             render_message(frame, area, &lines, ctx);
             return;
         }
-        let [artists_title, albums_title, tracks_title] = self.titles();
-        let tracks_status = count_noun(self.tracks.rows().len() as u64, "track", "tracks");
-        let pane = |title, status: String, pane: LibraryPane, share| {
-            Pane::new(title)
-                .status(Line::from(status))
-                .focused(self.focus == pane)
-                .width(Constraint::Fill(share))
-        };
-        let panes = vec![
-            pane(
-                artists_title,
-                self.artists.position(),
-                LibraryPane::Artists,
-                3,
-            ),
-            pane(albums_title, self.albums.position(), LibraryPane::Albums, 3),
-            pane(tracks_title, tracks_status, LibraryPane::Tracks, 4),
+        let narrow = area.width < PANES_MIN_WIDTH;
+        let all = [
+            LibraryPane::Artists,
+            LibraryPane::Albums,
+            LibraryPane::Tracks,
         ];
+        let focus = [self.focus];
+        let shown: &[LibraryPane] = if narrow { &focus } else { &all };
+        let titles = self.titles(narrow);
+        let panes = shown
+            .iter()
+            .map(|&pane| {
+                let (title, status, share) = match pane {
+                    LibraryPane::Artists => (&titles[0], self.artists.position(), 3),
+                    LibraryPane::Albums => (&titles[1], self.albums.position(), 3),
+                    LibraryPane::Tracks => (
+                        &titles[2],
+                        count_noun(self.tracks.rows().len() as u64, "track", "tracks"),
+                        4,
+                    ),
+                };
+                Pane::new(title)
+                    .status(Line::from(status))
+                    .focused(self.focus == pane)
+                    .width(Constraint::Fill(share))
+            })
+            .collect();
         let pane_frame = PaneFrame::new(panes, ctx.ui.borders, ctx.theme);
         frame.render_widget(&pane_frame, area);
-        let [artists_area, albums_area, tracks_area] = pane_frame.inner(area)[..] else {
-            return;
-        };
         let borders = match ctx.ui.borders {
             Borders::Full => 2,
             Borders::Minimal => 1,
         };
-        let (theme, icons) = (ctx.theme, ctx.icons);
+        for (&pane, inner) in shown.iter().zip(pane_frame.inner(area)) {
+            match pane {
+                LibraryPane::Artists => self.render_artists(frame, inner, borders, ctx),
+                LibraryPane::Albums => self.render_albums(frame, inner, borders, ctx),
+                LibraryPane::Tracks => self.render_tracks(frame, inner, ctx),
+            }
+        }
+    }
+}
 
-        // The rows borrow only the panes' rows, not their lists.
+impl LibraryView {
+    fn render_artists(
+        &mut self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        borders: u16,
+        ctx: &ViewCtx<'_>,
+    ) {
+        // The rows borrow only the pane's rows, not its list.
         let artists = entries(
             Entry::AllArtists(self.all),
             ok(&self.artists.rows).iter().map(Entry::Artist),
-            look(self.artists.style, artists_area, borders, ctx),
+            look(self.artists.style, area, borders, ctx),
         );
-        let list = RichList::new(&artists, theme, icons)
+        let list = RichList::new(&artists, ctx.theme, ctx.icons)
             .focused(self.focus == LibraryPane::Artists)
             .pinned(true)
             .art(ctx.art);
-        frame.render_stateful_widget(list, artists_area, &mut self.artists.list);
+        frame.render_stateful_widget(list, area, &mut self.artists.list);
+    }
 
+    fn render_albums(
+        &mut self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        borders: u16,
+        ctx: &ViewCtx<'_>,
+    ) {
         let albums = entries(
             Entry::AllAlbums(self.scope),
             ok(&self.albums.rows).iter().map(Entry::Album),
-            look(self.albums.style, albums_area, borders, ctx),
+            look(self.albums.style, area, borders, ctx),
         );
-        let list = RichList::new(&albums, theme, icons)
+        let list = RichList::new(&albums, ctx.theme, ctx.icons)
             .focused(self.focus == LibraryPane::Albums)
             .pinned(true)
             .art(ctx.art);
-        frame.render_stateful_widget(list, albums_area, &mut self.albums.list);
+        frame.render_stateful_widget(list, area, &mut self.albums.list);
+    }
 
+    fn render_tracks(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let all_albums = matches!(self.track_set(), TrackSet::AllAlbums(_));
         let tracks = ok(&self.tracks.rows);
         let two_lines = self.tracks.style == EntryStyle::Artwork;
@@ -775,7 +829,8 @@ impl Component for LibraryView {
                 playing: Some(row.id) == playing,
             })
             .collect();
-        let list = RichList::new(&rows, theme, icons).focused(self.focus == LibraryPane::Tracks);
-        frame.render_stateful_widget(list, tracks_area, &mut self.tracks.list);
+        let list =
+            RichList::new(&rows, ctx.theme, ctx.icons).focused(self.focus == LibraryPane::Tracks);
+        frame.render_stateful_widget(list, area, &mut self.tracks.list);
     }
 }

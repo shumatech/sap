@@ -1,0 +1,143 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: out
+---
+60 columns: every pane
+│ Filter ▏                                     all 21 tracks │
+│┏ Artists ━━━━━━━┓┌ Albums ────────┐┌ Tracks ──────────────┐│
+│┃ All artists    ┃│ All albums     ││▸ 1  Shine On You Cra…││
+│┃ Daft Punk      ┃│ Meddle (1971)  ││  2  Welcome to the M…││
+│┃ Led Zeppelin   ┃│ The Dark Side… ││  3  Have a Cigar     ││
+│┃▌Pink Floyd     ┃│▸Wish You Were… ││ ▶4  Wish You Were He…││
+│┃ Rush           ┃│ Animals (1977) ││  5  Shine On You Cra…││
+│┃ The Who        ┃│                ││                      ││
+│┃                ┃│                ││                      ││
+│┗━━━━━━━━━━ 3/5 ━┛└────────── 3/4 ─┘└─────────── 5 tracks ─┘│
+│aaaaaaaaa.....................................bbbbbbbbbbbbbb│
+│caaaaaaaaaccccccccbddddddddbbbbbbbbbbddddddddbbbbbbbbbbbbbbb│
+│c................cb................bbccecccccccccccccccccccb│
+│c................cb................bb..b...................b│
+│c................cb................bb..b...................b│
+│ccfffffffffffffffcbccccccccccccccccbb.aa..aaaaaaaaaaaaaaaaab│
+│c................cb................bb..b...................b│
+│c................cb................bb......................b│
+│c................cb................bb......................b│
+│ccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold, dim
+e: fg Cyan, dim
+f: fg Cyan, reversed
+
+59 columns, Artists focused, Full borders
+│ Filter ▏                                    all 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ All artists                                             ┃│
+│┃ 5 artists                                               ┃│
+│┃ 21 tracks                                               ┃│
+│┃▌Pink Floyd                                              ┃│
+│┃▌4 albums                                                ┃│
+│┃▌11 tracks                                               ┃│
+│┃ Rush                                                    ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/5 ━┛│
+│aaaaaaaaa....................................bbbbbbbbbbbbbb│
+│caaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccccccc│
+│c.ddddddddddd.............................................c│
+│c.bbbbbbbbb...............................................c│
+│c.bbbbbbbbb...............................................c│
+│cceeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffc│
+│ccggggggggffffffffffffffffffffffffffffffffffffffffffffffffc│
+│ccgggggggggfffffffffffffffffffffffffffffffffffffffffffffffc│
+│c.dddd....................................................c│
+│ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
+g: fg Cyan, dim, reversed
+
+59 columns, Albums focused, Full borders
+│ Filter ▏                                    all 21 tracks │
+│┏ Pink Floyd ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ All albums                                              ┃│
+│┃ 4 albums                                                ┃│
+│┃ 11 tracks · 1h 50m                                      ┃│
+│┃▌Wish You Were Here                                      ┃│
+│┃▌1975                                                    ┃│
+│┃▌5 tracks · 44:20                                        ┃│
+│┃ Animals                                                 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛│
+│aaaaaaaaa....................................bbbbbbbbbbbbbb│
+│caaaaaaaaaaaacccccccccccccccccccccccccccccccccccccccccccccc│
+│c.dddddddddd..............................................c│
+│c.bbbbbbbb................................................c│
+│c.bbbbbbbbbbbbbbbbbb......................................c│
+│cceeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffc│
+│ccggggffffffffffffffffffffffffffffffffffffffffffffffffffffc│
+│ccggggggggggggggggffffffffffffffffffffffffffffffffffffffffc│
+│c.ddddddd.................................................c│
+│ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
+g: fg Cyan, dim, reversed
+
+59 columns, Tracks focused, Full borders
+│ Filter ▏                                    all 21 tracks │
+│┏ Pink Floyd › Wish You Were Here ━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃▌ 1  Shine On You Crazy Diamond (Parts I–V)              ┃│
+│┃  2  Welcome to the Machine                              ┃│
+│┃  3  Have a Cigar                                        ┃│
+│┃ ▶4  Wish You Were Here                                  ┃│
+│┃  5  Shine On You Crazy Diamond (Parts VI–IX)            ┃│
+│┃                                                         ┃│
+│┃                                                         ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5 tracks ━┛│
+│aaaaaaaaa....................................bbbbbbbbbbbbbb│
+│caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccc│
+│ccdeddddddddddddddddddddddddddddddddddddddddddddddddddddddc│
+│c..b......................................................c│
+│c..b......................................................c│
+│c.aa..aaaaaaaaaaaaaaaaaa..................................c│
+│c..b......................................................c│
+│c.........................................................c│
+│c.........................................................c│
+│ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed
+
+59 columns, Tracks focused, Minimal borders
+│ Filter ▏                                    all 21 tracks │
+│ Pink Floyd › Wish You Were Here                  5 tracks │
+│▌ 1  Shine On You Crazy Diamond (Parts I–V)                │
+│  2  Welcome to the Machine                                │
+│  3  Have a Cigar                                          │
+│ ▶4  Wish You Were Here                                    │
+│  5  Shine On You Crazy Diamond (Parts VI–IX)              │
+│                                                           │
+│                                                           │
+│                                                           │
+│aaaaaaaaa....................................bbbbbbbbbbbbbb│
+│.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................│
+│cdedddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│..b........................................................│
+│..b........................................................│
+│.aa..aaaaaaaaaaaaaaaaaa....................................│
+│..b........................................................│
+│...........................................................│
+│...........................................................│
+│...........................................................│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed

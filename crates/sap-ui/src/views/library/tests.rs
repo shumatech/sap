@@ -430,8 +430,8 @@ fn a_track_artist_shows_the_albums_they_are_on_narrowed_to_their_tracks() {
 fn tall_entries_take_one_line_in_a_narrow_pane() {
     let world = world();
     let mut view = LibraryView::default();
-    // 3 : 3 : 4 of 50 columns: the Artists and Albums panes are 15 wide.
-    let lines = text(&mut view, &world, 50, 8);
+    // 3 : 3 : 4 of 60 columns: the Artists and Albums panes are 18 wide.
+    let lines = text(&mut view, &world, 60, 8);
     assert!(lines[3].contains("Daft Punk"), "{}", lines[3]);
     assert!(lines[4].contains("Led Zeppelin"), "{}", lines[4]);
     assert_eq!(view.style(LibraryPane::Artists), EntryStyle::Artwork);
@@ -783,4 +783,91 @@ fn a_revealed_track_whose_artist_isnt_listed_is_found_under_all_artists() {
     assert_eq!(artist(&view), None, "All artists");
     assert_eq!(album(&view), Some("Moving Pictures"));
     assert_eq!(track(&view), Some("Tom Sawyer"));
+}
+
+#[test]
+fn snapshot_narrow_library() {
+    let mut out = String::new();
+    let mut world = world();
+    play(&mut world, "Wish You Were Here");
+    let mut view = LibraryView::default();
+    view.set_style(LibraryPane::Tracks, EntryStyle::Text);
+    select(
+        &mut view,
+        &world,
+        ("Pink Floyd", Some("Wish You Were Here"), None),
+    );
+    let _ = writeln!(
+        out,
+        "60 columns: every pane\n{}",
+        draw(&mut view, &world, 60, 10)
+    );
+    for (pane, borders) in [
+        (LibraryPane::Artists, Borders::Full),
+        (LibraryPane::Albums, Borders::Full),
+        (LibraryPane::Tracks, Borders::Full),
+        (LibraryPane::Tracks, Borders::Minimal),
+    ] {
+        view.focus = pane;
+        world.ui.borders = borders;
+        let _ = writeln!(
+            out,
+            "59 columns, {pane:?} focused, {borders:?} borders\n{}",
+            draw(&mut view, &world, 59, 10)
+        );
+    }
+    insta::assert_snapshot!(out);
+}
+
+/// The narrow view's title row.
+fn title(view: &mut LibraryView, world: &World) -> String {
+    text(view, world, 40, 10)[1].clone()
+}
+
+#[test]
+fn right_drills_in_and_left_goes_back_up() {
+    let world = world();
+    let mut view = LibraryView::default();
+    assert!(title(&mut view, &world).contains(" Artists "));
+    act(&mut view, &world, &[Action::FocusRight]);
+    assert!(title(&mut view, &world).contains(" Daft Punk "));
+    act(&mut view, &world, &[Action::FocusRight]);
+    assert!(
+        title(&mut view, &world).contains(" Daft Punk › Random Access Memories "),
+        "{}",
+        title(&mut view, &world)
+    );
+    act(
+        &mut view,
+        &world,
+        &[Action::FocusLeft, Action::Top, Action::FocusRight],
+    );
+    assert!(
+        title(&mut view, &world).contains(" Daft Punk › All albums "),
+        "{}",
+        title(&mut view, &world)
+    );
+    act(&mut view, &world, &[Action::FocusLeft, Action::FocusLeft]);
+    act(&mut view, &world, &[Action::Top, Action::FocusRight]);
+    assert!(title(&mut view, &world).contains(" All artists "));
+    act(&mut view, &world, &[Action::FocusLeft, Action::FocusLeft]);
+    assert!(
+        title(&mut view, &world).contains(" Artists "),
+        "← stops at the Artists pane"
+    );
+}
+
+#[test]
+fn reveal_while_narrow_shows_the_tracks_pane() {
+    let mut world = world();
+    play(&mut world, "Get Lucky");
+    let mut view = LibraryView::default();
+    act(&mut view, &world, &[Action::Reveal]);
+    let lines = text(&mut view, &world, 40, 10);
+    assert!(lines[1].contains("Daft Punk › Random Access"), "{lines:#?}");
+    assert!(
+        lines.iter().any(|line| line.contains("Get Lucky")),
+        "{lines:#?}"
+    );
+    assert_eq!(track(&view), Some("Get Lucky"));
 }
