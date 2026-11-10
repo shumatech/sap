@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
-use sap_core::queue::EntryId;
+use sap_core::queue::{EntryId, QueueOp};
 use sap_core::status::PlayerStatus;
-use sap_ui::intent::{Intent, QueueSelect, Transport};
+use sap_ui::intent::{Intent, QueueEdit, QueueSelect, Transport};
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
@@ -112,6 +112,29 @@ impl IntentExecutor {
                     QueueSelect::All => queue.select_all(),
                     QueueSelect::Clear => queue.clear_selection(),
                 }
+                Vec::new()
+            }
+            Intent::QueueEdit(edit) => {
+                let queue = &mut state.queue;
+                match edit {
+                    QueueEdit::Move(to) => {
+                        queue.apply(QueueOp::Move(to));
+                    }
+                    QueueEdit::Remove => {
+                        queue.apply(QueueOp::RemoveSelected);
+                    }
+                    QueueEdit::Clear => {
+                        queue.apply(QueueOp::Clear);
+                    }
+                    QueueEdit::Undo => {
+                        queue.undo();
+                    }
+                }
+                self.playback.refresh_next(&state.queue, state.ui.repeat);
+                Vec::new()
+            }
+            Intent::PlayEntry(entry) => {
+                self.play(entry, state);
                 Vec::new()
             }
         }

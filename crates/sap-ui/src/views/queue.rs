@@ -6,7 +6,8 @@
 //! The title counts the tracks and their time, and what's left to play; the status is where the
 //! cursor is and how many entries are selected. The cursor and the block selection belong to
 //! the [`PlayQueue`], since edits move them, so keys that move them come back as
-//! [`Intent::QueueSelect`]. The view keeps the scroll position and the row style.
+//! [`Intent::QueueSelect`]; edits come back as [`Intent::QueueEdit`], and `⏎` as
+//! [`Intent::PlayEntry`]. The view keeps the scroll position and the row style.
 
 mod rows;
 #[cfg(test)]
@@ -18,14 +19,14 @@ use std::time::Duration;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use sap_core::queue::PlayQueue;
+use sap_core::queue::{Move, PlayQueue};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_core::text::{count_noun, fmt_duration, fmt_total, width};
 
 pub use self::rows::QueueStyle;
 use self::rows::{Columns, Mark, QueueRow};
 use crate::component::{Component, Handled, ViewCtx};
-use crate::intent::{Intent, QueueSelect};
+use crate::intent::{Intent, QueueEdit, QueueSelect};
 use crate::keymap::{Action, KeyContext};
 use crate::theme::StyleKey;
 use crate::widgets::{ListState, Pane, PaneFrame, RichList};
@@ -81,6 +82,11 @@ impl Component for QueueView {
             };
             return Handled::Consumed;
         }
+        let edit = |edit| Handled::Intent(Intent::QueueEdit(edit));
+        if action == Action::Undo {
+            // Even an empty queue: it may have just been cleared.
+            return edit(QueueEdit::Undo);
+        }
         let queue = ctx.queue;
         let Some(selection) = queue.selection() else {
             return Handled::Ignored;
@@ -93,6 +99,19 @@ impl Component for QueueView {
             Action::ExtendDown => select(QueueSelect::Extend(1)),
             Action::SelectAll => select(QueueSelect::All),
             Action::Back if selection.count() > 1 => select(QueueSelect::Clear),
+            Action::MoveUp => edit(QueueEdit::Move(Move::Up)),
+            Action::MoveDown => edit(QueueEdit::Move(Move::Down)),
+            Action::MoveToTop => edit(QueueEdit::Move(Move::Top)),
+            Action::MoveToBottom => edit(QueueEdit::Move(Move::Bottom)),
+            Action::PlayNext => edit(QueueEdit::Move(Move::AfterCurrent)),
+            Action::Delete => edit(QueueEdit::Remove),
+            Action::ClearQueue => edit(QueueEdit::Clear),
+            Action::Activate => queue
+                .entries()
+                .get(selection.cursor)
+                .map_or(Handled::Consumed, |entry| {
+                    Handled::Intent(Intent::PlayEntry(entry.id))
+                }),
             Action::Reveal => playing_index(queue, ctx.status)
                 .map_or(Handled::Consumed, |index| select(QueueSelect::To(index))),
             _ => Handled::Ignored,

@@ -123,6 +123,7 @@ impl World {
         ViewCtx {
             queue: &self.queue,
             status: &self.status,
+            playing: self.status.entry.and_then(|id| self.queue.get(id)),
             library: &NoLibrary,
             theme: &self.theme,
             icons: &self.icons,

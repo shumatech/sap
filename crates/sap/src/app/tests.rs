@@ -323,3 +323,120 @@ fn queue_keys_move_the_cursor_and_the_selection() {
     assert_eq!(selection(&harness), (0, 0), "back to the playing entry");
     insta::assert_snapshot!(harness.keys("shift-down").snapshot(80, 12));
 }
+
+/// The titles in the queue, in order.
+fn titles(harness: &AppHarness) -> Vec<String> {
+    harness
+        .app()
+        .state()
+        .queue
+        .entries()
+        .iter()
+        .map(|entry| entry.track.display_title().into_owned())
+        .collect()
+}
+
+/// What the engine was told, by track: `load YYZ`, `next Limelight`, `next none`.
+fn told(harness: &AppHarness) -> Vec<String> {
+    let name = |locator: &Locator| {
+        locator
+            .as_path()
+            .and_then(Path::file_stem)
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+    };
+    harness
+        .take_commands()
+        .into_iter()
+        .map(|command| match command {
+            PlayerCommand::Load { locator, .. } => format!("load {}", name(&locator)),
+            PlayerCommand::SetNext(Some(next)) => format!("next {}", name(&next.locator)),
+            PlayerCommand::SetNext(None) => "next none".to_owned(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn queue_edits_move_the_selection_and_tell_the_engine_what_follows() {
+    let mut harness = AppHarness::new();
+    let tracks = ["A", "B", "C", "D"];
+    harness.playing(tracks.map(|title| track(title, 200)).to_vec(), secs(10));
+    harness.keys("2 down J");
+    assert_eq!(titles(&harness), ["A", "C", "B", "D"]);
+    assert_eq!(told(&harness), ["next C"]);
+    harness.keys("K");
+    assert_eq!(
+        titles(&harness),
+        ["A", "B", "C", "D"],
+        "the selection moved"
+    );
+    assert_eq!(told(&harness), ["next B"]);
+    harness.keys("K K");
+    assert_eq!(titles(&harness), ["B", "A", "C", "D"], "stops at the top");
+    assert_eq!(told(&harness), ["next C"]);
+    harness.keys("end alt-home");
+    assert_eq!(titles(&harness), ["D", "B", "A", "C"]);
+    assert_eq!(told(&harness), Vec::<String>::new(), "C still follows A");
+    harness.keys("B");
+    assert_eq!(titles(&harness), ["B", "A", "C", "D"]);
+    harness.keys("i");
+    assert_eq!(titles(&harness), ["B", "A", "D", "C"], "plays next");
+    assert_eq!(told(&harness), ["next D"]);
+    // Undo walks back through every edit.
+    harness.keys("u u u");
+    assert_eq!(titles(&harness), ["B", "A", "C", "D"]);
+    assert_eq!(told(&harness), ["next C"]);
+    harness.keys("u");
+    assert_eq!(titles(&harness), ["A", "B", "C", "D"]);
+    assert_eq!(told(&harness), ["next B"]);
+}
+
+#[test]
+fn removing_the_playing_entry_keeps_it_playing_and_shown() {
+    let mut harness = AppHarness::new();
+    let tracks = ["A", "B", "C", "D"];
+    harness.playing(tracks.map(|title| track(title, 200)).to_vec(), secs(10));
+    harness.keys("2 shift-down d");
+    assert_eq!(titles(&harness), ["C", "D"]);
+    assert_eq!(told(&harness), ["next C"], "the one after where it was");
+    let state = harness.app().state();
+    assert_eq!(
+        state
+            .playing
+            .as_ref()
+            .map(|entry| entry.track.display_title().into_owned()),
+        Some("A".to_owned()),
+        "still heard"
+    );
+    insta::assert_snapshot!(harness.snapshot(80, 12));
+    harness.keys("C");
+    assert_eq!(titles(&harness), Vec::<String>::new());
+    assert_eq!(told(&harness), ["next none"]);
+    harness.keys("u");
+    assert_eq!(titles(&harness), ["C", "D"]);
+    assert_eq!(told(&harness), ["next C"]);
+    harness.keys("u");
+    assert_eq!(titles(&harness), ["A", "B", "C", "D"]);
+    assert_eq!(told(&harness), ["next B"], "A is current again");
+}
+
+#[test]
+fn enter_plays_the_entry_under_the_cursor() {
+    let mut harness = AppHarness::new();
+    let ids = harness.queue(["A", "B", "C"].map(|title| track(title, 200)).to_vec());
+    harness.keys("2 end i");
+    assert_eq!(
+        titles(&harness),
+        ["C", "A", "B"],
+        "nothing current: to the top"
+    );
+    assert_eq!(told(&harness), Vec::<String>::new(), "nothing to tell");
+    harness.keys("down enter");
+    assert_eq!(told(&harness), ["load A"]);
+    assert_eq!(harness.app().state().queue.current(), Some(ids[0]));
+    harness.engine(PlayerEvent::Started {
+        entry: ids[0],
+        duration: Some(secs(200)),
+    });
+    assert_eq!(told(&harness), ["next B"]);
+}

@@ -5,7 +5,9 @@
 //!
 //! Views never call services. They return intents, and the app's executor turns them into
 //! state changes and service commands. More arrive with the views that need them (playing a
-//! track set, queue edits, sources, playlists, deleting files).
+//! track set, sources, playlists, deleting files).
+
+use sap_core::queue::{EntryId, Move};
 
 /// The manager area's modes, in tab order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -91,6 +93,20 @@ pub enum QueueSelect {
     Clear,
 }
 
+/// An undoable change to the queue's entries from the Queue view (DESIGN.md §3.7). Each applies
+/// to the block selection, or the cursor's row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QueueEdit {
+    /// Move the selection.
+    Move(Move),
+    /// Remove the selection.
+    Remove,
+    /// Remove everything.
+    Clear,
+    /// Undo the last edit.
+    Undo,
+}
+
 /// What the app is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -110,4 +126,8 @@ pub enum Intent {
     Transport(Transport),
     /// Move the queue's cursor or block selection.
     QueueSelect(QueueSelect),
+    /// Edit the queue.
+    QueueEdit(QueueEdit),
+    /// Play this queue entry from its start.
+    PlayEntry(EntryId),
 }

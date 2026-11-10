@@ -24,7 +24,7 @@ use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
 use sap_core::model::Track;
 use sap_core::ports::LibraryRead;
-use sap_core::queue::{PlayQueue, QueueOp};
+use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::PlayerStatus;
 use sap_library::service::{EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{UiState, ViewCtx};
@@ -137,6 +137,9 @@ pub struct AppState {
     pub queue: PlayQueue,
     /// What the player is doing, as of the last event.
     pub status: PlayerStatus,
+    /// The entry being heard, kept after it's removed from the queue until something else
+    /// plays.
+    pub playing: Option<QueueEntry>,
     /// The UI state.
     pub ui: UiState,
     /// The terminal's size, which decides the inline viewport's height.
@@ -228,6 +231,7 @@ impl App {
                 let ctx = ViewCtx {
                     queue: &self.state.queue,
                     status: &self.state.status,
+                    playing: self.state.playing.as_ref(),
                     library: self.library.as_ref(),
                     theme: &self.theme,
                     icons: &self.icons,
@@ -250,9 +254,22 @@ impl App {
             AppEvent::Resize(size) => self.resize(size),
             AppEvent::Library(_) | AppEvent::Tick | AppEvent::ArtReady => Vec::new(),
         };
-        self.state.status = self.player.status();
+        self.follow_player();
         self.dirty = true;
         effects
+    }
+
+    /// Reads the player's status, and remembers the entry being heard.
+    fn follow_player(&mut self) {
+        let state = &mut self.state;
+        state.status = self.player.status();
+        state.playing = state.status.entry.and_then(|id| {
+            state
+                .queue
+                .get(id)
+                .cloned()
+                .or_else(|| state.playing.take().filter(|entry| entry.id == id))
+        });
     }
 
     /// Follows the terminal's new size. Inline, the viewport changes height when the player's
@@ -275,7 +292,7 @@ impl App {
         if let Some(&first) = entries.first() {
             self.executor.play(first, &mut self.state);
         }
-        self.state.status = self.player.status();
+        self.follow_player();
         self.dirty = true;
     }
 
@@ -289,6 +306,7 @@ impl App {
         let ctx = ViewCtx {
             queue: &self.state.queue,
             status: &self.state.status,
+            playing: self.state.playing.as_ref(),
             library: self.library.as_ref(),
             theme: &self.theme,
             icons: &self.icons,

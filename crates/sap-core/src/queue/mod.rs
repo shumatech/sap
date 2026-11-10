@@ -214,6 +214,13 @@ impl PlayQueue {
         }
     }
 
+    /// Whether playback is somewhere in the queue: at the current entry, or where a removed one
+    /// was.
+    #[must_use]
+    pub fn is_started(&self) -> bool {
+        self.position != Position::None
+    }
+
     /// The current entry's position.
     #[must_use]
     pub fn current_index(&self) -> Option<usize> {

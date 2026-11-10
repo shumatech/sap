@@ -1,0 +1,34 @@
+---
+source: crates/sap/src/app/tests.rs
+expression: "harness.snapshot(80, 12)"
+---
+│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
+│┏ Queue · 2 tracks · 6:40 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                Artist                   Year  Time ┃│
+│┃▌ 1  C                                    Rush                           3:20 ┃│
+│┃  2  D                                    Rush                           3:20 ┃│
+│┃                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
+│ A                                                                  ▶   vol 70% │
+│ Rush  ·  Moving Pictures                                                       │
+│ FLAC                                                                           │
+│ 0:10 ━━━●································································ 3:20 │
+│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
+│dcccccccccccccccccccccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
+│ddefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffed│
+│d..b......................................................................bbbb.d│
+│d..............................................................................d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│.c..............................................................................│
+│.aaaabbbbb......................................................................│
+│.bbbb...........................................................................│
+│.bbbb.dddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed

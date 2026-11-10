@@ -178,3 +178,41 @@ fn an_empty_queue_leaves_keys_alone() {
         );
     }
 }
+
+#[test]
+fn keys_edit_the_queue() {
+    let mut world = World::queued();
+    world.queue.set_cursor(3);
+    let mut view = QueueView::new();
+    let edit = |edit| Handled::Intent(Intent::QueueEdit(edit));
+    let cases = [
+        (Action::MoveUp, edit(QueueEdit::Move(Move::Up))),
+        (Action::MoveDown, edit(QueueEdit::Move(Move::Down))),
+        (Action::MoveToTop, edit(QueueEdit::Move(Move::Top))),
+        (Action::MoveToBottom, edit(QueueEdit::Move(Move::Bottom))),
+        (Action::PlayNext, edit(QueueEdit::Move(Move::AfterCurrent))),
+        (Action::Delete, edit(QueueEdit::Remove)),
+        (Action::ClearQueue, edit(QueueEdit::Clear)),
+        (Action::Undo, edit(QueueEdit::Undo)),
+        (
+            Action::Activate,
+            Handled::Intent(Intent::PlayEntry(world.queue.entries()[3].id)),
+        ),
+    ];
+    for (action, handled) in cases {
+        assert_eq!(act(&mut view, &world, action), handled, "{action:?}");
+    }
+    let empty = World::new();
+    assert_eq!(
+        act(&mut view, &empty, Action::Undo),
+        edit(QueueEdit::Undo),
+        "a cleared queue can be undone"
+    );
+    for action in [Action::Delete, Action::ClearQueue, Action::Activate] {
+        assert_eq!(
+            act(&mut view, &empty, action),
+            Handled::Ignored,
+            "{action:?}"
+        );
+    }
+}

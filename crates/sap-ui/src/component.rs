@@ -6,7 +6,7 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use sap_core::ports::LibraryRead;
-use sap_core::queue::{PlayQueue, RepeatMode};
+use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
 
 use crate::graphics::ArtPainter;
@@ -55,6 +55,8 @@ pub struct ViewCtx<'a> {
     pub queue: &'a PlayQueue,
     /// What the player is doing.
     pub status: &'a PlayerStatus,
+    /// The entry being heard, kept even once it's been removed from the queue.
+    pub playing: Option<&'a QueueEntry>,
     /// The library.
     pub library: &'a dyn LibraryRead,
     /// The theme.

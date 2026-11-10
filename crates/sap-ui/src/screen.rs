@@ -310,7 +310,7 @@ fn render_player(frame: &mut Frame<'_>, area: Rect, layout: PlayerLayout, ctx: &
     if area.is_empty() {
         return;
     }
-    let entry = ctx.status.entry.and_then(|id| ctx.queue.get(id));
+    let entry = ctx.playing;
     let art = entry.map(|entry| ArtKey::File(entry.track.locator.clone()));
     let now = entry.zip(art.as_ref()).map(|(entry, art)| NowPlaying {
         track: &entry.track,

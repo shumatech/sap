@@ -174,17 +174,21 @@ impl PlaybackController {
 
     /// Tells the engine which track follows the current one, if that changed. Call after the
     /// queue or the repeat mode changes.
+    ///
+    /// When the playing entry was removed from the queue, the next track is the one after where
+    /// it was.
     pub fn refresh_next(&mut self, queue: &PlayQueue, repeat: RepeatMode) {
-        let Some(current) = queue.current() else {
+        if !queue.is_started() {
             return;
-        };
+        }
+        let current = queue.current();
         if self.loading.is_some() {
             // Until the load is heard; `Started` refreshes it.
             return;
         }
         let wanted = queue
             .next_entry(repeat, Advance::Auto)
-            .filter(|&next| self.gapless && next != current);
+            .filter(|&next| self.gapless && Some(next) != current);
         if wanted == self.next {
             return;
         }
