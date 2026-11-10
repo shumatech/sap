@@ -6,7 +6,7 @@
 //! SQLite schema and queries, source adapters and scanning, tag reading, duplicate resolution,
 //! artwork lookup and the playlist store.
 
-pub mod album_artist;
+pub mod album;
 pub mod art;
 pub mod db;
 mod dedup;

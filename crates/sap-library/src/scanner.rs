@@ -18,7 +18,7 @@ use sap_core::ports::{CancelToken, ChangeToken, Skipped, SourceError, SourceItem
 
 use self::plan::locator_key;
 pub use self::plan::{ScanMode, ScanPlan};
-use crate::album_artist;
+use crate::album;
 use crate::db::{DbError, LibraryDb, columns};
 use crate::write::Stored;
 
@@ -445,9 +445,9 @@ fn write_directory(
         }
     }
     let (tracks, tokens): (Vec<Track>, Vec<ChangeToken>) = tracks.into_values().unzip();
-    let artists = album_artist::resolve(&tracks);
-    for ((track, token), artist) in tracks.iter().zip(tokens).zip(&artists) {
-        write.put_track(source, track, token, artist)?;
+    let albums = album::resolve(&tracks);
+    for ((track, token), album) in tracks.iter().zip(tokens).zip(&albums) {
+        write.put_track(source, track, token, album)?;
     }
     write.remove_tracks(&work.removed)?;
     write.forget_directory_art(source, directory)?;

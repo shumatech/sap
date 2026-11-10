@@ -28,8 +28,8 @@ use sap_core::model::{AudioProperties, Codec, Locator, SourceId, Track, TrackId}
 use sap_core::ports::ChangeToken;
 use tempfile::TempDir;
 
-use crate::album_artist;
-pub use crate::album_artist::VARIOUS_ARTISTS;
+use crate::album;
+pub use crate::album::VARIOUS_ARTISTS;
 use crate::db::{DbError, LibraryDb};
 use crate::read::ReadConn;
 use crate::sources::FOLDER_KIND;
@@ -100,13 +100,13 @@ impl LibraryFixture {
     /// Artists* for a compilation, then the track artist. The track is preferred.
     pub fn add(&mut self, source: SourceId, track: impl Into<Track>) -> TrackId {
         let track = track.into();
-        let album_artist = album_artist::resolve(std::slice::from_ref(&track)).remove(0);
+        let album = album::resolve(std::slice::from_ref(&track)).remove(0);
         let token = ChangeToken {
             size: 0,
             modified: SystemTime::UNIX_EPOCH,
         };
         let write = ok(self.db.write());
-        let id = ok(write.put_track(source, &track, token, &album_artist));
+        let id = ok(write.put_track(source, &track, token, &album));
         ok(write.commit());
         id
     }

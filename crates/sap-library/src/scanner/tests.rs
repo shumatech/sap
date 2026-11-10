@@ -14,7 +14,7 @@ use sap_core::ports::{
 use tempfile::TempDir;
 
 use super::*;
-use crate::album_artist::VARIOUS_ARTISTS;
+use crate::album::VARIOUS_ARTISTS;
 use crate::read::ReadConn;
 use crate::sources::FolderSource;
 
@@ -85,6 +85,27 @@ impl Setup {
         }
         file.insert_tag(tag);
         file.save_to_path(&path, WriteOptions::default()).unwrap();
+        self
+    }
+
+    /// Tags `relative`, made by [`Setup::tagged`], with a recording year.
+    fn dated(&self, relative: &str, year: i32) -> &Self {
+        let path = self.path(relative);
+        let mut file = lofty::read_from_path(&path).unwrap();
+        let tag = file.primary_tag_mut().unwrap();
+        tag.insert_text(ItemKey::RecordingDate, year.to_string());
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        self
+    }
+
+    /// Copies of the untagged FLAC fixture in `folder`, one a year, tagged as `album` by
+    /// `artist`.
+    fn album_of(&self, folder: &str, artist: &str, album: &str, years: &[i32]) -> &Self {
+        for (n, &year) in years.iter().enumerate() {
+            let relative = format!("{folder}/{n}.flac");
+            self.tagged(&relative, artist, album, None, false)
+                .dated(&relative, year);
+        }
         self
     }
 
@@ -160,6 +181,24 @@ impl Setup {
             .into_iter()
             .map(|album| format!("{} / {}", album.artist, album.title))
             .collect()
+    }
+
+    /// `album (year) tracks` for every album.
+    fn dated_albums(&self) -> Vec<String> {
+        let mut albums: Vec<String> = self
+            .reader()
+            .albums(ArtistScope::All, &Browse::default())
+            .unwrap()
+            .into_iter()
+            .map(|album| {
+                let year = album
+                    .year
+                    .map_or_else(|| "-".to_owned(), |year| year.to_string());
+                format!("{} ({year}) {}", album.title, album.track_count)
+            })
+            .collect();
+        albums.sort();
+        albums
     }
 
     fn count(&self, table: &str) -> i64 {
@@ -358,6 +397,66 @@ fn compilations_and_mixed_artists_go_under_various_artists() {
             format!("{VARIOUS_ARTISTS} / Now").as_str(),
         ]
     );
+}
+
+#[test]
+fn an_album_is_dated_by_its_latest_track() {
+    let mut setup = Setup::new();
+    setup.album_of(
+        "WMW",
+        "AC/DC",
+        "Who Made Who",
+        &[1986, 1980, 1976, 1985, 1981],
+    );
+    setup.scan();
+    assert_eq!(setup.dated_albums(), ["Who Made Who (1986) 5"]);
+    let years: Vec<Option<i32>> = setup
+        .reader()
+        .tracks(&TrackSet::AllAlbums(ArtistScope::All), &Browse::default())
+        .unwrap()
+        .into_iter()
+        .map(|track| track.year)
+        .collect();
+    assert_eq!(
+        years,
+        [1986, 1980, 1976, 1985, 1981].map(Some),
+        "each track keeps its own year"
+    );
+}
+
+#[test]
+fn copies_in_two_folders_are_one_album_and_dated_albums_stay_apart() {
+    let mut setup = Setup::new();
+    setup
+        .album_of("flac/WMW", "AC/DC", "Who Made Who", &[1986, 1980, 1976])
+        .album_of("mp3/WMW", "AC/DC", "Who Made Who", &[1976, 1980, 1986])
+        .album_of("PG1", "Peter Gabriel", "Peter Gabriel", &[1977, 1976])
+        .album_of("PG2", "Peter Gabriel", "Peter Gabriel", &[1978]);
+    setup.scan();
+    assert_eq!(
+        setup.dated_albums(),
+        [
+            "Peter Gabriel (1977) 2",
+            "Peter Gabriel (1978) 1",
+            "Who Made Who (1986) 6"
+        ]
+    );
+}
+
+#[test]
+fn a_later_track_redates_its_album() {
+    let mut setup = Setup::new();
+    setup.album_of("X", "A", "X", &[1975, 1975]);
+    setup.scan();
+    assert_eq!(setup.dated_albums(), ["X (1975) 2"]);
+
+    setup
+        .tagged("X/bonus.flac", "A", "X", None, false)
+        .dated("X/bonus.flac", 2011);
+    let (_, reads) = setup.scan_recording(ScanMode::Incremental);
+    assert_eq!(reads, ["X/bonus.flac"], "the siblings come from their rows");
+    assert_eq!(setup.dated_albums(), ["X (2011) 3"]);
+    assert_eq!(setup.count("albums"), 1, "the old album is gone");
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::album_artist::VARIOUS_ARTISTS;
+use crate::album::{AlbumArtist, VARIOUS_ARTISTS};
 use crate::fixture::track;
 
 fn token(size: u64, seconds: u64) -> ChangeToken {
@@ -14,10 +14,14 @@ fn token(size: u64, seconds: u64) -> ChangeToken {
     }
 }
 
-fn artist(name: &str) -> AlbumArtist {
-    AlbumArtist {
-        name: name.to_owned(),
-        sort_name: None,
+/// `track` under `artist`, dated by its own year, as if alone in its directory.
+fn album(track: &Track, artist: &str) -> TrackAlbum {
+    TrackAlbum {
+        artist: AlbumArtist {
+            name: artist.to_owned(),
+            sort_name: None,
+        },
+        year: track.year,
     }
 }
 
@@ -86,7 +90,7 @@ fn tracks_are_written_with_their_change_token() {
         .title("One")
         .into();
     write
-        .put_track(music, &one, token(1234, 7), &artist(VARIOUS_ARTISTS))
+        .put_track(music, &one, token(1234, 7), &album(&one, VARIOUS_ARTISTS))
         .unwrap();
     write.commit().unwrap();
     assert_eq!(
@@ -127,7 +131,7 @@ fn a_track_is_replaced_by_locator() {
         .title("Before")
         .into();
     let first = write
-        .put_track(music, &before, token(1, 1), &artist("A"))
+        .put_track(music, &before, token(1, 1), &album(&before, "A"))
         .unwrap();
     let after: Track = track("/music/a/1.flac")
         .artist("C")
@@ -135,7 +139,7 @@ fn a_track_is_replaced_by_locator() {
         .title("After")
         .into();
     let second = write
-        .put_track(music, &after, token(2, 2), &artist("C"))
+        .put_track(music, &after, token(2, 2), &album(&after, "C"))
         .unwrap();
     write.commit().unwrap();
     assert_eq!(first, second, "the row is kept");
@@ -174,16 +178,19 @@ fn artists_and_albums_are_shared_by_normalized_name() {
         .album("ANIMALS")
         .into();
     write
-        .put_track(music, &flac, token(1, 1), &artist("Pink Floyd"))
+        .put_track(music, &flac, token(1, 1), &album(&flac, "Pink Floyd"))
         .unwrap();
     write
         .put_track(
             nas,
             &mp3,
             token(1, 1),
-            &AlbumArtist {
-                name: "pink  floyd".to_owned(),
-                sort_name: Some("Pink Floyd".to_owned()),
+            &TrackAlbum {
+                artist: AlbumArtist {
+                    name: "pink  floyd".to_owned(),
+                    sort_name: Some("Pink Floyd".to_owned()),
+                },
+                year: None,
             },
         )
         .unwrap();
@@ -218,7 +225,7 @@ fn paths_that_arent_utf8_are_refused() {
         let mut bad: Track = track("/music/x.flac").into();
         bad.locator = Locator::File(PathBuf::from(OsStr::from_bytes(b"/music/\xFF.flac")));
         assert!(matches!(
-            write.put_track(music, &bad, token(1, 1), &artist("")),
+            write.put_track(music, &bad, token(1, 1), &album(&bad, "")),
             Err(DbError::NotUtf8(_))
         ));
     }
@@ -263,13 +270,13 @@ fn removing_a_source_removes_its_tracks_and_orphans() {
         .into();
     let shared_b: Track = track("/b/x/1.flac").artist("Shared").album("X").into();
     write
-        .put_track(ids[0], &shared, token(1, 1), &artist("Shared"))
+        .put_track(ids[0], &shared, token(1, 1), &album(&shared, "Shared"))
         .unwrap();
     write
-        .put_track(ids[1], &only_b, token(1, 1), &artist("Only B"))
+        .put_track(ids[1], &only_b, token(1, 1), &album(&only_b, "Only B"))
         .unwrap();
     write
-        .put_track(ids[1], &shared_b, token(1, 1), &artist("Shared"))
+        .put_track(ids[1], &shared_b, token(1, 1), &album(&shared_b, "Shared"))
         .unwrap();
     write.remove_source(ids[1]).unwrap();
     write.commit().unwrap();
@@ -304,10 +311,10 @@ fn merging_moves_tracks_and_takes_the_best_priority() {
         .album("B")
         .into();
     let kept = write
-        .put_track(ids[0], &music, token(1, 1), &artist("A"))
+        .put_track(ids[0], &music, token(1, 1), &album(&music, "A"))
         .unwrap();
     write
-        .put_track(ids[2], &download, token(1, 1), &artist("B"))
+        .put_track(ids[2], &download, token(1, 1), &album(&download, "B"))
         .unwrap();
     write.merge_sources(ids[3], &[ids[0], ids[2]]).unwrap();
     write.commit().unwrap();
@@ -365,7 +372,7 @@ fn reordering_sources_reranks_their_copies() {
             .title("T")
             .into();
         write
-            .put_track(ids[index], &copy, token(1, 1), &artist("X"))
+            .put_track(ids[index], &copy, token(1, 1), &album(&copy, "X"))
             .unwrap();
     }
     write.commit().unwrap();
@@ -394,16 +401,21 @@ fn albums_after(tracks: &[Written<'_>]) -> Vec<String> {
     let mut db = LibraryDb::open_in_memory().unwrap();
     let source = sources(&mut db, &["/m"])[0];
     let write = db.write().unwrap();
-    for (path, album_artist, album, year, group) in tracks {
+    for (path, album_artist, title, year, group) in tracks {
         let mut written: Track = track(path)
             .artist(album_artist)
-            .album(album)
+            .album(title)
             .title(path)
             .into();
         written.year = *year;
         written.musicbrainz.release_group = group.map(str::to_owned);
         write
-            .put_track(source, &written, token(1, 1), &artist(album_artist))
+            .put_track(
+                source,
+                &written,
+                token(1, 1),
+                &album(&written, album_artist),
+            )
             .unwrap();
     }
     write.commit().unwrap();

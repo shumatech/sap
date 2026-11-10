@@ -13,7 +13,7 @@ use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
 use sap_core::text::fold;
 
-use crate::album_artist::AlbumArtist;
+use crate::album::TrackAlbum;
 use crate::db::{DbError, LibraryDb, columns};
 use crate::dedup::{self, Touched};
 use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
@@ -134,8 +134,9 @@ impl WriteConn<'_> {
         Ok(())
     }
 
-    /// Adds `track` from `source`, or replaces the row with the same locator. Its album, album
-    /// artist and credited artists (`track.artists`) are added as needed; artists and albums are
+    /// Adds `track` from `source`, or replaces the row with the same locator, in `album` as its
+    /// directory resolved it. Its album, album artist and credited artists (`track.artists`) are
+    /// added as needed; artists and albums are
     /// shared by normalized name across sources. A new track is preferred; a replaced one keeps
     /// its flag until duplicates are re-ranked.
     ///
@@ -147,10 +148,11 @@ impl WriteConn<'_> {
         source: SourceId,
         track: &Track,
         token: ChangeToken,
-        album_artist: &AlbumArtist,
+        album: &TrackAlbum,
     ) -> Result<TrackId, DbError> {
+        let album_artist = &album.artist;
         let artist_id = self.artist(&album_artist.name, album_artist.sort_name.as_deref())?;
-        let album_id = self.album(artist_id, &album_artist.name, track)?;
+        let album_id = self.album(artist_id, &album_artist.name, album.year, track)?;
 
         let Locator::File(path) = &track.locator;
         let identity = TrackIdentity::of(track);
@@ -464,7 +466,8 @@ impl WriteConn<'_> {
         Ok(())
     }
 
-    /// The album `track` belongs to (DESIGN.md §4.7), added if needed:
+    /// The album `track` belongs to (DESIGN.md §4.7), added if needed. `year` is the album's,
+    /// its directory's latest track year, not the track's own.
     ///
     /// 1. The album with its MusicBrainz release group.
     /// 2. Otherwise an album with the same normalized album artist and title whose year agrees
@@ -473,10 +476,15 @@ impl WriteConn<'_> {
     ///    merge, while a copy without a year joins its album.
     ///
     /// A found album fills in a year or release group it lacked.
-    fn album(&self, artist_id: i64, artist: &str, track: &Track) -> Result<i64, DbError> {
+    fn album(
+        &self,
+        artist_id: i64,
+        artist: &str,
+        year: Option<i32>,
+        track: &Track,
+    ) -> Result<i64, DbError> {
         let title = track.display_album().unwrap_or_default();
         let base = format!("{}{SEPARATOR}{}", normalize(artist), normalize(&title));
-        let year = track.year;
         let group = track.musicbrainz.release_group.as_deref();
 
         let mut found: Option<AlbumMatch> = None;

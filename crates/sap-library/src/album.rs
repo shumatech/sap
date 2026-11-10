@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! Which artist each album goes under (DESIGN.md §3.6, "Which artist?").
+//! The album each of a directory's tracks goes in: the artist it goes under (DESIGN.md §3.6,
+//! "Which artist?") and its year (§4.7, *Album identity*).
 
 use std::collections::HashMap;
 
@@ -34,11 +35,21 @@ impl AlbumArtist {
     }
 }
 
-/// The album artist of each of `tracks`, which are one directory's tracks (DESIGN.md §3.6).
+/// The album a track goes in, as its directory says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackAlbum {
+    /// The artist the album goes under.
+    pub artist: AlbumArtist,
+    /// The album's year: its latest track's, since an album comes out no earlier than its
+    /// newest song. A compilation's tracks often carry each song's own year.
+    pub year: Option<i32>,
+}
+
+/// The album of each of `tracks`, which are one directory's tracks (DESIGN.md §3.6, §4.7).
 ///
 /// "The album" is the tracks with the same album title (or, untagged, the directory name) in the
 /// same directory, since that's the only grouping available before an album artist is known.
-/// For each track:
+/// Its year is the latest of its tracks' years. For each track, the artist is:
 ///
 /// 1. Its own album artist tag.
 /// 2. Otherwise the album's album artist tag, the most common one if several tracks have one, so
@@ -47,22 +58,24 @@ impl AlbumArtist {
 ///    differ, and the artist if they agree. Tracks with no artist tag don't count, and an album
 ///    with no artist at all goes under the empty name.
 #[must_use]
-pub fn resolve(tracks: &[Track]) -> Vec<AlbumArtist> {
+pub fn resolve(tracks: &[Track]) -> Vec<TrackAlbum> {
     let mut albums: HashMap<String, Vec<usize>> = HashMap::new();
     for (index, track) in tracks.iter().enumerate() {
         let title = track.display_album().unwrap_or_default();
         albums.entry(normalize(&title)).or_default().push(index);
     }
-    let mut resolved: Vec<Option<AlbumArtist>> = vec![None; tracks.len()];
+    let mut resolved: Vec<Option<TrackAlbum>> = vec![None; tracks.len()];
     for indices in albums.values() {
         let album: Vec<&Track> = indices.iter().map(|&index| &tracks[index]).collect();
         let fallback = fallback(&album);
+        let year = album.iter().filter_map(|track| track.year).max();
         for &index in indices {
             let track = &tracks[index];
-            resolved[index] = Some(match &track.album_artist {
+            let artist = match &track.album_artist {
                 Some(name) => AlbumArtist::new(name, track.sort_album_artist.as_ref()),
                 None => fallback.clone(),
-            });
+            };
+            resolved[index] = Some(TrackAlbum { artist, year });
         }
     }
     resolved.into_iter().flatten().collect()
@@ -126,7 +139,7 @@ mod tests {
     fn names(tracks: &[Track]) -> Vec<String> {
         resolve(tracks)
             .into_iter()
-            .map(|artist| artist.name)
+            .map(|album| album.artist.name)
             .collect()
     }
 
@@ -181,8 +194,8 @@ mod tests {
             track("/m/nev/3.flac").album("Nevermind").into(),
         ];
         let resolved = resolve(&tracks);
-        assert!(resolved.iter().all(|artist| artist.name == "Nirvana"));
-        assert_eq!(resolved[0].sort_name.as_deref(), Some("Nirvana"));
+        assert!(resolved.iter().all(|album| album.artist.name == "Nirvana"));
+        assert_eq!(resolved[0].artist.sort_name.as_deref(), Some("Nirvana"));
     }
 
     #[test]
@@ -222,6 +235,44 @@ mod tests {
     fn no_artist_at_all_is_the_empty_name() {
         let tracks: Vec<Track> = vec![track("/m/x/1.flac").into()];
         assert_eq!(names(&tracks), [""]);
-        assert_eq!(resolve(&[]), Vec::<AlbumArtist>::new());
+        assert_eq!(resolve(&[]), Vec::<TrackAlbum>::new());
+    }
+
+    fn years(tracks: &[Track]) -> Vec<Option<i32>> {
+        resolve(tracks)
+            .into_iter()
+            .map(|album| album.year)
+            .collect()
+    }
+
+    #[test]
+    fn an_album_is_dated_by_its_latest_track() {
+        let tracks: Vec<Track> = [1986, 1980, 1976, 1986, 1981]
+            .into_iter()
+            .enumerate()
+            .map(|(n, year)| {
+                track(&format!("/m/wmw/{n}.m4a"))
+                    .artist("AC/DC")
+                    .album("Who Made Who")
+                    .year(year)
+                    .into()
+            })
+            .chain([track("/m/wmw/5.m4a")
+                .artist("AC/DC")
+                .album("Who Made Who")
+                .into()])
+            .collect();
+        assert_eq!(years(&tracks), [Some(1986); 6], "an undated track too");
+    }
+
+    #[test]
+    fn albums_in_one_directory_are_dated_separately() {
+        let tracks: Vec<Track> = vec![
+            track("/m/x/1.flac").album("One").year(1970).into(),
+            track("/m/x/2.flac").album("Two").year(1990).into(),
+            track("/m/x/3.flac").album("one").year(1972).into(),
+            track("/m/x/4.flac").album("Three").into(),
+        ];
+        assert_eq!(years(&tracks), [Some(1972), Some(1990), Some(1972), None]);
     }
 }
