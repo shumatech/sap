@@ -34,7 +34,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{PickerPurpose, PickerRequest};
-use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::keymap::{Action, Key, KeyChord, KeyContext};
 use crate::theme::StyleKey;
 use crate::widgets::{
     ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, TextField, highlighted,
@@ -383,17 +383,38 @@ impl FilePickerView {
 
     /// The directory as the title shows it: under the home directory with `~`.
     fn title(&self) -> String {
-        if !self.home.as_os_str().is_empty()
-            && let Ok(rest) = self.dir.strip_prefix(&self.home)
-        {
-            return if rest.as_os_str().is_empty() {
-                "~".to_owned()
-            } else {
-                format!("~/{}", rest.display())
-            };
-        }
-        self.dir.display().to_string()
+        tilde(&self.dir, &self.home)
     }
+}
+
+/// The folder action (`←` `→`, or what they're rebound to) that `chord` is in the picker.
+/// `Backspace` stays a deletion in the query.
+fn folder_key(chord: KeyChord, ctx: &ViewCtx<'_>) -> Option<Action> {
+    if chord.key == Key::Backspace {
+        return None;
+    }
+    [Action::ParentDir, Action::EnterDir]
+        .into_iter()
+        .find(|&action| {
+            ctx.keymap
+                .binding(KeyContext::Picker, action)
+                .is_some_and(|binding| binding.keys.iter().any(|keys| keys[..] == [chord]))
+        })
+}
+
+/// `path` as sap shows it: under `home` with `~` (`~/Music`).
+#[must_use]
+pub fn tilde(path: &Path, home: &Path) -> String {
+    if !home.as_os_str().is_empty()
+        && let Ok(rest) = path.strip_prefix(home)
+    {
+        return if rest.as_os_str().is_empty() {
+            "~".to_owned()
+        } else {
+            format!("~/{}", rest.display())
+        };
+    }
+    path.display().to_string()
 }
 
 /// Why `⏎` can't go to a path, for the prompt.
@@ -579,7 +600,7 @@ impl Component for FilePickerView {
         Handled::Consumed
     }
 
-    fn key(&mut self, chord: KeyChord, _ctx: &ViewCtx<'_>) -> Handled {
+    fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
         if let Some(prompt) = &mut self.prompt {
             prompt.field.handle(chord);
             prompt.note = None;
@@ -587,6 +608,11 @@ impl Component for FilePickerView {
         }
         if !self.find.is_typing() {
             return Handled::Ignored;
+        }
+        // The folder keys keep the narrowing and move, as `⏎` then the key would.
+        if let Some(action) = folder_key(chord, ctx) {
+            self.find.keep();
+            return self.handle(action, ctx);
         }
         let rows: Vec<Row<'_>> = self.entries.iter().map(Row).collect();
         self.find.handle(chord, &rows, &mut self.list);

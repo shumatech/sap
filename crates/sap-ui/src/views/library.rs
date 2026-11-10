@@ -49,7 +49,7 @@ use sap_core::text::{count_noun, fmt_count, width};
 
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
-use crate::component::{Component, Handled, ViewCtx};
+use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::screen::{key_label, key_label_in};
@@ -1142,6 +1142,16 @@ impl Component for LibraryView {
 
     fn wake_at(&self) -> Option<Instant> {
         self.filter_due
+    }
+
+    fn command(&mut self, command: ViewCommand) {
+        match command {
+            ViewCommand::Filter(text) => {
+                self.filter = TextField::with_value(text);
+                self.filtering = false;
+                self.apply_filter();
+            }
+        }
     }
 
     fn wake(&mut self, ctx: &ViewCtx<'_>) {

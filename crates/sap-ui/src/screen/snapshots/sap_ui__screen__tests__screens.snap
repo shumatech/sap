@@ -81,11 +81,11 @@ f: fg Cyan, reversed
 full screen, sources, expanded
 │ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
 │┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃▌+ Add source…                                                                ┃│
+│┃▌    You have no sources yet. Press ⏎ to add a music folder.                  ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/1 · listed in priority order ━┛│
 │ Tom Sawyer                                                           ▶ Playing │
 │ Rush                                                                    1 of 2 │
 │ Moving Pictures                                                        vol 80% │
@@ -97,8 +97,8 @@ full screen, sources, expanded
 │ ↑↓ move  ⏎ browse  a add  r rescan  x cancel scan  d remove  ? help            │
 │aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc........................│
 │dcccccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d..............................................................................d│
-│d..............................................................................d│
+│ddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed│
+│ddeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeed│
 │d..............................................................................d│
 │d..............................................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
@@ -115,11 +115,13 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
 full screen, minimal borders
 │ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
-│ Sources                                                                        │
-│                                                                                │
-│                                                                                │
+│ Sources                                         1/1 · listed in priority order │
+│▌+ Add source…                                                                  │
+│▌    You have no sources yet. Press ⏎ to add a music folder.                    │
 │                                                                                │
 │                                                                                │
 │                                                                                │
@@ -134,8 +136,8 @@ full screen, minimal borders
 │ ↑↓ move  ⏎ browse  a add  r rescan  x cancel scan  d remove  ? help            │
 │aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc........................│
 │.ccccccc........................................................................│
-│................................................................................│
-│................................................................................│
+│deeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│deeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeeee│
 │................................................................................│
 │................................................................................│
 │................................................................................│
@@ -152,6 +154,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
 inline
 │ Tom Sawyer                                                    ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures                                                       │

@@ -14,6 +14,7 @@ use sap_core::model::TrackId;
 use sap_core::ports::{LibraryError, LibraryRead};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
+use sap_library::scanner::ScanMode;
 use sap_library::{LibraryCommand, SourceSpec};
 use sap_ui::intent::{
     Intent, LibraryTracks, PickerPurpose, QueueEdit, QueueSelect, QueueSort, Transport, Where,
@@ -262,6 +263,9 @@ impl IntentExecutor {
             }
             Intent::Picked { .. }
             | Intent::OpenPicker(_)
+            | Intent::Browse(_)
+            | Intent::Rescan { .. }
+            | Intent::CancelScan
             | Intent::RememberFilter(_)
             | Intent::Enqueue { .. }
             | Intent::Play { .. } => {
@@ -293,6 +297,15 @@ impl IntentExecutor {
             Intent::RememberFilter(query) => {
                 self.library.send(LibraryCommand::RememberFilter(query));
             }
+            Intent::Rescan { source, full } => {
+                let mode = if full {
+                    ScanMode::Full
+                } else {
+                    ScanMode::Incremental
+                };
+                self.library.send(LibraryCommand::Rescan { source, mode });
+            }
+            Intent::CancelScan => self.library.send(LibraryCommand::Cancel),
             Intent::Enqueue { tracks, at } => {
                 if let Err(error) = self.enqueue(&tracks, at, library, state) {
                     // Toasts arrive with step 39.

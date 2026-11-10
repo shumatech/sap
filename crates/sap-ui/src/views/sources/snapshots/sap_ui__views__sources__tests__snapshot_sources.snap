@@ -1,0 +1,56 @@
+---
+source: crates/sap-ui/src/views/sources/tests.rs
+expression: "format!(\"sources\\n{sources}\\nfirst run\\n{first}\")"
+---
+sources
+│┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃▌~/Music                                                                                      ┃│
+│┃▌    Folder · 210 artists · 526 albums · 6,321 tracks · 177 GB · scanned 2 days ago           ┃│
+│┃ NAS Classical   /mnt/nas/music/Classical/Labels/Deutsche Grammophon Complete Edition         ┃│
+│┃     Folder · ⟳ scanning  1,840 / ~4,800 files  ━━━━━━━━············  38%                     ┃│
+│┃ Phone copies   ~/Phone/Music                                                                 ┃│
+│┃     Folder · 1,204 tracks · 1,150 hidden as lower-quality copies · scanned 3 hours ago       ┃│
+│┃ ~/Downloads/Bandcamp                                                                         ┃│
+│┃     Folder · ! not found — r to retry, d to remove (412 tracks kept until removed)           ┃│
+│┃ + Add source…                                                                                ┃│
+│┃     Add a music folder                                                                       ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/5 · listed in priority order ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccca│
+│aaccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddccccccccccca│
+│a.................eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.........a│
+│a.....eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee..aaaaaaaaeeeeeeeeeeee..eee.....................a│
+│a................eeeeeeeeeeeee.................................................................a│
+│a.....eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.......a│
+│a..............................................................................................a│
+│a.....ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff...........a│
+│a..............................................................................................a│
+│a.....eeeeeeeeeeeeeeeeee.......................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Cyan, reversed
+d: fg Cyan, dim, reversed
+e: dim
+f: fg Red
+
+first run
+│┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃▌+ Add source…                                                                                ┃│
+│┃▌    You have no sources yet. Press ⏎ to add a music folder.                                  ┃│
+│┃ + Add ~/Music                                                                                ┃│
+│┃     Detected your system music folder                                                        ┃│
+│┃                                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 · listed in priority order ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccca│
+│aaccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddcccccccccccccccccccccccccccccccccca│
+│a..............................................................................................a│
+│a.....eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee........................................................a│
+│a..............................................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Cyan, reversed
+d: fg Cyan, dim, reversed
+e: dim

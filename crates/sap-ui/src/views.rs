@@ -8,7 +8,9 @@
 mod library;
 mod picker;
 mod queue;
+mod sources;
 
 pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
-pub use picker::{FilePickerView, PickerOutcome, Places};
+pub use picker::{FilePickerView, PickerOutcome, Places, tilde};
 pub use queue::{QueueStyle, QueueView};
+pub use sources::SourcesView;

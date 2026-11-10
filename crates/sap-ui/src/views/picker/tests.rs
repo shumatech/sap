@@ -9,7 +9,7 @@ use ratatui::backend::TestBackend;
 use tempfile::TempDir;
 
 use super::*;
-use crate::keymap::KeyChord;
+use crate::keymap::{Key, KeyChord};
 use crate::snapshot;
 use crate::testing::World;
 use crate::widgets::Borders;
@@ -497,4 +497,23 @@ fn snapshot_the_path_prompt() {
         cursor.y,
         snapshot::describe(terminal.backend().buffer())
     ));
+}
+
+#[test]
+fn a_folder_key_while_typing_keeps_the_narrowing_and_moves() {
+    let home = Home::new();
+    let world = World::new();
+    let mut picker = home.picker(PickerPurpose::AddSource, None);
+    act(&mut picker, &[Action::QuickFind]);
+    typing(&mut picker, "pin");
+    picker.key(KeyChord::new(Key::Right), &world.ctx());
+    assert_eq!(picker.dir(), home.path("Music/Pink Floyd"), "→ goes in");
+
+    act(&mut picker, &[Action::QuickFind]);
+    typing(&mut picker, "an");
+    picker.key(KeyChord::new(Key::Backspace), &world.ctx());
+    assert_eq!(picker.find.query().value(), "a", "Backspace still deletes");
+    picker.key(KeyChord::new(Key::Left), &world.ctx());
+    assert_eq!(picker.dir(), home.path("Music"), "← goes up");
+    assert_eq!(highlighted(&picker), "Pink Floyd/");
 }

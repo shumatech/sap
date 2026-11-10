@@ -1,0 +1,218 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use std::time::Duration;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use sap_core::model::SourceId;
+
+use super::*;
+use crate::snapshot;
+use crate::testing::World;
+
+const DAY: Duration = Duration::from_hours(24);
+
+fn places() -> Places {
+    Places {
+        home: PathBuf::from("/home/u"),
+        music: Some(PathBuf::from("/home/u/Music")),
+    }
+}
+
+/// A source called `name` at `location`, scanned `days` ago, with `tracks`.
+fn source(id: i64, name: &str, location: &str, days: u32, tracks: u64, world: &World) -> SourceRow {
+    SourceRow {
+        id: SourceId(id),
+        kind: "folder".to_owned(),
+        name: name.to_owned(),
+        location: location.to_owned(),
+        artist_count: tracks / 30,
+        album_count: tracks / 12,
+        track_count: tracks,
+        hidden_count: 0,
+        size: tracks * 28_000_000,
+        last_scan: Some(world.wall - DAY * days),
+        status: SourceStatus::Ok,
+    }
+}
+
+/// The §3.9 mockup's four sources, the second being scanned.
+fn mockup() -> World {
+    let mut world = World::new();
+    let mut nas = source(
+        2,
+        "NAS Classical",
+        "/mnt/nas/music/Classical/Labels/Deutsche Grammophon Complete Edition",
+        9,
+        0,
+        &world,
+    );
+    nas.status = SourceStatus::Scanning;
+    let mut phone = source(3, "Phone copies", "/home/u/Phone/Music", 0, 1_204, &world);
+    phone.hidden_count = 1_150;
+    phone.last_scan = Some(world.wall - Duration::from_hours(3));
+    let mut bandcamp = source(
+        4,
+        "/home/u/Downloads/Bandcamp",
+        "/home/u/Downloads/Bandcamp",
+        30,
+        412,
+        &world,
+    );
+    bandcamp.status = SourceStatus::Missing;
+    world.library.sources = vec![
+        source(1, "/home/u/Music", "/home/u/Music", 2, 6_321, &world),
+        nas,
+        phone,
+        bandcamp,
+    ];
+    world.scans = vec![Scan {
+        source: SourceId(2),
+        name: "NAS Classical".to_owned(),
+        read: 1_840,
+        total: 4_800,
+    }];
+    world
+}
+
+fn draw(view: &mut SourcesView, world: &World, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal
+        .draw(|frame| view.render(frame, frame.area(), &world.ctx()))
+        .unwrap();
+    snapshot::describe(terminal.backend().buffer())
+}
+
+fn act(view: &mut SourcesView, world: &World, action: Action) -> Handled {
+    view.handle(action, &world.ctx())
+}
+
+#[test]
+fn snapshot_sources() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    let sources = draw(&mut view, &world, 96, 12);
+    let mut empty = World::new();
+    empty.library.sources.clear();
+    let mut first_run = SourcesView::new(places());
+    let first = draw(&mut first_run, &empty, 96, 7);
+    insta::assert_snapshot!(format!("sources\n{sources}\nfirst run\n{first}"));
+}
+
+#[test]
+fn first_run_offers_the_music_folder_only_if_there_is_one() {
+    let world = World::new();
+    let mut view = SourcesView::new(Places {
+        music: None,
+        ..places()
+    });
+    view.refresh(&world.ctx());
+    assert_eq!(view.entries(), [Entry::Add]);
+    let mut view = SourcesView::new(places());
+    view.refresh(&world.ctx());
+    assert_eq!(
+        view.entries(),
+        [Entry::Add, Entry::AddMusic(PathBuf::from("/home/u/Music"))]
+    );
+    // The music folder is offered only while there are no sources.
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    view.refresh(&world.ctx());
+    assert_eq!(view.entries().last(), Some(&Entry::Add));
+}
+
+#[test]
+fn enter_browses_a_source_or_adds_one() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    assert_eq!(
+        act(&mut view, &world, Action::Activate),
+        Handled::Intent(Intent::Browse("source=\"/home/u/Music\"".to_owned()))
+    );
+    act(&mut view, &world, Action::Bottom);
+    let add = Handled::Intent(Intent::OpenPicker(PickerRequest {
+        purpose: PickerPurpose::AddSource,
+        start: None,
+    }));
+    assert_eq!(
+        act(&mut view, &world, Action::Activate),
+        add,
+        "+ Add source…"
+    );
+    act(&mut view, &world, Action::Top);
+    assert_eq!(act(&mut view, &world, Action::AddSource), add, "a anywhere");
+
+    let first_run = World::new();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &first_run, Action::Down);
+    assert_eq!(
+        act(&mut view, &first_run, Action::Activate),
+        Handled::Intent(Intent::Picked {
+            purpose: PickerPurpose::AddSource,
+            path: PathBuf::from("/home/u/Music"),
+        }),
+        "+ Add ~/Music adds it at once"
+    );
+}
+
+#[test]
+fn rescan_keys_take_the_highlighted_source() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Down);
+    let rescan = |source, full| {
+        Handled::Intent(Intent::Rescan {
+            source: Some(SourceId(source)),
+            full,
+        })
+    };
+    assert_eq!(act(&mut view, &world, Action::Rescan), rescan(2, false));
+    assert_eq!(act(&mut view, &world, Action::FullRescan), rescan(2, true));
+    assert_eq!(
+        act(&mut view, &world, Action::RescanAll),
+        Handled::Intent(Intent::Rescan {
+            source: None,
+            full: false
+        })
+    );
+    assert_eq!(
+        act(&mut view, &world, Action::CancelScan),
+        Handled::Intent(Intent::CancelScan)
+    );
+    act(&mut view, &world, Action::Bottom);
+    assert_eq!(
+        act(&mut view, &world, Action::Rescan),
+        Handled::Consumed,
+        "+ Add source… has nothing to rescan"
+    );
+}
+
+#[test]
+fn the_cursor_stays_on_its_source_when_the_list_changes() {
+    let mut world = mockup();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    assert_eq!(view.selected_source(), Some(SourceId(3)));
+    world.library.sources.swap(0, 2);
+    world.library_version += 1;
+    view.refresh(&world.ctx());
+    assert_eq!(view.selected_source(), Some(SourceId(3)));
+    assert_eq!(view.list.cursor(), 0);
+}
+
+#[test]
+fn the_tab_bar_says_how_many_tracks_from_how_many_sources() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    view.refresh(&world.ctx());
+    assert_eq!(
+        view.status(&world.ctx()).as_deref(),
+        Some("6,787 tracks from 4 sources"),
+        "hidden copies aren't counted twice"
+    );
+    let mut empty = SourcesView::new(places());
+    empty.refresh(&World::new().ctx());
+    assert_eq!(empty.status(&World::new().ctx()), None);
+}

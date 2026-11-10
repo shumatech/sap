@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use sap_core::model::TrackId;
+use sap_core::model::{SourceId, TrackId};
 use sap_core::ports::{Browse, TrackSet};
 use sap_core::queue::{EntryId, Move, SortKey};
 
@@ -211,6 +211,18 @@ pub enum Intent {
         /// The directory or file chosen.
         path: PathBuf,
     },
+    /// Show the Library filtered by this (`source="~/Music"`). The screen gives the Library the
+    /// filter, and the app shows it.
+    Browse(String),
+    /// Scan a source again, or every source.
+    Rescan {
+        /// The source, or `None` for all.
+        source: Option<SourceId>,
+        /// Read every file again, not only new and changed ones.
+        full: bool,
+    },
+    /// Stop the scan under way and those waiting.
+    CancelScan,
     /// Save a filter the Library used to its history.
     RememberFilter(String),
     /// Add tracks to the queue, undoably.

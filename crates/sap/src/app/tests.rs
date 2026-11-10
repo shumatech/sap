@@ -676,5 +676,63 @@ fn picking_a_folder_adds_it_as_a_source() {
             merge: false,
         }]
     );
-    assert!(!harness.snapshot(80, 16).contains("Add source"), "closed");
+    assert!(
+        !harness.snapshot(80, 16).contains("Sources › Add source"),
+        "closed"
+    );
+}
+
+#[test]
+fn the_app_follows_scans_and_sends_the_sources_commands() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let progress = |read, total| sap_library::ScanProgress {
+        total,
+        read,
+        failed: 0,
+    };
+    harness.event(AppEvent::Library(LibraryEvent::ScanStarted {
+        source: music,
+        mode: sap_library::scanner::ScanMode::Incremental,
+    }));
+    assert_eq!(harness.app().state().scans[0].name, "Music");
+    harness.event(AppEvent::Library(LibraryEvent::ScanProgress {
+        source: music,
+        progress: progress(5, 20),
+    }));
+    let scan = &harness.app().state().scans[0];
+    assert_eq!((scan.read, scan.total), (5, 20));
+    harness.event(AppEvent::Library(LibraryEvent::ScanFinished {
+        source: music,
+        result: Ok(sap_library::ScanReport::default()),
+    }));
+    assert_eq!(harness.app().state().scans, []);
+
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    harness.keys("4 r F R x");
+    let mode = |full| {
+        if full {
+            sap_library::scanner::ScanMode::Full
+        } else {
+            sap_library::scanner::ScanMode::Incremental
+        }
+    };
+    assert_eq!(
+        harness.library_commands(),
+        [
+            sap_library::LibraryCommand::Rescan {
+                source: Some(music),
+                mode: mode(false),
+            },
+            sap_library::LibraryCommand::Rescan {
+                source: Some(music),
+                mode: mode(true),
+            },
+            sap_library::LibraryCommand::Rescan {
+                source: None,
+                mode: mode(false),
+            },
+            sap_library::LibraryCommand::Cancel,
+        ]
+    );
 }

@@ -3,10 +3,11 @@
 
 //! The pieces of the screen that take keys and draw themselves (DESIGN.md §4.4 `component`).
 
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use sap_core::model::SourceId;
 use sap_core::ports::LibraryRead;
 use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
@@ -26,6 +27,35 @@ pub enum Handled {
     Intent(Intent),
     /// Not its key: the screen handles it as a global key, if it is one.
     Ignored,
+}
+
+/// A scan under way, as the app follows it from the library service's events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scan {
+    /// The source.
+    pub source: SourceId,
+    /// Its display name.
+    pub name: String,
+    /// Files read so far.
+    pub read: usize,
+    /// Files to read, or 0 while that isn't known yet.
+    pub total: usize,
+}
+
+impl Scan {
+    /// How far it's got, 0–1, once the total is known.
+    #[must_use]
+    pub fn ratio(&self) -> Option<f64> {
+        #[expect(clippy::cast_precision_loss, reason = "a progress bar's ratio")]
+        (self.total > 0).then(|| self.read as f64 / self.total as f64)
+    }
+}
+
+/// Something the screen tells a view to do, outside of keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewCommand {
+    /// The Library: filter by this (Sources' `⏎` on a source).
+    Filter(String),
 }
 
 /// The UI settings and state the app keeps (preferences and session), read by the screen.
@@ -76,6 +106,10 @@ pub struct ViewCtx<'a> {
     pub art: Option<&'a ArtPainter<'a>>,
     /// The time, from the app's clock: what a wait such as the filter bar's pause counts from.
     pub now: Instant,
+    /// The date and time, from the app's clock, for *scanned 2 days ago*.
+    pub wall: SystemTime,
+    /// The scans under way.
+    pub scans: &'a [Scan],
 }
 
 /// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.
@@ -102,6 +136,14 @@ pub trait Component {
 
     /// Time passed: does what's due by `ctx.now`, whether it's shown or not.
     fn wake(&mut self, _ctx: &ViewCtx<'_>) {}
+
+    /// Something to do that didn't come from a key.
+    fn command(&mut self, _command: ViewCommand) {}
+
+    /// What the tab bar's status area says while it's shown and no scan is under way.
+    fn status(&self, _ctx: &ViewCtx<'_>) -> Option<String> {
+        None
+    }
 
     /// The help bar's items while it has focus.
     fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {

@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use sap_core::filter::TermKind;
 use sap_core::model::{
@@ -18,7 +18,7 @@ use sap_core::ports::{
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 
-use crate::component::{UiState, ViewCtx};
+use crate::component::{Scan, UiState, ViewCtx};
 use crate::keymap::Keymap;
 use crate::theme::{Icons, Theme};
 
@@ -54,6 +54,8 @@ pub(crate) struct FakeLibrary {
     pub(crate) reads: Cell<usize>,
     /// The filters remembered, newest first.
     pub(crate) history: Vec<String>,
+    /// The sources, in priority order.
+    pub(crate) sources: Vec<SourceRow>,
 }
 
 /// The format of the mockups' tracks.
@@ -297,7 +299,7 @@ fn sort_name(name: &str) -> String {
 impl LibraryRead for FakeLibrary {
     fn sources(&self) -> Result<Vec<SourceRow>, LibraryError> {
         self.read()?;
-        Ok(Vec::new())
+        Ok(self.sources.clone())
     }
 
     fn artists(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
@@ -451,6 +453,10 @@ pub(crate) struct World {
     pub(crate) library_version: u64,
     /// The time views see.
     pub(crate) now: Instant,
+    /// The date and time views see.
+    pub(crate) wall: SystemTime,
+    /// The scans under way.
+    pub(crate) scans: Vec<Scan>,
 }
 
 impl World {
@@ -465,6 +471,8 @@ impl World {
             library: FakeLibrary::default(),
             library_version: 0,
             now: Instant::now(),
+            wall: SystemTime::UNIX_EPOCH + Duration::from_hours(500_000),
+            scans: Vec::new(),
         }
     }
 
@@ -530,6 +538,8 @@ impl World {
             ui: &self.ui,
             art: None,
             now: self.now,
+            wall: self.wall,
+            scans: &self.scans,
         }
     }
 }

@@ -71,7 +71,7 @@ fn global_keys_become_intents_in_both_display_modes() {
                     "{key} in {mode:?}, inline {inline}"
                 );
             }
-            assert_eq!(press(&mut screen, &world, "? x f5"), [], "not global");
+            assert_eq!(press(&mut screen, &world, "? f5 f6"), [], "not global");
         }
     }
 }
@@ -540,4 +540,52 @@ fn opening_a_playlist_starts_where_the_picker_was_left() {
     );
     open(&mut screen);
     assert_eq!(dir(&screen), home.path().join("Downloads/Archive"));
+}
+
+#[test]
+fn enter_on_a_source_shows_the_library_filtered_to_it() {
+    let mut world = World::new();
+    world.library = crate::testing::FakeLibrary::mockup();
+    world.library.sources = vec![sap_core::model::SourceRow {
+        id: sap_core::model::SourceId(1),
+        kind: "folder".to_owned(),
+        name: "/music".to_owned(),
+        location: "/music".to_owned(),
+        artist_count: 0,
+        album_count: 0,
+        track_count: 0,
+        hidden_count: 0,
+        size: 0,
+        last_scan: None,
+        status: sap_core::model::SourceStatus::Ok,
+    }];
+    world.ui.mode = ManagerMode::Sources;
+    let mut screen = Screen::new();
+    assert_eq!(
+        press(&mut screen, &world, "enter"),
+        [Intent::Show(ManagerMode::Library)]
+    );
+    world.ui.mode = ManagerMode::Library;
+    let shown = render(&mut screen, &world, 100, 16);
+    assert!(shown.contains("Filter ▏source=\"/music\""), "{shown}");
+}
+
+#[test]
+fn the_tab_bar_shows_a_scan_under_way_over_the_views_status() {
+    let mut world = World::new();
+    world.ui.mode = ManagerMode::Library;
+    world.scans = vec![crate::component::Scan {
+        source: sap_core::model::SourceId(1),
+        name: "/home/u/Music".to_owned(),
+        read: 21,
+        total: 50,
+    }];
+    let mut screen = Screen::new();
+    screen.set_places(Places {
+        home: "/home/u".into(),
+        music: None,
+    });
+    let shown = render(&mut screen, &world, 100, 12);
+    assert!(shown.contains("⟳ ~/Music"), "{shown}");
+    assert!(shown.contains("42%"), "{shown}");
 }

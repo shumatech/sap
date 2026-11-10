@@ -37,6 +37,8 @@ pub enum TabStatus<'a> {
         /// 0–1, if known.
         ratio: Option<f64>,
     },
+    /// Quiet text, such as Sources' totals.
+    Text(&'a str),
     /// A toast (shown for a few seconds, over any scan).
     Toast {
         /// The message.
@@ -153,7 +155,7 @@ impl<'a> TabBar<'a> {
                 };
                 width(self.icons.scanning) + 1 + width(label) + bar
             }
-            TabStatus::Toast { text, .. } => width(text),
+            TabStatus::Toast { text, .. } | TabStatus::Text(text) => width(text),
         };
         u16::try_from(cells).unwrap_or(u16::MAX)
     }
@@ -162,6 +164,11 @@ impl<'a> TabBar<'a> {
         let style = self.theme.style(StyleKey::TabStatus);
         match self.status {
             TabStatus::None => {}
+            TabStatus::Text(text) => {
+                let text = ellipsize_end(text, usize::from(area.width));
+                let x = area.right() - u16::try_from(width(&text)).unwrap_or(area.width);
+                buf.set_stringn(x, area.y, &text, usize::from(area.width), style);
+            }
             TabStatus::Toast { text, error } => {
                 let key = if error {
                     StyleKey::ToastError

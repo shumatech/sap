@@ -21,12 +21,13 @@ use ratatui::Frame;
 use ratatui::layout::{Rect, Size};
 use sap_core::model::ArtKey;
 
-use crate::component::{Component, Handled, UiState, ViewCtx};
+use crate::component::{Component, Handled, UiState, ViewCommand, ViewCtx};
 use crate::intent::{Intent, ManagerMode, PickerPurpose, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
-use crate::views::{FilePickerView, LibraryView, PickerOutcome, Places, QueueView};
+use crate::views::tilde;
+use crate::views::{FilePickerView, LibraryView, PickerOutcome, Places, QueueView, SourcesView};
 use crate::widgets::{
-    HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar,
+    HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar, TabStatus,
 };
 
 /// The fewest rows the manager area is shown with (§3.13).
@@ -145,7 +146,8 @@ impl Screen {
                 match mode {
                     ManagerMode::Library => Box::new(LibraryView::default()),
                     ManagerMode::Queue => Box::new(QueueView::new()),
-                    _ => Box::new(EmptyView::new(mode)),
+                    ManagerMode::Sources => Box::new(SourcesView::new(Places::default())),
+                    ManagerMode::Playlists => Box::new(EmptyView::new(mode)),
                 }
             }),
             picker: None,
@@ -286,6 +288,10 @@ impl Screen {
                 self.open_picker(mode, request);
                 None
             }
+            Handled::Intent(Intent::Browse(filter)) => {
+                self.views[ManagerMode::Library.index()].command(ViewCommand::Filter(filter));
+                Some(Intent::Show(ManagerMode::Library))
+            }
             Handled::Intent(intent) => Some(intent),
             Handled::Consumed | Handled::Ignored => None,
         }
@@ -330,7 +336,10 @@ impl Screen {
         let crumb = self
             .picker(ctx.ui.mode)
             .map(|picker| picker.purpose().label());
-        render_tabs(frame, tabs, crumb, ctx);
+        let home = self.places.home.clone();
+        let shown = self.shown(ctx.ui.mode);
+        let status = shown.status(ctx);
+        render_tabs(frame, tabs, crumb, status.as_deref(), &home, ctx);
         let shown = self.shown(ctx.ui.mode);
         shown.render(frame, manager, ctx);
         let help = arranged.help.then(|| shown.help(ctx));
@@ -394,7 +403,16 @@ pub(crate) fn key_label_in(ctx: &ViewCtx<'_>, context: KeyContext, action: Actio
         .unwrap_or_default()
 }
 
-fn render_tabs(frame: &mut Frame<'_>, area: Rect, crumb: Option<&str>, ctx: &ViewCtx<'_>) {
+/// The tab bar: the modes (or the picker's breadcrumb), then the scan under way, or else the
+/// shown view's `status`.
+fn render_tabs(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    crumb: Option<&str>,
+    status: Option<&str>,
+    home: &Path,
+    ctx: &ViewCtx<'_>,
+) {
     let keys = [
         Action::ShowLibrary,
         Action::ShowQueue,
@@ -410,8 +428,19 @@ fn render_tabs(frame: &mut Frame<'_>, area: Rect, crumb: Option<&str>, ctx: &Vie
             name: mode.name(),
         })
         .collect();
+    let scan = ctx.scans.first();
+    let label = scan.map(|scan| tilde(Path::new(&scan.name), home));
+    let status = match (scan, &label, status) {
+        (Some(scan), Some(label), _) => TabStatus::Scan {
+            label,
+            ratio: scan.ratio(),
+        },
+        (_, _, Some(text)) => TabStatus::Text(text),
+        _ => TabStatus::None,
+    };
     let bar = TabBar::new(&tabs, ctx.ui.mode.index(), ctx.theme, ctx.icons)
         .breadcrumb(crumb)
+        .status(status)
         .progress_style(ctx.ui.progress);
     frame.render_widget(bar, area);
 }
