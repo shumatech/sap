@@ -12,7 +12,7 @@ use sap_core::model::{
     SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Totals, TrackSet,
+    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
 };
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
@@ -371,6 +371,19 @@ impl LibraryRead for FakeLibrary {
                 }
             })
             .collect())
+    }
+
+    fn locate(&self, id: TrackId) -> Result<Option<Located>, LibraryError> {
+        self.read()?;
+        Ok(self
+            .tracks
+            .iter()
+            .find(|track| track.row.id == id)
+            .map(|track| Located {
+                album_artist: self.album(track.album).artist,
+                album: track.album,
+                artists: track.artists.clone(),
+            }))
     }
 
     fn totals(

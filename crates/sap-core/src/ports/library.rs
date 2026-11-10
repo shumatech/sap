@@ -84,6 +84,17 @@ pub struct Totals {
     pub duration: Duration,
 }
 
+/// Where a track is in the Library, for revealing it (`c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    /// The artist its album is under.
+    pub album_artist: ArtistId,
+    /// Its album.
+    pub album: AlbumId,
+    /// The artists credited on it, in tag order, for the track-artist view.
+    pub artists: Vec<ArtistId>,
+}
+
 /// Reads the library. Implemented by `sap-library` over a read-only database connection, and
 /// faked in tests. Every list comes back sorted for display.
 pub trait LibraryRead {
@@ -122,6 +133,13 @@ pub trait LibraryRead {
     ///
     /// The library can't be read.
     fn tracks(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Track>, LibraryError>;
+
+    /// Where `track` is, or `None` if it isn't in the library.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError>;
 
     /// Totals for an Artists entry, counting artists as `view` does.
     ///

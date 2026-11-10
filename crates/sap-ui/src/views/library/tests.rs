@@ -359,7 +359,7 @@ fn focus_moves_between_the_panes() {
         assert_eq!(act(&mut view, &world, &[action]), Handled::Consumed);
         assert_eq!(view.context(), context, "after {action:?}");
     }
-    assert_eq!(act(&mut view, &world, &[Action::Append]), Handled::Ignored);
+    assert_eq!(act(&mut view, &world, &[Action::Delete]), Handled::Ignored);
 }
 
 #[test]
@@ -551,4 +551,236 @@ fn tracks_without_credited_artists_still_show_under_all_artists() {
     let lines = text(&mut view, &world, 100, 12).join("\n");
     assert!(!lines.contains("empty"), "{lines}");
     assert!(lines.contains("Tom Sawyer"), "{lines}");
+}
+
+/// The intent `action` asks for.
+fn intent(view: &mut LibraryView, world: &World, action: Action) -> Intent {
+    match act(view, world, &[action]) {
+        Handled::Intent(intent) => intent,
+        other => panic!("{action:?}: {other:?}"),
+    }
+}
+
+fn tracks(set: TrackSet) -> LibraryTracks {
+    LibraryTracks {
+        set,
+        browse: Browse::default(),
+    }
+}
+
+#[test]
+fn enter_and_add_keys_take_the_focused_entry() {
+    let world = world();
+    let mut view = LibraryView::default();
+    select(
+        &mut view,
+        &world,
+        (
+            "Pink Floyd",
+            Some("Wish You Were Here"),
+            Some("Have a Cigar"),
+        ),
+    );
+    let floyd = view.artists.selected().unwrap().id;
+    let wish = view.albums.selected().unwrap().id;
+    let cigar = view.tracks.selected().unwrap().id;
+    let everything = TrackSet::AllAlbums(ArtistScope::AlbumArtist(floyd));
+
+    view.focus = LibraryPane::Artists;
+    assert_eq!(
+        intent(&mut view, &world, Action::Activate),
+        Intent::Play {
+            tracks: tracks(everything.clone()),
+            at: Where::End,
+            from: None,
+        },
+        "an artist: all their tracks"
+    );
+    for (action, at) in [
+        (Action::Append, Where::End),
+        (Action::Prepend, Where::Start),
+        (Action::PlayNext, Where::Next),
+    ] {
+        assert_eq!(
+            intent(&mut view, &world, action),
+            Intent::Enqueue {
+                tracks: tracks(everything.clone()),
+                at,
+            },
+            "{action:?}"
+        );
+    }
+
+    view.focus = LibraryPane::Albums;
+    let album = TrackSet::Album {
+        album: wish,
+        artist: ArtistScope::AlbumArtist(floyd),
+    };
+    assert_eq!(
+        intent(&mut view, &world, Action::Append),
+        Intent::Enqueue {
+            tracks: tracks(album),
+            at: Where::End,
+        },
+        "an album: its tracks"
+    );
+    view.focus = LibraryPane::Tracks;
+    assert_eq!(
+        intent(&mut view, &world, Action::Append),
+        Intent::Enqueue {
+            tracks: tracks(TrackSet::Tracks(vec![cigar])),
+            at: Where::End,
+        },
+        "a track: itself"
+    );
+
+    // The *All* entries: everything in scope.
+    view.focus = LibraryPane::Albums;
+    act(&mut view, &world, &[Action::Top]);
+    assert_eq!(
+        intent(&mut view, &world, Action::Append),
+        Intent::Enqueue {
+            tracks: tracks(everything),
+            at: Where::End,
+        },
+        "All albums"
+    );
+    view.focus = LibraryPane::Artists;
+    act(&mut view, &world, &[Action::Top]);
+    assert_eq!(
+        intent(&mut view, &world, Action::Append),
+        Intent::Enqueue {
+            tracks: tracks(TrackSet::AllAlbums(ArtistScope::All)),
+            at: Where::End,
+        },
+        "All artists"
+    );
+}
+
+#[test]
+fn library_enter_says_where_enter_puts_the_tracks() {
+    let world = world();
+    let view_with = |enter| {
+        let mut view = LibraryView::new(LibraryOptions {
+            enter,
+            all_copies: true,
+            ..LibraryOptions::default()
+        });
+        select(
+            &mut view,
+            &world,
+            ("Rush", Some("Moving Pictures"), Some("YYZ")),
+        );
+        view
+    };
+    let mut view = view_with(Enter::Replace);
+    let rush = view.artists.selected().unwrap().id;
+    let pictures = view.albums.selected().unwrap().id;
+    let yyz = view.tracks.selected().unwrap().id;
+    let album = TrackSet::Album {
+        album: pictures,
+        artist: ArtistScope::AlbumArtist(rush),
+    };
+    let every_copy = |set| LibraryTracks {
+        set,
+        browse: Browse {
+            all_copies: true,
+            ..Browse::default()
+        },
+    };
+    view.focus = LibraryPane::Tracks;
+    assert_eq!(
+        intent(&mut view, &world, Action::Activate),
+        Intent::Play {
+            tracks: every_copy(album.clone()),
+            at: Where::Replace,
+            from: Some(yyz),
+        },
+        "a track brings its pane, and plays from itself"
+    );
+    view.focus = LibraryPane::Albums;
+    assert_eq!(
+        intent(&mut view, &world, Action::Activate),
+        Intent::Play {
+            tracks: every_copy(album),
+            at: Where::Replace,
+            from: None,
+        }
+    );
+
+    let mut view = view_with(Enter::Next);
+    view.focus = LibraryPane::Tracks;
+    assert_eq!(
+        intent(&mut view, &world, Action::Activate),
+        Intent::Play {
+            tracks: every_copy(TrackSet::Tracks(vec![yyz])),
+            at: Where::Next,
+            from: None,
+        }
+    );
+}
+
+#[test]
+fn nothing_is_played_from_an_unreadable_library() {
+    let mut world = world();
+    world.library.fail = true;
+    let mut view = LibraryView::default();
+    for action in [
+        Action::Activate,
+        Action::Append,
+        Action::Prepend,
+        Action::PlayNext,
+        Action::Reveal,
+    ] {
+        assert_eq!(
+            act(&mut view, &world, &[action]),
+            Handled::Ignored,
+            "{action:?}"
+        );
+    }
+}
+
+#[test]
+fn c_reveals_the_playing_track() {
+    let mut world = world();
+    let mut view = LibraryView::default();
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(
+        act(&mut view, &world, &[Action::Reveal]),
+        Handled::Consumed,
+        "nothing playing: nothing to do"
+    );
+    assert_eq!(view.focus(), LibraryPane::Artists);
+
+    play(&mut world, "Get Lucky");
+    act(&mut view, &world, &[Action::Reveal]);
+    assert_eq!(view.focus(), LibraryPane::Tracks);
+    assert_eq!(artist(&view), Some("Daft Punk"));
+    assert_eq!(album(&view), Some("Random Access Memories"));
+    assert_eq!(track(&view), Some("Get Lucky"));
+
+    // In the track-artist view, the credited artist.
+    let mut view = LibraryView::new(LibraryOptions {
+        artists: ArtistView::Track,
+        ..LibraryOptions::default()
+    });
+    act(&mut view, &world, &[Action::Reveal]);
+    assert_eq!(artist(&view), Some("Daft Punk feat. Pharrell Williams"));
+    assert_eq!(album(&view), Some("Random Access Memories"));
+    assert_eq!(track(&view), Some("Get Lucky"));
+}
+
+#[test]
+fn a_revealed_track_whose_artist_isnt_listed_is_found_under_all_artists() {
+    let mut world = world();
+    play(&mut world, "Tom Sawyer");
+    world.library.uncredit();
+    let mut view = LibraryView::new(LibraryOptions {
+        artists: ArtistView::Track,
+        ..LibraryOptions::default()
+    });
+    act(&mut view, &world, &[Action::Reveal]);
+    assert_eq!(artist(&view), None, "All artists");
+    assert_eq!(album(&view), Some("Moving Pictures"));
+    assert_eq!(track(&view), Some("Tom Sawyer"));
 }

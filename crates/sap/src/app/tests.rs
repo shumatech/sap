@@ -19,6 +19,8 @@ use super::*;
 use crate::config::{self, Binding, Config};
 use crate::harness::AppHarness;
 
+mod library;
+
 fn track(title: &str, seconds: u64) -> Track {
     let mut track = Track::untagged(
         Locator::File(format!("/music/Rush/Moving Pictures/{title}.flac").into()),
@@ -631,12 +633,14 @@ fn the_config_sets_up_the_library_view() {
     let mut config = Config::default();
     config.library.artists = config::ArtistsView::Track;
     config.library.duplicates = config::Duplicates::All;
+    config.library.enter = config::Enter::Next;
     let settings = Settings::new(&config, Path::new("/nonexistent"), None);
     assert_eq!(
         settings.library,
         sap_ui::views::LibraryOptions {
             artists: sap_core::ports::ArtistView::Track,
             all_copies: true,
+            enter: sap_ui::views::Enter::Next,
         }
     );
     let mut harness = AppHarness::with_config(&config);

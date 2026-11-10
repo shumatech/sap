@@ -605,12 +605,13 @@ fn help_bars_show_the_bound_keys() {
     );
     assert_eq!(
         bar(&keymap, KeyContext::LibraryAlbums, short),
-        "↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  v view  d delete  \
-         ? help"
+        "↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  v view  \
+         d delete  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),
-        "↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help"
+        "↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  \
+         c reveal  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::QuickFindInput, short),
@@ -619,7 +620,7 @@ fn help_bars_show_the_bound_keys() {
     assert_eq!(
         bar(&keymap, KeyContext::Queue, LabelStyle::Ascii),
         "Up Down move  Ctrl-Up Ctrl-Down select  Alt-Up Alt-Down move items  Enter play  \
-         d remove  s sort  w save  u undo  ? help"
+         d remove  s sort  w save  u undo  c reveal  ? help"
     );
     // Every item has its keys by default.
     for &context in KeyContext::ALL {

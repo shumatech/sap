@@ -61,6 +61,7 @@ const LIBRARY: &[Spec] = &[
     item(&[Action::Prepend], "prepend", 3),
     item(&[Action::PlayNext], "play next", 5),
     item(&[Action::QuickFind], "find", 4),
+    item(&[Action::Reveal], "reveal", 3),
     item(&[Action::CycleView], "view", 2),
     item(&[Action::Delete], "delete", 1),
     HELP,
@@ -75,6 +76,7 @@ const QUEUE: &[Spec] = &[
     item(&[Action::Sort], "sort", 3),
     item(&[Action::SaveQueue], "save", 2),
     item(&[Action::Undo], "undo", 4),
+    item(&[Action::Reveal], "reveal", 1),
     HELP,
 ];
 

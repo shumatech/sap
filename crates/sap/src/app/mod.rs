@@ -251,7 +251,8 @@ impl App {
                 };
                 let intent = self.screen.key(chord, &ctx);
                 intent.map_or_else(Vec::new, |intent| {
-                    self.executor.execute(intent, &mut self.state)
+                    self.executor
+                        .execute(intent, self.library.as_ref(), &mut self.state)
                 })
             }
             AppEvent::Player(event) => {

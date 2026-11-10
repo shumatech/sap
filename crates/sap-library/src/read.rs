@@ -12,14 +12,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::types::Value;
-use rusqlite::{Connection, OpenFlags, Row, params_from_iter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Row, params_from_iter};
 use sap_core::dedup::normalize;
 use sap_core::model::{
     AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, Locator, MusicBrainzIds, ReplayGain,
     SourceId, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Totals, TrackSet,
+    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
 };
 use sap_core::text::{SortKey, without_article};
 
@@ -261,6 +261,32 @@ impl ReadConn {
         Ok(())
     }
 
+    fn located(&self, track: TrackId) -> Result<Option<Located>, DbError> {
+        let found = self
+            .conn
+            .prepare_cached(
+                "SELECT al.artist_id, al.id FROM tracks t JOIN albums al ON al.id = t.album_id \
+                 WHERE t.id = ?1",
+            )?
+            .query_row([track.0], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((album_artist, album)) = found else {
+            return Ok(None);
+        };
+        let artists = self
+            .conn
+            .prepare_cached(
+                "SELECT artist_id FROM track_artists WHERE track_id = ?1 ORDER BY position",
+            )?
+            .query_map([track.0], |row| row.get(0).map(ArtistId))?
+            .collect::<Result<_, _>>()?;
+        Ok(Some(Located {
+            album_artist: ArtistId(album_artist),
+            album: AlbumId(album),
+            artists,
+        }))
+    }
+
     fn totals_of(
         &self,
         view: ArtistView,
@@ -320,6 +346,10 @@ impl LibraryRead for ReadConn {
     fn tracks(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Track>, LibraryError> {
         let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
         Ok(fetched.into_iter().map(|f| f.track).collect())
+    }
+
+    fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError> {
+        self.located(track).map_err(LibraryError::new)
     }
 
     fn totals(

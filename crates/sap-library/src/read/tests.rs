@@ -4,7 +4,7 @@
 use sap_core::model::{BitrateMode, Codec, SourceStatus};
 
 use super::*;
-use crate::fixture::{LibraryFixture, track};
+use crate::fixture::{LibraryFixture, VARIOUS_ARTISTS, track};
 
 /// No filter, as a constant.
 const NO_FILTER: sap_core::filter::Query = sap_core::filter::Query {
@@ -640,4 +640,46 @@ fn accents_and_case_are_folded_when_sorting() {
             "Zappa"
         ]
     );
+}
+
+#[test]
+fn locate_finds_a_tracks_album_and_artists() {
+    let library = Library::new();
+    let id = |title: &str| {
+        library
+            .reader
+            .tracks(&TrackSet::AllAlbums(ArtistScope::All), &ALL)
+            .unwrap()
+            .into_iter()
+            .find(|track| track.title.as_deref() == Some(title))
+            .and_then(|track| track.id)
+            .unwrap()
+    };
+    let locate = |track: TrackId| library.reader.locate(track).unwrap().unwrap();
+
+    let who = library.artist("The Who");
+    assert_eq!(
+        locate(library.overture),
+        Located {
+            album_artist: who,
+            album: library.album("Tommy"),
+            artists: vec![who],
+        },
+        "no album artist tag: the track artist"
+    );
+    let lucky = locate(id("Get Lucky"));
+    assert_eq!(lucky.album_artist, library.artist("Daft Punk"));
+    assert_eq!(lucky.album, library.album("Random Access Memories"));
+    assert_eq!(
+        lucky.artists,
+        [
+            library.artist("Daft Punk"),
+            library.artist("Pharrell Williams")
+        ]
+    );
+    let happy = locate(id("Happy"));
+    assert_eq!(happy.album_artist, library.artist(VARIOUS_ARTISTS));
+    assert_eq!(happy.artists, [library.artist("Pharrell Williams")]);
+
+    assert_eq!(library.reader.locate(TrackId(9999)).unwrap(), None);
 }

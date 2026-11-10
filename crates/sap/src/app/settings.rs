@@ -9,7 +9,7 @@ use sap_core::ports::ArtistView;
 use sap_ui::component::UiState;
 use sap_ui::keymap::{Keymap, LabelStyle, Preset};
 use sap_ui::theme::{IconSet, Icons, Theme, no_color};
-use sap_ui::views::LibraryOptions;
+use sap_ui::views::{Enter, LibraryOptions};
 use sap_ui::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 use crate::config::{self, Config};
@@ -93,6 +93,11 @@ impl Settings {
                 config::ArtistsView::Track => ArtistView::Track,
             },
             all_copies: config.library.duplicates == config::Duplicates::All,
+            enter: match config.library.enter {
+                config::Enter::Append => Enter::Append,
+                config::Enter::Replace => Enter::Replace,
+                config::Enter::Next => Enter::Next,
+            },
         };
         Self {
             keymap,

@@ -10,9 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
+use sap_core::model::TrackId;
+use sap_core::ports::{LibraryError, LibraryRead};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
-use sap_ui::intent::{Intent, QueueEdit, QueueSelect, QueueSort, Transport};
+use sap_ui::intent::{Intent, LibraryTracks, QueueEdit, QueueSelect, QueueSort, Transport, Where};
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
@@ -142,12 +144,40 @@ impl IntentExecutor {
             .on_event(event, &mut state.queue, state.ui.repeat)
     }
 
-    /// Carries out `intent`, returning what the terminal has to do.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "intents to come carry tracks the executor moves into commands"
-    )]
-    pub fn execute(&mut self, intent: Intent, state: &mut AppState) -> Vec<Effect> {
+    /// Adds `tracks`, read from `library`, to the queue at `at`; the entries added are the
+    /// answer.
+    fn enqueue(
+        &mut self,
+        tracks: &LibraryTracks,
+        at: Where,
+        library: &dyn LibraryRead,
+        state: &mut AppState,
+    ) -> Result<Vec<(EntryId, Option<TrackId>)>, LibraryError> {
+        let read = library.tracks(&tracks.set, &tracks.browse)?;
+        if read.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<Option<TrackId>> = read.iter().map(|track| track.id).collect();
+        let read = read.into_iter().map(Arc::new).collect();
+        let op = match at {
+            Where::End => QueueOp::Append(read),
+            Where::Start => QueueOp::Prepend(read),
+            Where::Next => QueueOp::InsertNext(read),
+            Where::Replace => QueueOp::Replace(read),
+        };
+        let entries = state.queue.apply(op);
+        self.playback.refresh_next(&state.queue, state.ui.repeat);
+        Ok(entries.into_iter().zip(ids).collect())
+    }
+
+    /// Carries out `intent`, reading tracks from `library`, and returns what the terminal has
+    /// to do.
+    pub fn execute(
+        &mut self,
+        intent: Intent,
+        library: &dyn LibraryRead,
+        state: &mut AppState,
+    ) -> Vec<Effect> {
         match intent {
             Intent::Quit => {
                 state.quit = true;
@@ -218,6 +248,28 @@ impl IntentExecutor {
             }
             Intent::PlayEntry(entry) => {
                 self.play(entry, state);
+                Vec::new()
+            }
+            Intent::Enqueue { tracks, at } => {
+                if let Err(error) = self.enqueue(&tracks, at, library, state) {
+                    // Toasts arrive with step 39.
+                    tracing::warn!("can't read the tracks to add: {error}");
+                }
+                Vec::new()
+            }
+            Intent::Play { tracks, at, from } => {
+                match self.enqueue(&tracks, at, library, state) {
+                    Ok(added) => {
+                        let start = added
+                            .iter()
+                            .find(|(_, track)| from.is_some() && *track == from)
+                            .or_else(|| added.first());
+                        if let Some(&(entry, _)) = start {
+                            self.play(entry, state);
+                        }
+                    }
+                    Err(error) => tracing::warn!("can't read the tracks to play: {error}"),
+                }
                 Vec::new()
             }
         }

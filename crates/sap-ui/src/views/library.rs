@@ -18,6 +18,10 @@
 //! cursor on its first album, a new album the Tracks cursor on its first track. When
 //! [`ViewCtx::library_version`] changes, everything is read again, each cursor staying on its
 //! entry if it's still there.
+//!
+//! `⏎` plays the focused pane's entry, and `a` `A` `i` add it to the queue: an artist (or *All
+//! artists*) brings all its tracks, an album (or *All albums*) its tracks, a track itself. `c`
+//! reveals the playing track.
 
 mod rows;
 #[cfg(test)]
@@ -34,7 +38,7 @@ use sap_core::text::{count_noun, width};
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
 use crate::component::{Component, Handled, ViewCtx};
-use crate::intent::{Intent, ManagerMode};
+use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
 use crate::keymap::{Action, KeyContext};
 use crate::screen::{key_label, key_label_in};
 use crate::theme::StyleKey;
@@ -72,6 +76,18 @@ impl LibraryPane {
     }
 }
 
+/// What `⏎` does in the Library (`library.enter`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Enter {
+    /// Add to the end of the queue and play.
+    #[default]
+    Append,
+    /// Replace the queue and play. A track brings the rest of its pane, and plays from itself.
+    Replace,
+    /// Add after the current track and play.
+    Next,
+}
+
 /// How the Library starts, from the config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LibraryOptions {
@@ -79,6 +95,8 @@ pub struct LibraryOptions {
     pub artists: ArtistView,
     /// Every copy of a duplicate track (`library.duplicates = "all"`).
     pub all_copies: bool,
+    /// What `⏎` does (`library.enter`).
+    pub enter: Enter,
 }
 
 /// A row with an id, so a pane's cursor can stay on it when the rows are read again.
@@ -115,6 +133,8 @@ enum Reload<Id> {
     First,
     /// The same entry if it's still there (`None`: the pinned one), else the first.
     Keep(Option<Id>),
+    /// This entry if it's there, else the pinned one (or the first, with none).
+    Reveal(Id),
 }
 
 /// One pane: its rows as last read, the cursor, and its style.
@@ -183,14 +203,16 @@ impl<T: Keyed> PaneState<T> {
         let cursor = match reload {
             Reload::First => first,
             Reload::Keep(None) => 0,
-            Reload::Keep(Some(id)) => self
-                .rows()
-                .iter()
-                .position(|row| row.key() == id)
-                .map_or(first, |index| index + offset),
+            Reload::Keep(Some(id)) => self.position_of(id).map_or(first, |index| index + offset),
+            Reload::Reveal(id) => self.position_of(id).map_or(0, |index| index + offset),
         };
         let len = self.len();
         self.list.select(cursor, len);
+    }
+
+    /// Where the row `id` is among the rows, the pinned one not counted.
+    fn position_of(&self, id: T::Id) -> Option<usize> {
+        self.rows().iter().position(|row| row.key() == id)
     }
 
     /// Moves the cursor for `action`, if it's a move; whether it did is the answer.
@@ -225,6 +247,7 @@ impl<T: Keyed> PaneState<T> {
 #[derive(Debug)]
 pub struct LibraryView {
     artist_view: ArtistView,
+    enter: Enter,
     browse: Browse,
     focus: LibraryPane,
     artists: PaneState<ArtistRow>,
@@ -244,6 +267,7 @@ impl LibraryView {
     pub fn new(options: LibraryOptions) -> Self {
         Self {
             artist_view: options.artists,
+            enter: options.enter,
             browse: Browse {
                 all_copies: options.all_copies,
                 ..Browse::default()
@@ -308,6 +332,86 @@ impl LibraryView {
             },
             None => TrackSet::AllAlbums(artist),
         }
+    }
+
+    /// The tracks the focused pane's entry stands for: an Artists entry's albums, an Albums
+    /// entry's tracks, or the track. `None` on an empty Tracks pane.
+    fn highlighted(&self) -> Option<TrackSet> {
+        match self.focus {
+            LibraryPane::Artists => Some(TrackSet::AllAlbums(self.artist_scope())),
+            LibraryPane::Albums => Some(self.track_set()),
+            LibraryPane::Tracks => self
+                .tracks
+                .selected()
+                .map(|track| TrackSet::Tracks(vec![track.id])),
+        }
+    }
+
+    /// `set`, as the view browses.
+    fn library_tracks(&self, set: TrackSet) -> LibraryTracks {
+        LibraryTracks {
+            set,
+            browse: self.browse.clone(),
+        }
+    }
+
+    /// `a` `A` `i`: the focused entry's tracks to the queue.
+    fn enqueue(&self, at: Where) -> Option<Intent> {
+        let set = self.highlighted()?;
+        Some(Intent::Enqueue {
+            tracks: self.library_tracks(set),
+            at,
+        })
+    }
+
+    /// `⏎`: the focused entry's tracks to the queue as `library.enter` says, playing them. To
+    /// replace the queue, a track brings its whole pane and plays from itself.
+    fn play(&self) -> Option<Intent> {
+        let at = match self.enter {
+            Enter::Append => Where::End,
+            Enter::Replace => Where::Replace,
+            Enter::Next => Where::Next,
+        };
+        let (set, from) = match (self.enter, self.focus, self.tracks.selected()) {
+            (Enter::Replace, LibraryPane::Tracks, Some(track)) => {
+                (self.track_set(), Some(track.id))
+            }
+            _ => (self.highlighted()?, None),
+        };
+        Some(Intent::Play {
+            tracks: self.library_tracks(set),
+            at,
+            from,
+        })
+    }
+
+    /// `c`: selects the playing track, its album and artist, and focuses the Tracks pane. In
+    /// the track-artist view the artist is the first credited one listed. What isn't listed
+    /// (the filter hides it, say) leaves its pane on the *All* entry.
+    fn reveal(&mut self, ctx: &ViewCtx<'_>) {
+        let Some(track) = playing_track(ctx) else {
+            return;
+        };
+        let Ok(Some(located)) = ctx.library.locate(track) else {
+            return;
+        };
+        let artist = match self.artist_view {
+            ArtistView::Album => located.album_artist,
+            ArtistView::Track => {
+                let listed = self.artists.rows();
+                located
+                    .artists
+                    .iter()
+                    .copied()
+                    .find(|id| listed.iter().any(|artist| artist.id == *id))
+                    .unwrap_or(located.album_artist)
+            }
+        };
+        self.artists.reload = Some(Reload::Reveal(artist));
+        self.albums.reload = Some(Reload::Reveal(located.album));
+        self.tracks.reload = Some(Reload::Reveal(track));
+        self.focus = LibraryPane::Tracks;
+        self.refresh(LibraryPane::Tracks, ctx);
     }
 
     /// The library holds nothing (rather than nothing that passes the filter, or no track
@@ -497,6 +601,13 @@ impl Default for LibraryView {
     }
 }
 
+/// The library track being heard, if any.
+fn playing_track(ctx: &ViewCtx<'_>) -> Option<TrackId> {
+    ctx.playing
+        .filter(|_| ctx.status.state != PlayState::Stopped)
+        .and_then(|entry| entry.track.id)
+}
+
 /// The rows read, or none.
 fn ok<T>(rows: &Result<Vec<T>, String>) -> &[T] {
     rows.as_deref().unwrap_or_default()
@@ -546,6 +657,22 @@ impl Component for LibraryView {
                 self.moved_in(self.focus);
             }
             return Handled::Consumed;
+        }
+        // Nothing to play from an unreadable library.
+        let readable = self.error().is_none();
+        let intent = match action {
+            Action::Activate if readable => self.play(),
+            Action::Append if readable => self.enqueue(Where::End),
+            Action::Prepend if readable => self.enqueue(Where::Start),
+            Action::PlayNext if readable => self.enqueue(Where::Next),
+            Action::Reveal if readable => {
+                self.reveal(ctx);
+                return Handled::Consumed;
+            }
+            _ => None,
+        };
+        if let Some(intent) = intent {
+            return Handled::Intent(intent);
         }
         match action {
             Action::FocusLeft => self.focus = self.focus.left(),
@@ -639,10 +766,7 @@ impl Component for LibraryView {
         let tracks = ok(&self.tracks.rows);
         let two_lines = self.tracks.style == EntryStyle::Artwork;
         let track_look = TrackLook::new(tracks, two_lines, all_albums);
-        let playing = ctx
-            .playing
-            .filter(|_| ctx.status.state != PlayState::Stopped)
-            .and_then(|entry| entry.track.id);
+        let playing = playing_track(ctx);
         let rows: Vec<TrackEntry<'_>> = tracks
             .iter()
             .map(|row| TrackEntry {

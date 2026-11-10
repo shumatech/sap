@@ -4,9 +4,11 @@
 //! What views ask the app to do (DESIGN.md §4.1: `Action` → component → `Intent` → `App`).
 //!
 //! Views never call services. They return intents, and the app's executor turns them into
-//! state changes and service commands. More arrive with the views that need them (playing a
-//! track set, sources, playlists, deleting files).
+//! state changes and service commands. More arrive with the views that need them (sources,
+//! playlists, deleting files).
 
+use sap_core::model::TrackId;
+use sap_core::ports::{Browse, TrackSet};
 use sap_core::queue::{EntryId, Move, SortKey};
 
 /// The manager area's modes, in tab order.
@@ -123,6 +125,29 @@ pub enum QueueSort {
     Shuffle,
 }
 
+/// Tracks from the Library (DESIGN.md §3.6): a set, read as the view browses it, so the filter
+/// bar applies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryTracks {
+    /// Which tracks.
+    pub set: TrackSet,
+    /// The view's copies and filter.
+    pub browse: Browse,
+}
+
+/// Where tracks go in the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Where {
+    /// At the end (`a`).
+    End,
+    /// At the beginning (`A`).
+    Start,
+    /// Right after the current track (`i`).
+    Next,
+    /// Instead of everything.
+    Replace,
+}
+
 /// What the app is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -146,4 +171,21 @@ pub enum Intent {
     QueueEdit(QueueEdit),
     /// Play this queue entry from its start.
     PlayEntry(EntryId),
+    /// Add tracks to the queue, undoably.
+    Enqueue {
+        /// The tracks.
+        tracks: LibraryTracks,
+        /// Where they go.
+        at: Where,
+    },
+    /// Add tracks to the queue, undoably, and play them: from the added copy of `from` if it's
+    /// given and there, else from the first.
+    Play {
+        /// The tracks.
+        tracks: LibraryTracks,
+        /// Where they go.
+        at: Where,
+        /// The track to start with.
+        from: Option<TrackId>,
+    },
 }

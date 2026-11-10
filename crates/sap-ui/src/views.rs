@@ -8,5 +8,5 @@
 mod library;
 mod queue;
 
-pub use library::{EntryStyle, LibraryOptions, LibraryPane, LibraryView};
+pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use queue::{QueueStyle, QueueView};

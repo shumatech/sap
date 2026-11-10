@@ -42,7 +42,7 @@ full screen, Compact
 │ Rush  ·  Moving Pictures                                                                                               │
 │ Track 1  ·  1981  ·  FLAC                                                                                              │
 │ 1:02 ━━━━━━━━━━━━━━━━━━━━━━━━●··················································································· 4:36 │
-│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  c reveal  ? help                      │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb................................................................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb.....................................bbbbbb........................bbbbb.........................bbbb..bbbb.d│
@@ -82,7 +82,7 @@ full screen, Compact
 │.aaaabbbbb..............................................................................................................│
 │.bbbbbbbbbbbbbbbbbbbbbbbbb..............................................................................................│
 │.bbbb.ddddddddddddddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb..c.bbbb................................│
+│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb..c.bbbbbb..c.bbbb......................│
 a: bold
 b: dim
 c: fg Cyan, bold
@@ -144,7 +144,7 @@ full screen, Expanded
 │ Format  FLAC                                                                                                           │
 │                                                                                                                        │
 │ 1:02 ━━━━━━━━━━━━━━━━━━━━━━━━●··················································································· 4:36 │
-│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
+│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  c reveal  ? help                      │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb................................................................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb.....................................bbbbbb........................bbbbb.........................bbbb..bbbb.d│
@@ -184,7 +184,7 @@ full screen, Expanded
 │.bbbbbbbb...............................................................................................................│
 │........................................................................................................................│
 │.bbbb.ddddddddddddddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb..c.bbbb................................│
+│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb..c.bbbbbb..c.bbbb......................│
 a: bold
 b: dim
 c: fg Cyan, bold
