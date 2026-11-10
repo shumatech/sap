@@ -1,0 +1,21 @@
+---
+source: crates/sap-ui/src/views/picker/tests.rs
+expression: "format!(\"cursor at {}, {}\\n{}\", cursor.x, cursor.y,\nsnapshot::describe(terminal.backend().buffer()))"
+---
+cursor at 23, 1
+│┏ ~/Music ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Go to ~/Music/Nowhere                    no such file or directory ┃│
+│┃▸./           use this directory                                    ┃│
+│┃ ../                                                                ┃│
+│┃ Ambient/                                                           ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ directories only ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.bbbbbb...................................ccccccccccccccccccccccccc.a│
+│aaaaaaaaaaaaaaaddddddddddddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a....................................................................a│
+│a....................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Red
+d: fg Cyan, dim

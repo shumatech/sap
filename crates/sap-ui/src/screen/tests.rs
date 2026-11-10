@@ -503,3 +503,41 @@ fn the_picker_covers_the_mode_that_opened_it_until_it_closes() {
     );
     assert!(screen.picker(ManagerMode::Sources).is_none());
 }
+
+#[test]
+fn opening_a_playlist_starts_where_the_picker_was_left() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join("Downloads/Archive")).unwrap();
+    let mut screen = Screen::new();
+    screen.set_places(Places {
+        home: home.path().to_owned(),
+        music: None,
+    });
+    let mut world = World::new();
+    world.ui.mode = ManagerMode::Playlists;
+    let open = |screen: &mut Screen| {
+        screen.open_picker(
+            ManagerMode::Playlists,
+            PickerRequest {
+                purpose: crate::intent::PickerPurpose::OpenPlaylist,
+                start: None,
+            },
+        );
+    };
+    open(&mut screen);
+    let dir = |screen: &Screen| {
+        screen
+            .picker(ManagerMode::Playlists)
+            .unwrap()
+            .dir()
+            .to_owned()
+    };
+    assert_eq!(dir(&screen), home.path(), "the first time: home");
+    press(&mut screen, &world, "right right esc");
+    assert_eq!(
+        screen.playlist_dir(),
+        Some(home.path().join("Downloads/Archive").as_path())
+    );
+    open(&mut screen);
+    assert_eq!(dir(&screen), home.path().join("Downloads/Archive"));
+}

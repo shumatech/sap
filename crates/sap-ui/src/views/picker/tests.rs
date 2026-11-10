@@ -9,6 +9,7 @@ use ratatui::backend::TestBackend;
 use tempfile::TempDir;
 
 use super::*;
+use crate::keymap::KeyChord;
 use crate::snapshot;
 use crate::testing::World;
 use crate::widgets::Borders;
@@ -85,8 +86,10 @@ fn names(picker: &FilePickerView) -> Vec<String> {
         .collect()
 }
 
+/// The entry under the cursor, narrowed or not.
 fn highlighted(picker: &FilePickerView) -> String {
-    names(picker)[picker.list.cursor()].clone()
+    let row = picker.find.row_at(&picker.list).unwrap();
+    names(picker)[row].clone()
 }
 
 fn act(picker: &mut FilePickerView, actions: &[Action]) {
@@ -311,4 +314,187 @@ fn snapshot_the_pickers() {
     minimal.ui.borders = Borders::Minimal;
     draw(&mut playlists, &minimal, "open playlist, minimal borders");
     insta::assert_snapshot!(out);
+}
+
+/// Types `text` into whatever has the keys.
+fn typing(picker: &mut FilePickerView, text: &str) {
+    let world = World::new();
+    for c in text.chars() {
+        assert_eq!(
+            picker.key(KeyChord::char(c), &world.ctx()),
+            Handled::Consumed
+        );
+    }
+}
+
+/// `g`, then `text` in place of what the prompt starts with.
+fn go_to(picker: &mut FilePickerView, text: &str) {
+    act(picker, &[Action::GoToPath, Action::ClearLine]);
+    typing(picker, text);
+}
+
+fn prompt_text(picker: &FilePickerView) -> (&str, Option<&str>) {
+    let prompt = picker.prompt.as_ref().expect("the prompt is open");
+    (prompt.field.value(), prompt.note.as_deref())
+}
+
+#[test]
+fn g_types_a_path_to_go_to() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::AddSource, None);
+    act(&mut picker, &[Action::GoToPath]);
+    assert_eq!(picker.context(), KeyContext::PathPrompt);
+    assert_eq!(
+        prompt_text(&picker),
+        ("~/Music/", None),
+        "starts where it is"
+    );
+    typing(&mut picker, "Jazz");
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(picker.dir(), home.path("Music/Jazz"));
+    assert!(picker.prompt.is_none());
+    assert_eq!(picker.context(), KeyContext::Picker);
+
+    go_to(&mut picker, "~");
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(picker.dir(), home.dir.path(), "~ is home");
+    go_to(&mut picker, "Downloads");
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(
+        picker.dir(),
+        home.path("Downloads"),
+        "relative to where it is"
+    );
+    go_to(&mut picker, &home.path("Music/Rock").display().to_string());
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(picker.dir(), home.path("Music/Rock"), "absolute");
+
+    // `Esc` closes the prompt only.
+    act(&mut picker, &[Action::GoToPath, Action::Back]);
+    assert!(picker.prompt.is_none());
+    assert_eq!(picker.take_outcome(), None);
+}
+
+#[test]
+fn a_typed_file_shows_its_directory_with_the_cursor_on_it() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::OpenPlaylist, None);
+    go_to(&mut picker, "~/Downloads/workout.m3u");
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(picker.dir(), home.path("Downloads"));
+    assert_eq!(highlighted(&picker), "workout.m3u");
+}
+
+#[test]
+fn a_path_that_isnt_there_stays_in_the_prompt() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::AddSource, None);
+    go_to(&mut picker, "~/Nowhere");
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(
+        prompt_text(&picker),
+        ("~/Nowhere", Some("no such file or directory"))
+    );
+    assert_eq!(picker.dir(), home.path("Music"));
+    typing(&mut picker, "x");
+    assert_eq!(prompt_text(&picker).1, None, "typing clears the note");
+}
+
+#[test]
+fn tab_completes_the_path() {
+    let home = Home::new();
+    fs::create_dir(home.path("Music/Rockabilly")).unwrap();
+    let mut picker = home.picker(PickerPurpose::AddSource, None);
+    act(&mut picker, &[Action::GoToPath]);
+    typing(&mut picker, "J");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(
+        prompt_text(&picker),
+        ("~/Music/Jazz/", None),
+        "one match, whole"
+    );
+    typing(&mut picker, "x");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(prompt_text(&picker), ("~/Music/Jazz/x", Some("no match")));
+
+    go_to(&mut picker, "~/Music/Ro");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(
+        prompt_text(&picker),
+        ("~/Music/Rock", Some("2 matches")),
+        "several: as far as they agree"
+    );
+    go_to(&mut picker, "~/Music/Pink");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(prompt_text(&picker).0, "~/Music/Pink Floyd/");
+
+    go_to(&mut picker, "~");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(prompt_text(&picker).0, "~/");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(
+        prompt_text(&picker),
+        ("~/", Some("2 matches")),
+        "Downloads, Music"
+    );
+    typing(&mut picker, ".");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(
+        prompt_text(&picker).0,
+        "~/.config/",
+        "a hidden one, asked for"
+    );
+}
+
+#[test]
+fn tab_completes_playlists_when_opening_one() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::OpenPlaylist, Some("Downloads"));
+    go_to(&mut picker, "~/Downloads/wor");
+    act(&mut picker, &[Action::Complete]);
+    assert_eq!(prompt_text(&picker).0, "~/Downloads/workout.m3u");
+}
+
+#[test]
+fn quick_find_narrows_the_entries() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::AddSource, None);
+    act(&mut picker, &[Action::QuickFind]);
+    assert_eq!(picker.context(), KeyContext::QuickFindInput);
+    typing(&mut picker, "ja");
+    assert_eq!(picker.find.matches().map(<[usize]>::len), Some(1));
+    assert_eq!(highlighted(&picker), "Jazz/", "./ and ../ never match");
+    act(&mut picker, &[Action::Submit]);
+    assert_eq!(picker.context(), KeyContext::Picker);
+    // `Esc` clears quick-find first, then cancels.
+    act(&mut picker, &[Action::Back]);
+    assert!(!picker.find.is_open());
+    assert_eq!(highlighted(&picker), "Jazz/");
+    assert_eq!(picker.take_outcome(), None);
+
+    act(&mut picker, &[Action::QuickFind]);
+    typing(&mut picker, "pink");
+    act(&mut picker, &[Action::Submit, Action::EnterDir]);
+    assert_eq!(picker.dir(), home.path("Music/Pink Floyd"));
+    assert!(!picker.find.is_open(), "a new directory, a new list");
+}
+
+#[test]
+fn snapshot_the_path_prompt() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::AddSource, None);
+    go_to(&mut picker, "~/Music/Nowhere");
+    act(&mut picker, &[Action::Submit]);
+    let world = World::new();
+    let mut terminal = Terminal::new(TestBackend::new(70, 6)).unwrap();
+    terminal
+        .draw(|frame| picker.render(frame, frame.area(), &world.ctx()))
+        .unwrap();
+    let cursor = terminal.get_cursor_position().unwrap();
+    insta::assert_snapshot!(format!(
+        "cursor at {}, {}\n{}",
+        cursor.x,
+        cursor.y,
+        snapshot::describe(terminal.backend().buffer())
+    ));
 }

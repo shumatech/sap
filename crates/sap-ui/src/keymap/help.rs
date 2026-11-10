@@ -116,6 +116,7 @@ const PICKER: &[Spec] = &[
     item(&[Action::Activate], "select", 7),
     item(&[Action::Back], "cancel", 6),
     item(&[Action::GoToPath], "path", 4),
+    item(&[Action::QuickFind], "find", 5),
     item(&[Action::HomeDir], "home", 3),
     item(&[Action::ToggleHidden], "hidden", 2),
     HELP,
@@ -129,6 +130,13 @@ const TEXT_INPUT: &[Spec] = &[
 const PROMPT: &[Spec] = &[
     item(&[Action::Submit], "accept", 9),
     item(&[Action::Back], "cancel", 8),
+    item(&[Action::ClearLine], "clear", 3),
+];
+
+const PATH_PROMPT: &[Spec] = &[
+    item(&[Action::Submit], "go", 9),
+    item(&[Action::Complete], "complete", 8),
+    item(&[Action::Back], "cancel", 7),
     item(&[Action::ClearLine], "clear", 3),
 ];
 
@@ -190,6 +198,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::Picker => PICKER,
         KeyContext::TextInput => TEXT_INPUT,
         KeyContext::Prompt => PROMPT,
+        KeyContext::PathPrompt => PATH_PROMPT,
         KeyContext::Filter => FILTER,
         KeyContext::QuickFindInput => QUICK_FIND_INPUT,
         KeyContext::HelpOverlay => HELP_OVERLAY,
@@ -246,6 +255,7 @@ impl KeyContext {
             Self::Filter => "Filter",
             Self::QuickFindInput => "Quick-find",
             Self::Prompt => "Prompt",
+            Self::PathPrompt => "Go to path",
             Self::HelpOverlay => "Help",
             Self::SavePlaylist => "Save playlist",
             Self::Confirm => "Confirm",

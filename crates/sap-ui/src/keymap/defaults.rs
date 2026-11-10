@@ -384,6 +384,7 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(C::QuickFindInput, A::Down, &[k(Down)], "Next match"),
     b(C::Prompt, A::Submit, &[k(Enter)], "Accept"),
     b(C::Prompt, A::Back, &[k(Esc)], "Cancel"),
+    b(C::PathPrompt, A::Complete, &[k(Tab)], "Complete the path"),
     // §3.12
     b(
         C::HelpOverlay,

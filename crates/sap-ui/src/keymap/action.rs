@@ -185,6 +185,8 @@ named! {
         GoToPath = "go_to_path",
         /// Show or hide hidden files.
         ToggleHidden = "toggle_hidden",
+        /// Complete the path typed so far.
+        Complete = "complete",
 
         // Text fields and overlays.
         /// Accept what's typed or highlighted.
@@ -264,6 +266,8 @@ named! {
         QuickFindInput = "quick_find",
         /// A one-line prompt (rename, go to path).
         Prompt = "prompt",
+        /// The file picker's "type a path" prompt.
+        PathPrompt = "path_prompt",
         /// The help overlay's search.
         HelpOverlay = "help",
         /// Save the queue as a playlist.
@@ -300,6 +304,7 @@ impl KeyContext {
             | Self::Prompt
             | Self::HelpOverlay
             | Self::SavePlaylist => Self::TextInput,
+            Self::PathPrompt => Self::Prompt,
         })
     }
 

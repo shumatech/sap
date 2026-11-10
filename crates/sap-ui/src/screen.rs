@@ -14,6 +14,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ratatui::Frame;
@@ -21,7 +22,7 @@ use ratatui::layout::{Rect, Size};
 use sap_core::model::ArtKey;
 
 use crate::component::{Component, Handled, UiState, ViewCtx};
-use crate::intent::{Intent, ManagerMode, PickerRequest, Transport};
+use crate::intent::{Intent, ManagerMode, PickerPurpose, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
 use crate::views::{FilePickerView, LibraryView, PickerOutcome, Places, QueueView};
 use crate::widgets::{
@@ -122,6 +123,8 @@ pub struct Screen {
     picker: Option<(ManagerMode, FilePickerView)>,
     /// Where the picker starts.
     places: Places,
+    /// Where the picker was last, opening a playlist: where it opens next time.
+    playlist_dir: Option<PathBuf>,
     pending: Vec<KeyChord>,
     /// Whether the last frame showed the manager: keys go to the view only when it's seen.
     manager_shown: bool,
@@ -147,6 +150,7 @@ impl Screen {
             }),
             picker: None,
             places: Places::default(),
+            playlist_dir: None,
             pending: Vec::new(),
             manager_shown: true,
         }
@@ -157,9 +161,24 @@ impl Screen {
         self.places = places;
     }
 
-    /// Opens the file picker over `mode`, replacing one already open.
-    pub fn open_picker(&mut self, mode: ManagerMode, request: PickerRequest) {
+    /// Opens the file picker over `mode`, replacing one already open. Opening a playlist
+    /// starts where the picker was left last time, unless `request` says where.
+    pub fn open_picker(&mut self, mode: ManagerMode, mut request: PickerRequest) {
+        if request.purpose == PickerPurpose::OpenPlaylist && request.start.is_none() {
+            request.start.clone_from(&self.playlist_dir);
+        }
         self.picker = Some((mode, FilePickerView::new(request, &self.places)));
+    }
+
+    /// Where the picker opens a playlist from: where it was left last time.
+    #[must_use]
+    pub fn playlist_dir(&self) -> Option<&Path> {
+        self.playlist_dir.as_deref()
+    }
+
+    /// Sets where the picker opens a playlist from (from the saved session).
+    pub fn set_playlist_dir(&mut self, dir: Option<PathBuf>) {
+        self.playlist_dir = dir;
     }
 
     /// The file picker open over `mode`, if there is one.
@@ -187,6 +206,9 @@ impl Screen {
         }
         let outcome = picker.take_outcome()?;
         let purpose = picker.purpose();
+        if purpose == PickerPurpose::OpenPlaylist {
+            self.playlist_dir = Some(picker.dir().to_owned());
+        }
         self.picker = None;
         match outcome {
             PickerOutcome::Cancelled => None,
