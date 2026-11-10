@@ -25,7 +25,7 @@ use crate::graphics::{ArtPainter, ArtworkCache};
 use crate::keymap::{Keymap, Preset, parse_sequence};
 use crate::snapshot;
 use crate::theme::{Icons, Theme};
-use crate::widgets::PlayerLayout;
+use crate::widgets::{Borders, PlayerLayout};
 
 /// A library with nothing in it.
 struct NoLibrary;
@@ -383,6 +383,11 @@ fn screens() {
     playing.ui.mode = ManagerMode::Sources;
     let _ = writeln!(out, "full screen, sources, expanded");
     out.push_str(&render(&mut screen, &playing, 80, 16));
+
+    playing.ui.borders = Borders::Minimal;
+    let _ = writeln!(out, "full screen, minimal borders");
+    out.push_str(&render(&mut screen, &playing, 80, 16));
+    playing.ui.borders = Borders::Full;
 
     playing.ui.layout = PlayerLayout::Compact;
     playing.ui.inline = true;

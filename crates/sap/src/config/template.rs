@@ -30,6 +30,9 @@ inline_exit = "clear"
 inline_history = false
 # How every progress bar is drawn: dots | line | blocks | ascii.
 progress_style = "dots"
+# How panes are framed: full | minimal.
+# minimal keeps borders only on dialogs and other floating windows, saving rows and columns.
+borders = "full"
 
 [player]
 # The player panel: compact | expanded. Ctrl-P toggles it, and the choice is remembered.

@@ -1,0 +1,167 @@
+---
+source: crates/sap-ui/src/widgets/tests.rs
+expression: out
+---
+Full, pane 0 focused
+│┏ Artists ━━━━━━━━━━┓┌ Albums ──────────┐┌ Tracks ───────────┐│
+│┃                   ┃│                  ││                   ││
+│┃                   ┃│                  ││                   ││
+│┗━━━━━━━━━ 196/318 ━┛└─────────── 8/15 ─┘└──────── 5 tracks ─┘│
+│abbbbbbbbbaaaaaaaaaaacddddddddccccccccccccddddddddcccccccccccc│
+│a...................ac..................cc...................c│
+│a...................ac..................cc...................c│
+│aaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+Full, pane 1 focused
+│┌ Artists ──────────┐┏ Albums ━━━━━━━━━━┓┌ Tracks ───────────┐│
+││                   │┃                  ┃│                   ││
+││                   │┃                  ┃│                   ││
+│└───────── 196/318 ─┘┗━━━━━━━━━━━ 8/15 ━┛└──────── 5 tracks ─┘│
+│abbbbbbbbbaaaaaaaaaaacddddddddcccccccccccabbbbbbbbaaaaaaaaaaaa│
+│a...................ac..................ca...................a│
+│a...................ac..................ca...................a│
+│aaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+Full, pane 2 focused
+│┌ Artists ──────────┐┌ Albums ──────────┐┏ Tracks ━━━━━━━━━━━┓│
+││                   ││                  │┃                   ┃│
+││                   ││                  │┃                   ┃│
+│└───────── 196/318 ─┘└─────────── 8/15 ─┘┗━━━━━━━━ 5 tracks ━┛│
+│abbbbbbbbbaaaaaaaaaaaabbbbbbbbaaaaaaaaaaacddddddddcccccccccccc│
+│a...................aa..................ac...................c│
+│a...................aa..................ac...................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+Full, one pane
+│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃                                      ┃│
+│┗━━━━━━━━━━━━━━━━━━ 12 tracks · 52:10 ━┛│
+│abbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a......................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+Full, two panes of set widths
+│┏ Playlists ━━━┓┌ Tracks ──────────────┐│
+│┃              ┃│                      ││
+│┗━━━━━━━━━━━━━━┛└─────────── 3 tracks ─┘│
+│abbbbbbbbbbbaaaacddddddddccccccccccccccc│
+│a..............ac......................c│
+│aaaaaaaaaaaaaaaacccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+Full, a long title and status in 44
+│┏ A Very Long Playlist Name Indeed ━━━━━━━━┓│
+│┃                                          ┃│
+│┗━━━━━━━━━━━━━━━━━━━ 1,234 tracks · 3d 4h ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaa│
+│a..........................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+Full, a long title and status in 30
+│┏ A Very Long Playlist Name… ┓│
+│┃                            ┃│
+│┗━━━━━ 1,234 tracks · 3d 4h ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│a............................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+Full, narrow panes
+│┏ … ┓┌──┐┌ … ┐│
+│┃   ┃│  ││   ││
+│┗━━━┛└──┘└───┘│
+│abbbacccccdddc│
+│a...ac..cc...c│
+│aaaaaccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+Minimal, pane 0 focused
+│ Artists    196/318 │ Albums        8/15 │ Tracks    5 tracks │
+│                    │                    │                    │
+│                    │                    │                    │
+│                    │                    │                    │
+│.aaaaaaa............b.bbbbbb.............b.bbbbbb.............│
+│....................b....................b....................│
+│....................b....................b....................│
+│....................b....................b....................│
+a: fg Cyan, bold
+b: dim
+Minimal, pane 1 focused
+│ Artists    196/318 │ Albums        8/15 │ Tracks    5 tracks │
+│                    │                    │                    │
+│                    │                    │                    │
+│                    │                    │                    │
+│.aaaaaaa............a.bbbbbb.............a.aaaaaa.............│
+│....................a....................a....................│
+│....................a....................a....................│
+│....................a....................a....................│
+a: dim
+b: fg Cyan, bold
+Minimal, pane 2 focused
+│ Artists    196/318 │ Albums        8/15 │ Tracks    5 tracks │
+│                    │                    │                    │
+│                    │                    │                    │
+│                    │                    │                    │
+│.aaaaaaa............a.aaaaaa.............a.bbbbbb.............│
+│....................a....................a....................│
+│....................a....................a....................│
+│....................a....................a....................│
+a: dim
+b: fg Cyan, bold
+Minimal, one pane
+│ Queue                12 tracks · 52:10 │
+│                                        │
+│                                        │
+│.aaaaa..................................│
+│........................................│
+│........................................│
+a: fg Cyan, bold
+Minimal, two panes of set widths
+│ Playlists      │ Tracks       3 tracks │
+│                │                       │
+│                │                       │
+│.aaaaaaaaa......b.bbbbbb................│
+│................b.......................│
+│................b.......................│
+a: fg Cyan, bold
+b: dim
+Minimal, a long title and status in 44
+│ A Very Long Playlist… 1,234 tracks · 3d 4h │
+│                                            │
+│                                            │
+│.aaaaaaaaaaaaaaaaaaaaa......................│
+│............................................│
+│............................................│
+a: fg Cyan, bold
+Minimal, a long title and status in 30
+│ A Very Long Playlist Name I… │
+│                              │
+│                              │
+│.aaaaaaaaaaaaaaaaaaaaaaaaaaaa.│
+│..............................│
+│..............................│
+a: fg Cyan, bold
+Minimal, narrow panes
+│ A… │ A… │ T… │
+│    │    │    │
+│    │    │    │
+│.aa.b.bb.b.bb.│
+│....b....b....│
+│....b....b....│
+a: fg Cyan, bold
+b: dim

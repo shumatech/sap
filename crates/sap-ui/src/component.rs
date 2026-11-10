@@ -13,7 +13,7 @@ use crate::graphics::ArtPainter;
 use crate::intent::{Intent, ManagerMode};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
 use crate::theme::{Icons, Theme};
-use crate::widgets::{PlayerLayout, ProgressStyle, TimeRight};
+use crate::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 /// What a component did with a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +43,8 @@ pub struct UiState {
     pub time_right: TimeRight,
     /// How keys are shown in help.
     pub keys: LabelStyle,
+    /// How panes are framed.
+    pub borders: Borders,
 }
 
 /// What components read while handling keys and drawing. Nothing in it can be changed: a

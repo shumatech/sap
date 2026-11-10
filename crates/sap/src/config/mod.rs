@@ -62,6 +62,8 @@ pub struct Ui {
     pub inline_history: bool,
     /// How every progress bar is drawn.
     pub progress_style: ProgressStyle,
+    /// How panes are framed.
+    pub borders: Borders,
 }
 
 impl Default for Ui {
@@ -76,6 +78,7 @@ impl Default for Ui {
             inline_exit: InlineExit::default(),
             inline_history: false,
             progress_style: ProgressStyle::default(),
+            borders: Borders::default(),
         }
     }
 }
@@ -315,6 +318,17 @@ setting! {
         Blocks,
         /// Plain ASCII.
         Ascii,
+    }
+}
+
+setting! {
+    /// `ui.borders`: how panes are framed.
+    Borders {
+        /// A box around every pane.
+        #[default]
+        Full,
+        /// Borders only on floating windows: a header row per pane, and a line between panes.
+        Minimal,
     }
 }
 

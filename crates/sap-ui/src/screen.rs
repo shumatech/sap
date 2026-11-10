@@ -16,14 +16,14 @@ mod tests;
 
 use ratatui::Frame;
 use ratatui::layout::{Rect, Size};
-use ratatui::widgets::{Block, Borders};
 use sap_core::model::ArtKey;
 
 use crate::component::{Component, Handled, UiState, ViewCtx};
 use crate::intent::{Intent, ManagerMode, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
-use crate::theme::StyleKey;
-use crate::widgets::{HelpBar, NowPlaying, PlayerLayout, PlayerPanel, Tab, TabBar};
+use crate::widgets::{
+    HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar,
+};
 
 /// The fewest rows the manager area is shown with (§3.13).
 pub const MANAGER_MIN_ROWS: u16 = 6;
@@ -106,12 +106,8 @@ impl Component for EmptyView {
     }
 
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
-        let block = Block::new()
-            .borders(Borders::ALL)
-            .border_style(ctx.theme.style(StyleKey::BorderFocused))
-            .title(format!(" {} ", self.mode.name()))
-            .title_style(ctx.theme.style(StyleKey::PaneTitle));
-        frame.render_widget(block, area);
+        let panes = vec![Pane::new(self.mode.name()).focused(true)];
+        frame.render_widget(&PaneFrame::new(panes, ctx.ui.borders, ctx.theme), area);
     }
 }
 

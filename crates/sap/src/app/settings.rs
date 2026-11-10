@@ -8,7 +8,7 @@ use std::path::Path;
 use sap_ui::component::UiState;
 use sap_ui::keymap::{Keymap, LabelStyle, Preset};
 use sap_ui::theme::{IconSet, Icons, Theme, no_color};
-use sap_ui::widgets::{PlayerLayout, ProgressStyle, TimeRight};
+use sap_ui::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 use crate::config::{self, Config};
 
@@ -71,6 +71,10 @@ impl Settings {
             time_right: match config.player.time_right {
                 config::TimeRight::Total => TimeRight::Total,
                 config::TimeRight::Remaining => TimeRight::Remaining,
+            },
+            borders: match config.ui.borders {
+                config::Borders::Full => Borders::Full,
+                config::Borders::Minimal => Borders::Minimal,
             },
             keys: if icon_set == IconSet::Ascii {
                 LabelStyle::Ascii

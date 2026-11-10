@@ -198,12 +198,14 @@ fn the_config_sets_up_the_ui() {
     config.ui.icons = config::Icons::Ascii;
     config.ui.theme = "no-such-theme".to_owned();
     config.player.layout = config::PlayerLayout::Expanded;
+    config.ui.borders = config::Borders::Minimal;
     config
         .keys
         .insert("global.quit".to_owned(), Binding::One("x".to_owned()));
     let mut harness = AppHarness::with_config(&config);
     let ui = harness.app().state().ui;
     assert_eq!(ui.layout, PlayerLayout::Expanded);
+    assert_eq!(ui.borders, sap_ui::widgets::Borders::Minimal);
     assert_eq!(ui.keys, LabelStyle::Ascii, "ASCII icons show keys in ASCII");
     harness.playing(vec![track("YYZ", 260)], secs(60));
     harness.keys("]");

@@ -53,6 +53,7 @@ fn values_are_read() {
         artwork = "iterm2"
         keymap = "vim"
         mouse = false
+        borders = "minimal"
 
         [playback]
         seek_small = "5s"
@@ -70,6 +71,7 @@ fn values_are_read() {
     assert_eq!(config.ui.artwork, Artwork::Iterm2);
     assert_eq!(config.ui.keymap, KeymapPreset::Vim);
     assert!(!config.ui.mouse);
+    assert_eq!(config.ui.borders, Borders::Minimal);
     assert_eq!(config.ui.theme, "default", "unset keys keep their defaults");
     assert_eq!(config.playback.seek_small, Duration::from_secs(5));
     assert_eq!(config.playback.seek_large, Duration::from_secs(90));
@@ -128,6 +130,11 @@ fn bad_values_are_errors_with_the_line() {
         "names the format: {error}"
     );
     assert!(Config::parse("[ui]\nmouse = \"yes\"\n").is_err());
+    let error = Config::parse("[ui]\nborders = \"none\"\n").unwrap_err();
+    assert!(
+        error.to_string().contains("expected `full` or `minimal`"),
+        "lists the choices: {error}"
+    );
     assert!(Config::parse("[ui\n").is_err());
 }
 

@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Constraint, Position, Rect};
 
 use crate::keymap::{Action, KeyContext, Keymap, LabelStyle};
 use crate::snapshot;
@@ -400,4 +400,102 @@ fn text_fields_scroll_to_keep_the_cursor_in_view() {
         TextField::with_value("x").cursor_position(Rect::new(5, 2, 10, 1)),
         Position::new(6, 2)
     );
+}
+
+/// The Library's three panes, `focus` focused, with statuses.
+fn library_panes(focus: usize) -> Vec<Pane<'static>> {
+    [
+        ("Artists", "196/318"),
+        ("Albums", "8/15"),
+        ("Tracks", "5 tracks"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (title, status))| Pane::new(title).status(status).focused(index == focus))
+    .collect()
+}
+
+#[test]
+fn pane_frames_give_their_panes_what_the_borders_leave() {
+    let theme = Theme::default();
+    let area = Rect::new(0, 0, 62, 10);
+    let full = PaneFrame::new(library_panes(1), Borders::Full, &theme);
+    assert_eq!(
+        full.inner(area),
+        [
+            Rect::new(1, 1, 19, 8),
+            Rect::new(22, 1, 18, 8),
+            Rect::new(42, 1, 19, 8)
+        ],
+        "two rows and two columns each"
+    );
+    let minimal = PaneFrame::new(library_panes(1), Borders::Minimal, &theme);
+    assert_eq!(
+        minimal.inner(area),
+        [
+            Rect::new(0, 1, 20, 9),
+            Rect::new(21, 1, 20, 9),
+            Rect::new(42, 1, 20, 9)
+        ],
+        "a header row each, and a column between neighbours"
+    );
+    let one = PaneFrame::new(vec![Pane::new("Queue")], Borders::Minimal, &theme);
+    assert_eq!(one.inner(area), [Rect::new(0, 1, 62, 9)]);
+    assert_eq!(
+        one.inner(Rect::new(0, 0, 10, 0)),
+        [Rect::new(0, 0, 10, 0)],
+        "no room for a header"
+    );
+}
+
+#[test]
+fn pane_frames() {
+    let theme = Theme::default();
+    let mut out = String::new();
+    for borders in [Borders::Full, Borders::Minimal] {
+        for focus in 0..3 {
+            let frame = PaneFrame::new(library_panes(focus), borders, &theme);
+            let _ = writeln!(out, "{borders:?}, pane {focus} focused");
+            out.push_str(&snapshot::render(&frame, 62, 4));
+        }
+        let _ = writeln!(out, "{borders:?}, one pane");
+        let queue = vec![Pane::new("Queue").status("12 tracks · 52:10").focused(true)];
+        out.push_str(&snapshot::render(
+            &PaneFrame::new(queue, borders, &theme),
+            40,
+            3,
+        ));
+        let _ = writeln!(out, "{borders:?}, two panes of set widths");
+        let two = vec![
+            Pane::new("Playlists")
+                .width(Constraint::Length(16))
+                .focused(true),
+            Pane::new("Tracks").status("3 tracks"),
+        ];
+        out.push_str(&snapshot::render(
+            &PaneFrame::new(two, borders, &theme),
+            40,
+            3,
+        ));
+        for width in [44, 30] {
+            let _ = writeln!(out, "{borders:?}, a long title and status in {width}");
+            let long = vec![
+                Pane::new("A Very Long Playlist Name Indeed")
+                    .status("1,234 tracks · 3d 4h")
+                    .focused(true),
+            ];
+            out.push_str(&snapshot::render(
+                &PaneFrame::new(long, borders, &theme),
+                width,
+                3,
+            ));
+        }
+        let _ = writeln!(out, "{borders:?}, narrow panes");
+        out.push_str(&snapshot::render(
+            &PaneFrame::new(library_panes(0), borders, &theme),
+            14,
+            3,
+        ));
+    }
+    insta::assert_snapshot!(out);
 }
