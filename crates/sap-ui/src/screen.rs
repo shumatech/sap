@@ -21,6 +21,7 @@ use sap_core::model::ArtKey;
 use crate::component::{Component, Handled, UiState, ViewCtx};
 use crate::intent::{Intent, ManagerMode, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
+use crate::views::QueueView;
 use crate::widgets::{
     HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar,
 };
@@ -126,12 +127,16 @@ impl Default for Screen {
 }
 
 impl Screen {
-    /// A screen with empty views.
+    /// A screen with each mode's view, or an empty pane for modes still to come.
     #[must_use]
     pub fn new() -> Self {
         Self {
-            views: ManagerMode::ALL
-                .map(|mode| Box::new(EmptyView::new(mode)) as Box<dyn Component>),
+            views: ManagerMode::ALL.map(|mode| -> Box<dyn Component> {
+                match mode {
+                    ManagerMode::Queue => Box::new(QueueView::new()),
+                    _ => Box::new(EmptyView::new(mode)),
+                }
+            }),
             pending: Vec::new(),
             manager_shown: true,
         }
@@ -272,7 +277,7 @@ const fn row(area: Rect, y: u16) -> Rect {
 }
 
 /// The first key bound to a global action, as the help bar shows it.
-fn key_label(ctx: &ViewCtx<'_>, action: Action) -> String {
+pub(crate) fn key_label(ctx: &ViewCtx<'_>, action: Action) -> String {
     ctx.keymap
         .binding(KeyContext::Global, action)
         .and_then(|binding| binding.keys.iter().find(|keys| keys.len() == 1))

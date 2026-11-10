@@ -10,7 +10,7 @@ use std::time::Duration;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::queue::EntryId;
 use sap_core::status::PlayerStatus;
-use sap_ui::intent::{Intent, Transport};
+use sap_ui::intent::{Intent, QueueSelect, Transport};
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
@@ -102,6 +102,16 @@ impl IntentExecutor {
             Intent::Suspend => vec![Effect::Suspend],
             Intent::Transport(transport) => {
                 self.transport(transport, state);
+                Vec::new()
+            }
+            Intent::QueueSelect(select) => {
+                let queue = &mut state.queue;
+                match select {
+                    QueueSelect::To(index) => queue.set_cursor(index),
+                    QueueSelect::Extend(delta) => queue.extend_selection(delta),
+                    QueueSelect::All => queue.select_all(),
+                    QueueSelect::Clear => queue.clear_selection(),
+                }
                 Vec::new()
             }
         }

@@ -4,23 +4,23 @@ expression: out
 ---
 full screen, Compact
 │ sap   1   [2 Queue]   3    4           │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
-│┃                                      ┃│
-│┃                                      ┃│
-│┃                                      ┃│
-│┃                                      ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                       Time ┃│
+│┃▌▶1  Tom Sawyer                       ┃│
+│┃▌    Rush                             ┃│
+│┃  2  Red Barchetta                    ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │
 │ Track 1  ·  1981  ·  FLAC              │
 │ 1:02 ━━━━━━●····················· 4:36 │
 │ ↑↓ move  ⏎ play  d remove  ? help      │
 │aaaaa.bbb..ccccccccc..bbb..bbb..........│
-│dcccccccdddddddddddddddddddddddddddddddd│
-│d......................................d│
-│d......................................d│
-│d......................................d│
-│d......................................d│
+│dccccccccccccccccccddddddddddddddddddddd│
+│d..b..bbbbb.......................bbbb.d│
+│ddeeffeeeeeeeeeefffffffffffffffffffffffd│
+│ddffffeeeefffffffffffffffffffffffffffffd│
+│d..b...................................d│
 │dddddddddddddddddddddddddddddddddddddddd│
 │.cccccccccc.............................│
 │.aaaabbbbb..............................│
@@ -31,6 +31,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
 inline, Compact
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │
@@ -48,23 +50,23 @@ c: dim
 d: fg Cyan
 full screen, Expanded
 │ sap   1   [2 Queue]   3    4           │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
-│┃                                      ┃│
-│┃                                      ┃│
-│┃                                      ┃│
-│┃                                      ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                       Time ┃│
+│┃▌▶1  Tom Sawyer                       ┃│
+│┃▌    Rush                             ┃│
+│┃  2  Red Barchetta                    ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │
 │ Track 1  ·  1981  ·  FLAC              │
 │ 1:02 ━━━━━━●····················· 4:36 │
 │ ↑↓ move  ⏎ play  d remove  ? help      │
 │aaaaa.bbb..ccccccccc..bbb..bbb..........│
-│dcccccccdddddddddddddddddddddddddddddddd│
-│d......................................d│
-│d......................................d│
-│d......................................d│
-│d......................................d│
+│dccccccccccccccccccddddddddddddddddddddd│
+│d..b..bbbbb.......................bbbb.d│
+│ddeeffeeeeeeeeeefffffffffffffffffffffffd│
+│ddffffeeeefffffffffffffffffffffffffffffd│
+│d..b...................................d│
 │dddddddddddddddddddddddddddddddddddddddd│
 │.cccccccccc.............................│
 │.aaaabbbbb..............................│
@@ -75,6 +77,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
 inline, Expanded
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │

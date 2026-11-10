@@ -13,7 +13,11 @@ pub mod keymap;
 pub mod screen;
 pub mod terminal;
 pub mod theme;
+pub mod views;
 pub mod widgets;
+
+#[cfg(test)]
+mod testing;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod snapshot;

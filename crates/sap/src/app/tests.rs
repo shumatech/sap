@@ -299,3 +299,27 @@ fn the_harness_shows_the_screen_in_either_display_mode() {
 fn a_bad_key_script_says_so() {
     AppHarness::new().keys("ctrl-");
 }
+
+#[test]
+fn queue_keys_move_the_cursor_and_the_selection() {
+    let mut harness = AppHarness::new();
+    let tracks = ["Tom Sawyer", "Red Barchetta", "YYZ", "Limelight"];
+    harness.playing(tracks.map(|title| track(title, 200)).to_vec(), secs(10));
+    let selection = |harness: &AppHarness| {
+        let selection = harness.app().state().queue.selection().unwrap();
+        (selection.anchor, selection.cursor)
+    };
+    harness.keys("2 down down");
+    assert_eq!(selection(&harness), (2, 2));
+    harness.keys("shift-up shift-up shift-up");
+    assert_eq!(selection(&harness), (2, 0), "a block, stopping at the top");
+    harness.keys("esc");
+    assert_eq!(selection(&harness), (0, 0), "just the cursor");
+    harness.keys("up");
+    assert_eq!(selection(&harness), (3, 3), "wraps");
+    harness.keys("ctrl-a");
+    assert_eq!(selection(&harness), (0, 3));
+    harness.keys("home end c");
+    assert_eq!(selection(&harness), (0, 0), "back to the playing entry");
+    insta::assert_snapshot!(harness.keys("shift-down").snapshot(80, 12));
+}

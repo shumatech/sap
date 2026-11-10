@@ -77,6 +77,20 @@ pub enum Transport {
     Stop,
 }
 
+/// A change to the queue's cursor or block selection (DESIGN.md §3.7). These aren't edits:
+/// undo doesn't record them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QueueSelect {
+    /// The cursor to this row, clearing the block selection.
+    To(usize),
+    /// The cursor this many rows on, extending the block selection.
+    Extend(isize),
+    /// Every entry.
+    All,
+    /// Just the cursor's row.
+    Clear,
+}
+
 /// What the app is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -94,4 +108,6 @@ pub enum Intent {
     Suspend,
     /// A playback control.
     Transport(Transport),
+    /// Move the queue's cursor or block selection.
+    QueueSelect(QueueSelect),
 }

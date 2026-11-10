@@ -4,7 +4,10 @@ expression: out
 ---
 full screen, Compact
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                                                                 │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                     Artist                        Album                         Year  Time ┃│
+│┃▌▶1  Tom Sawyer                                Rush                          Moving Pictures               1981       ┃│
+│┃  2  Red Barchetta                             Rush                          Moving Pictures               1981       ┃│
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
@@ -34,20 +37,17 @@ full screen, Compact
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
-│┃                                                                                                                      ┃│
-│┃                                                                                                                      ┃│
-│┃                                                                                                                      ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │ Tom Sawyer                                                                                            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures                                                                                               │
 │ Track 1  ·  1981  ·  FLAC                                                                                              │
 │ 1:02 ━━━━━━━━━━━━━━━━━━━━━━━━●··················································································· 4:36 │
 │ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb................................................................│
-│dcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d......................................................................................................................d│
-│d......................................................................................................................d│
-│d......................................................................................................................d│
+│dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb.....................................bbbbbb........................bbbbb.........................bbbb..bbbb.d│
+│ddeeffeeeeeeeeeeffffffffffffffffffffffffffffffffeeeeffffffffffffffffffffffffffeeeeeeeeeeeeeeefffffffffffffffeeeefffffffd│
+│d..b........................................................................................................bbbb.......d│
 │d......................................................................................................................d│
 │d......................................................................................................................d│
 │d......................................................................................................................d│
@@ -87,6 +87,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
 inline, Compact
 │ Tom Sawyer                                                                                            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures                                                                                               │
@@ -104,7 +106,10 @@ c: dim
 d: fg Cyan
 full screen, Expanded
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                                                                 │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                     Artist                        Album                         Year  Time ┃│
+│┃▌▶1  Tom Sawyer                                Rush                          Moving Pictures               1981       ┃│
+│┃  2  Red Barchetta                             Rush                          Moving Pictures               1981       ┃│
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
@@ -130,10 +135,7 @@ full screen, Expanded
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
 │┃                                                                                                                      ┃│
-│┃                                                                                                                      ┃│
-│┃                                                                                                                      ┃│
-│┃                                                                                                                      ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │ Tom Sawyer                                                                                                   ▶ Playing │
 │ Rush                                                                                                            1 of 2 │
 │ Moving Pictures                                                                                                vol 80% │
@@ -144,10 +146,10 @@ full screen, Expanded
 │ 1:02 ━━━━━━━━━━━━━━━━━━━━━━━━●··················································································· 4:36 │
 │ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  ? help                                │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb................................................................│
-│dcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d......................................................................................................................d│
-│d......................................................................................................................d│
-│d......................................................................................................................d│
+│dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb.....................................bbbbbb........................bbbbb.........................bbbb..bbbb.d│
+│ddeeffeeeeeeeeeeffffffffffffffffffffffffffffffffeeeeffffffffffffffffffffffffffeeeeeeeeeeeeeeefffffffffffffffeeeefffffffd│
+│d..b........................................................................................................bbbb.......d│
 │d......................................................................................................................d│
 │d......................................................................................................................d│
 │d......................................................................................................................d│
@@ -187,6 +189,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
 inline, Expanded
 │ Tom Sawyer                                                                                                   ▶ Playing │
 │ Rush                                                                                                            1 of 2 │

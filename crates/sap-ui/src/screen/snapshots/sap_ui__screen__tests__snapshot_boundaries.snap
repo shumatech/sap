@@ -4,12 +4,12 @@ expression: out
 ---
 expanded fits (80×16)
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                Artist                   Year  Time ┃│
+│┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
+│┃  2  Red Barchetta                        Rush                     1981       ┃│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │                    Tom Sawyer                                        ▶ Playing │
 │      ▁▁▁▁▁▁        Rush                                                 1 of 2 │
 │   🬝▀▆▇🬖🬃🬇🬙▇▆▀🬏     Moving Pictures                                     vol 80% │
@@ -20,136 +20,142 @@ expanded fits (80×16)
 │                    1:02 ━━━━━━━━━━━●····································· 4:36 │
 │ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
-│dcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d..............................................................................d│
-│d..............................................................................d│
-│d..............................................................................d│
+│dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
+│ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
+│d..b................................................................bbbb.......d│
 │d..............................................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│.eeeeeeeeeeeeeeee...cccccccccc..................................................│
-│.eeeeefghhgfeeeee...aaaa........................................................│
-│.eeijklmmmmlkjnee...............................................................│
-│.eopmmqrstrummpoe...bbbbbbbb....................................................│
-│.eopmmqvssvummwoe...bbbbbbbb....................................................│
-│.eenxyzmmmmzyxnee...bbbbbbbb....................................................│
-│.eeeeeABCCBAeeeee...............................................................│
-│.eeeeeeeeeeeeeeee...bbbb.dddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.gggggggggggggggg...cccccccccc..................................................│
+│.ggggghijjihggggg...aaaa........................................................│
+│.ggklmnoooonmlpgg...............................................................│
+│.gqroostuvtwoorqg...bbbbbbbb....................................................│
+│.gqroosxuuxwooyqg...bbbbbbbb....................................................│
+│.ggpzABooooBAzpgg...bbbbbbbb....................................................│
+│.gggggCDEEDCggggg...............................................................│
+│.gggggggggggggggg...bbbb.dddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
 a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg #2A2A30, bg #2A2A30
-f: fg #2B2B31, bg #2A2A30
-g: fg #3E3E47, bg #2A2A30
-h: fg #4C4C56, bg #2A2A30
-i: fg #2A2A30, bg #41414A
-j: fg #2D2D34, bg #4B4B54
-k: fg #4C4C56, bg #313137
-l: fg #4D4D57, bg #42424A
-m: fg #4D4D57, bg #4D4D57
-n: fg #41414A, bg #2A2A30
-o: fg #42424B, bg #2B2B32
-p: fg #45454E, bg #4D4D57
-q: fg #4D4D57, bg #50505A
-r: fg #4F4F59, bg #6B6B77
-s: fg #6F6F7B, bg #51515B
-t: fg #51515B, bg #6F6F7B
-u: fg #50505A, bg #4D4D57
-v: fg #6B6B77, bg #4F4F59
-w: fg #4D4D57, bg #45454E
-x: fg #4B4B54, bg #2D2D34
-y: fg #313137, bg #4C4C56
-z: fg #42424A, bg #4D4D57
-A: fg #2A2A30, bg #2B2B31
-B: fg #2A2A30, bg #3E3E47
-C: fg #2A2A30, bg #4C4C56
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
+g: fg #2A2A30, bg #2A2A30
+h: fg #2B2B31, bg #2A2A30
+i: fg #3E3E47, bg #2A2A30
+j: fg #4C4C56, bg #2A2A30
+k: fg #2A2A30, bg #41414A
+l: fg #2D2D34, bg #4B4B54
+m: fg #4C4C56, bg #313137
+n: fg #4D4D57, bg #42424A
+o: fg #4D4D57, bg #4D4D57
+p: fg #41414A, bg #2A2A30
+q: fg #42424B, bg #2B2B32
+r: fg #45454E, bg #4D4D57
+s: fg #4D4D57, bg #50505A
+t: fg #4F4F59, bg #6B6B77
+u: fg #6F6F7B, bg #51515B
+v: fg #51515B, bg #6F6F7B
+w: fg #50505A, bg #4D4D57
+x: fg #6B6B77, bg #4F4F59
+y: fg #4D4D57, bg #45454E
+z: fg #4B4B54, bg #2D2D34
+A: fg #313137, bg #4C4C56
+B: fg #42424A, bg #4D4D57
+C: fg #2A2A30, bg #2B2B31
+D: fg #2A2A30, bg #3E3E47
+E: fg #2A2A30, bg #4C4C56
 expanded drops to compact (80×15)
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                Artist                   Year  Time ┃│
+│┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
+│┃  2  Red Barchetta                        Rush                     1981       ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │   ▁▁▁▁    Tom Sawyer                                          ▶  1/2   vol 80% │
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush  ·  Moving Pictures                                             │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1  ·  1981  ·  FLAC                                            │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
 │ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
-│dcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d..............................................................................d│
-│d..............................................................................d│
-│d..............................................................................d│
+│dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
+│ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
+│d..b................................................................bbbb.......d│
 │d..............................................................................d│
 │d..............................................................................d│
 │d..............................................................................d│
 │d..............................................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│.eeeffeee..cccccccccc...........................................................│
-│.ghijjihk..aaaabbbbb............................................................│
-│.klmnnmlk..bbbbbbbbbbbbbbbbbbbbbbbbb............................................│
-│.eeeooeee..bbbb.dddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.ggghhggg..cccccccccc...........................................................│
+│.ijkllkjm..aaaabbbbb............................................................│
+│.mnopponm..bbbbbbbbbbbbbbbbbbbbbbbbb............................................│
+│.gggqqggg..bbbb.dddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
 a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg #2A2A30, bg #2A2A30
-f: fg #38383F, bg #2A2A30
-g: fg #2A2A30, bg #34343B
-h: fg #2F2F35, bg #4A4A53
-i: fg #4D4D57, bg #3C3C44
-j: fg #4D4D57, bg #676772
-k: fg #34343B, bg #2A2A30
-l: fg #4A4A53, bg #2F2F35
-m: fg #3C3C44, bg #4D4D57
-n: fg #676772, bg #4D4D57
-o: fg #2A2A30, bg #38383F
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
+g: fg #2A2A30, bg #2A2A30
+h: fg #38383F, bg #2A2A30
+i: fg #2A2A30, bg #34343B
+j: fg #2F2F35, bg #4A4A53
+k: fg #4D4D57, bg #3C3C44
+l: fg #4D4D57, bg #676772
+m: fg #34343B, bg #2A2A30
+n: fg #4A4A53, bg #2F2F35
+o: fg #3C3C44, bg #4D4D57
+p: fg #676772, bg #4D4D57
+q: fg #2A2A30, bg #38383F
 the manager fits (80×12)
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                Artist                   Year  Time ┃│
+│┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
+│┃  2  Red Barchetta                        Rush                     1981       ┃│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┃                                                                              ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │   ▁▁▁▁    Tom Sawyer                                          ▶  1/2   vol 80% │
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush  ·  Moving Pictures                                             │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1  ·  1981  ·  FLAC                                            │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
 │ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
-│dcccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d..............................................................................d│
-│d..............................................................................d│
-│d..............................................................................d│
+│dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
+│ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
+│d..b................................................................bbbb.......d│
 │d..............................................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│.eeeffeee..cccccccccc...........................................................│
-│.ghijjihk..aaaabbbbb............................................................│
-│.klmnnmlk..bbbbbbbbbbbbbbbbbbbbbbbbb............................................│
-│.eeeooeee..bbbb.dddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.ggghhggg..cccccccccc...........................................................│
+│.ijkllkjm..aaaabbbbb............................................................│
+│.mnopponm..bbbbbbbbbbbbbbbbbbbbbbbbb............................................│
+│.gggqqggg..bbbb.dddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
 a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg #2A2A30, bg #2A2A30
-f: fg #38383F, bg #2A2A30
-g: fg #2A2A30, bg #34343B
-h: fg #2F2F35, bg #4A4A53
-i: fg #4D4D57, bg #3C3C44
-j: fg #4D4D57, bg #676772
-k: fg #34343B, bg #2A2A30
-l: fg #4A4A53, bg #2F2F35
-m: fg #3C3C44, bg #4D4D57
-n: fg #676772, bg #4D4D57
-o: fg #2A2A30, bg #38383F
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
+g: fg #2A2A30, bg #2A2A30
+h: fg #38383F, bg #2A2A30
+i: fg #2A2A30, bg #34343B
+j: fg #2F2F35, bg #4A4A53
+k: fg #4D4D57, bg #3C3C44
+l: fg #4D4D57, bg #676772
+m: fg #34343B, bg #2A2A30
+n: fg #4A4A53, bg #2F2F35
+o: fg #3C3C44, bg #4D4D57
+p: fg #676772, bg #4D4D57
+q: fg #2A2A30, bg #38383F
 too short for the manager (80×11)
 │                                                                                │
 │                                                                                │
@@ -190,7 +196,12 @@ n: fg #2A2A30, bg #38383F
 o: fg Cyan
 narrow (59×24)
 │ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    │
-│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                          Time ┃│
+│┃▌▶1  Tom Sawyer                                          ┃│
+│┃▌    Rush                                                ┃│
+│┃  2  Red Barchetta                                       ┃│
+│┃     Rush                                                ┃│
 │┃                                                         ┃│
 │┃                                                         ┃│
 │┃                                                         ┃│
@@ -202,24 +213,19 @@ narrow (59×24)
 │┃                                                         ┃│
 │┃                                                         ┃│
 │┃                                                         ┃│
-│┃                                                         ┃│
-│┃                                                         ┃│
-│┃                                                         ┃│
-│┃                                                         ┃│
-│┃                                                         ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │   ▁▁▁▁    Tom Sawyer                     ▶  1/2   vol 80% │
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush  ·  Moving Pictures                        │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1  ·  1981  ·  FLAC                       │
 │   ▇▇▇▏    1:02 ━━━━━━━━●···························· 4:36 │
 │ ↑↓ move  ⏎ play  d remove  ? help                         │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb...│
-│dcccccccddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│d.........................................................d│
-│d.........................................................d│
-│d.........................................................d│
-│d.........................................................d│
-│d.........................................................d│
+│dccccccccccccccccccdddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb..........................................bbbb.d│
+│ddeeffeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffd│
+│ddffffeeeeffffffffffffffffffffffffffffffffffffffffffffffffd│
+│d..b......................................................d│
+│d.....bbbb................................................d│
 │d.........................................................d│
 │d.........................................................d│
 │d.........................................................d│
@@ -232,26 +238,28 @@ narrow (59×24)
 │d.........................................................d│
 │d.........................................................d│
 │ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│.eeeffeee..cccccccccc......................................│
-│.ghijjihk..aaaabbbbb.......................................│
-│.klmnnmlk..bbbbbbbbbbbbbbbbbbbbbbbbb.......................│
-│.eeeooeee..bbbb.ddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.ggghhggg..cccccccccc......................................│
+│.ijkllkjm..aaaabbbbb.......................................│
+│.mnopponm..bbbbbbbbbbbbbbbbbbbbbbbbb.......................│
+│.gggqqggg..bbbb.ddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbb.........................│
 a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg #2A2A30, bg #2A2A30
-f: fg #38383F, bg #2A2A30
-g: fg #2A2A30, bg #34343B
-h: fg #2F2F35, bg #4A4A53
-i: fg #4D4D57, bg #3C3C44
-j: fg #4D4D57, bg #676772
-k: fg #34343B, bg #2A2A30
-l: fg #4A4A53, bg #2F2F35
-m: fg #3C3C44, bg #4D4D57
-n: fg #676772, bg #4D4D57
-o: fg #2A2A30, bg #38383F
+e: fg Cyan, bold, reversed
+f: fg Cyan, reversed
+g: fg #2A2A30, bg #2A2A30
+h: fg #38383F, bg #2A2A30
+i: fg #2A2A30, bg #34343B
+j: fg #2F2F35, bg #4A4A53
+k: fg #4D4D57, bg #3C3C44
+l: fg #4D4D57, bg #676772
+m: fg #34343B, bg #2A2A30
+n: fg #4A4A53, bg #2F2F35
+o: fg #3C3C44, bg #4D4D57
+p: fg #676772, bg #4D4D57
+q: fg #2A2A30, bg #38383F
 inline, expanded fits (60×9)
 │                    Tom Sawyer                    ▶ Playing │
 │      ▁▁▁▁▁▁        Rush                             1 of 2 │

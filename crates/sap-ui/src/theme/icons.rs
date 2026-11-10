@@ -34,6 +34,10 @@ pub struct Icons {
     pub selected: &'static str,
     /// The selected row in an unfocused pane.
     pub selected_blur: &'static str,
+    /// A queue entry whose file is missing.
+    pub missing: &'static str,
+    /// The cursor's row inside a block selection.
+    pub cursor: &'static str,
     /// Between the parts of a breadcrumb (`Pink Floyd › Wish You Were Here`).
     pub breadcrumb: &'static str,
 }
@@ -48,6 +52,8 @@ impl Icons {
         scanning: "⟳",
         selected: "▌",
         selected_blur: "▸",
+        missing: "!",
+        cursor: "›",
         breadcrumb: "›",
     };
 
@@ -60,6 +66,8 @@ impl Icons {
         scanning: "*",
         selected: "|",
         selected_blur: ">",
+        missing: "!",
+        cursor: "*",
         breadcrumb: ">",
     };
 

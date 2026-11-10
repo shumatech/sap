@@ -1,0 +1,348 @@
+---
+source: crates/sap-ui/src/views/queue/tests.rs
+expression: out
+---
+Full: the mockup (96x16)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                          Artist                 Album                  Year  Time ┃│
+│┃   1  Speak to Me                    Pink Floyd             The Dark Side of the…  1973  1:13 ┃│
+│┃   2  Breathe (In the Air)           Pink Floyd             The Dark Side of the…  1973  2:43 ┃│
+│┃ ▶ 3  On the Run                     Pink Floyd             The Dark Side of the…  1973  3:36 ┃│
+│┃   4  Time                           Pink Floyd             The Dark Side of the…  1973  6:53 ┃│
+│┃▌  5  Tom Sawyer                     Rush                   Moving Pictures        1981  4:36 ┃│
+│┃▌  6  Red Barchetta                  Rush                   Moving Pictures        1981  6:10 ┃│
+│┃▌› 7  YYZ                            Rush                   Moving Pictures        1981  4:26 ┃│
+│┃   8  Limelight                      Rush                   Moving Pictures        1981  4:21 ┃│
+│┃   9  Kashmir                        Led Zeppelin           Physical Graffiti      1975  8:37 ┃│
+│┃  10  Ten Years Gone                 Led Zeppelin           Physical Graffiti      1975  6:32 ┃│
+│┃ !11  The Song Remains the Same (m…  Led Zeppelin           Houses of the Holy     1973  5:29 ┃│
+│┃  12  Sirius / Eye in the Sky        The Alan Parsons Pro…  Eye in the Sky         1982  6:25 ┃│
+│┃                                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc..........................cccccc.................ccccc..................cccc..cccc.a│
+│a...c...............................................................................cccc..cccc.a│
+│a...c...............................................................................cccc..cccc.a│
+│a.b.b..bbbbbbbbbb.....................bbbbbbbbbb.............bbbbbbbbbbbbbbbbbbbbb..bbbb..bbbb.a│
+│a...c...............................................................................cccc..cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffea│
+│a...c...............................................................................cccc..cccc.a│
+│a...c...............................................................................cccc..cccc.a│
+│a..cc...............................................................................cccc..cccc.a│
+│a.gcc..ccccccccccccccccccccccccccccc..cccccccccccc...........cccccccccccccccccc.....cccc..cccc.a│
+│a..cc...............................................................................cccc..cccc.a│
+│a..............................................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+Full: two lines (96x10)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   4  Time                                                                                    ┃│
+│┃      Pink Floyd — The Dark Side of the Moon · 1973 · Progressive Rock · MP3-VBR/~245 · 6:53  ┃│
+│┃▌  5  Tom Sawyer                                                                              ┃│
+│┃▌     Rush — Moving Pictures · 1981 · Rock · FLAC/16·44.1k · 4:36                             ┃│
+│┃▌  6  Red Barchetta                                                                           ┃│
+│┃▌     Rush — Moving Pictures · 1981 · Rock · FLAC/16·44.1k · 6:10                             ┃│
+│┃▌› 7  YYZ                                                                                     ┃│
+│┃▌     Rush — Moving Pictures · 1981 · Rock · FLAC/16·44.1k · 4:26                             ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..........................................................................................a│
+│a......cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaaaaaadddddddddddddddddddddddddddddddddddddddddddddddddddddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaaaaaadddddddddddddddddddddddddddddddddddddddddddddddddddddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea│
+│aaeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+Full: empty (60x4)
+│┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Nothing queued. Add tracks from the Library (1).         ┃│
+│┃                                                          ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│abbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.cccccccccccccccccccccccccccccccccccccccccccccccc.........a│
+│a..........................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+
+Minimal: the mockup (96x16)
+│ Queue · 12 tracks · 1h 01m · 56:00 left                                      3 selected · 7/12 │
+│   #  Title                            Artist                 Album                  Year  Time │
+│   1  Speak to Me                      Pink Floyd             The Dark Side of the…  1973  1:13 │
+│   2  Breathe (In the Air)             Pink Floyd             The Dark Side of the…  1973  2:43 │
+│ ▶ 3  On the Run                       Pink Floyd             The Dark Side of the…  1973  3:36 │
+│   4  Time                             Pink Floyd             The Dark Side of the…  1973  6:53 │
+│▌  5  Tom Sawyer                       Rush                   Moving Pictures        1981  4:36 │
+│▌  6  Red Barchetta                    Rush                   Moving Pictures        1981  6:10 │
+│▌› 7  YYZ                              Rush                   Moving Pictures        1981  4:26 │
+│   8  Limelight                        Rush                   Moving Pictures        1981  4:21 │
+│   9  Kashmir                          Led Zeppelin           Physical Graffiti      1975  8:37 │
+│  10  Ten Years Gone                   Led Zeppelin           Physical Graffiti      1975  6:32 │
+│ !11  The Song Remains the Same (mis…  Led Zeppelin           Houses of the Holy     1973  5:29 │
+│  12  Sirius / Eye in the Sky          The Alan Parsons Pro…  Eye in the Sky         1982  6:25 │
+│                                                                                                │
+│                                                                                                │
+│.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........................................................│
+│...b..bbbbb............................bbbbbb.................bbbbb..................bbbb..bbbb.│
+│...b.................................................................................bbbb..bbbb.│
+│...b.................................................................................bbbb..bbbb.│
+│.a.a..aaaaaaaaaa.......................aaaaaaaaaa.............aaaaaaaaaaaaaaaaaaaaa..aaaa..aaaa.│
+│...b.................................................................................bbbb..bbbb.│
+│cccdcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccddddccddddc│
+│cccdcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccddddccddddc│
+│ceefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffe│
+│...b.................................................................................bbbb..bbbb.│
+│...b.................................................................................bbbb..bbbb.│
+│..bb.................................................................................bbbb..bbbb.│
+│.gbb..bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb..bbbbbbbbbbbb...........bbbbbbbbbbbbbbbbbb.....bbbb..bbbb.│
+│..bb.................................................................................bbbb..bbbb.│
+│................................................................................................│
+│................................................................................................│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+Minimal: two lines (96x10)
+│ Queue · 12 tracks · 1h 01m · 56:00 left                                      3 selected · 7/12 │
+│   4  Time                                                                                      │
+│      Pink Floyd — The Dark Side of the Moon · 1973 · Progressive Rock · MP3-VBR/~245 · 6:53    │
+│▌  5  Tom Sawyer                                                                                │
+│▌     Rush — Moving Pictures · 1981 · Rock · FLAC/16·44.1k · 4:36                               │
+│▌  6  Red Barchetta                                                                             │
+│▌     Rush — Moving Pictures · 1981 · Rock · FLAC/16·44.1k · 6:10                               │
+│▌› 7  YYZ                                                                                       │
+│▌     Rush — Moving Pictures · 1981 · Rock · FLAC/16·44.1k · 4:26                               │
+│   8  Limelight                                                                                 │
+│.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........................................................│
+│...b............................................................................................│
+│......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb....│
+│cccdcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+│ccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddccccccccccccccccccccccccccccccc│
+│cccdcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+│ccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddccccccccccccccccccccccccccccccc│
+│ceefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│ceeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│...b............................................................................................│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+Minimal: empty (60x4)
+│ Queue                                                      │
+│ Nothing queued. Add tracks from the Library (1).           │
+│                                                            │
+│                                                            │
+│.aaaaa......................................................│
+│.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...........│
+│............................................................│
+│............................................................│
+a: fg Cyan, bold
+b: dim
+
+one line (90x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                        Artist               Album                Year  Time ┃│
+│┃   2  Breathe (In the Air)         Pink Floyd           The Dark Side of t…  1973  2:43 ┃│
+│┃ ▶ 3  On the Run                   Pink Floyd           The Dark Side of t…  1973  3:36 ┃│
+│┃   4  Time                         Pink Floyd           The Dark Side of t…  1973  6:53 ┃│
+│┃▌  5  Tom Sawyer                   Rush                 Moving Pictures      1981  4:36 ┃│
+│┃▌  6  Red Barchetta                Rush                 Moving Pictures      1981  6:10 ┃│
+│┃▌› 7  YYZ                          Rush                 Moving Pictures      1981  4:26 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc........................cccccc...............ccccc................cccc..cccc.a│
+│a...c.........................................................................cccc..cccc.a│
+│a.b.b..bbbbbbbbbb...................bbbbbbbbbb...........bbbbbbbbbbbbbbbbbbb..bbbb..bbbb.a│
+│a...c.........................................................................cccc..cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+one line (89x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                                     Artist                      Year  Time ┃│
+│┃   2  Breathe (In the Air)                      Pink Floyd                  1973  2:43 ┃│
+│┃ ▶ 3  On the Run                                Pink Floyd                  1973  3:36 ┃│
+│┃   4  Time                                      Pink Floyd                  1973  6:53 ┃│
+│┃▌  5  Tom Sawyer                                Rush                        1981  4:36 ┃│
+│┃▌  6  Red Barchetta                             Rush                        1981  6:10 ┃│
+│┃▌› 7  YYZ                                       Rush                        1981  4:26 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc.....................................cccccc......................cccc..cccc.a│
+│a...c........................................................................cccc..cccc.a│
+│a.b.b..bbbbbbbbbb................................bbbbbbbbbb..................bbbb..bbbb.a│
+│a...c........................................................................cccc..cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+one line (72x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                           Artist               Year  Time ┃│
+│┃   2  Breathe (In the Air)            Pink Floyd           1973  2:43 ┃│
+│┃ ▶ 3  On the Run                      Pink Floyd           1973  3:36 ┃│
+│┃   4  Time                            Pink Floyd           1973  6:53 ┃│
+│┃▌  5  Tom Sawyer                      Rush                 1981  4:36 ┃│
+│┃▌  6  Red Barchetta                   Rush                 1981  6:10 ┃│
+│┃▌› 7  YYZ                             Rush                 1981  4:26 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc...........................cccccc...............cccc..cccc.a│
+│a...c.......................................................cccc..cccc.a│
+│a.b.b..bbbbbbbbbb......................bbbbbbbbbb...........bbbb..bbbb.a│
+│a...c.......................................................cccc..cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+one line (71x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                              Artist                 Time ┃│
+│┃   2  Breathe (In the Air)               Pink Floyd             2:43 ┃│
+│┃ ▶ 3  On the Run                         Pink Floyd             3:36 ┃│
+│┃   4  Time                               Pink Floyd             6:53 ┃│
+│┃▌  5  Tom Sawyer                         Rush                   4:36 ┃│
+│┃▌  6  Red Barchetta                      Rush                   6:10 ┃│
+│┃▌› 7  YYZ                                Rush                   4:26 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc..............................cccccc.................cccc.a│
+│a...c............................................................cccc.a│
+│a.b.b..bbbbbbbbbb.........................bbbbbbbbbb.............bbbb.a│
+│a...c............................................................cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+one line (60x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                       Artist             Time ┃│
+│┃   2  Breathe (In the Air)        Pink Floyd         2:43 ┃│
+│┃ ▶ 3  On the Run                  Pink Floyd         3:36 ┃│
+│┃   4  Time                        Pink Floyd         6:53 ┃│
+│┃▌  5  Tom Sawyer                  Rush               4:36 ┃│
+│┃▌  6  Red Barchetta               Rush               6:10 ┃│
+│┃▌› 7  YYZ                         Rush               4:26 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc.......................cccccc.............cccc.a│
+│a...c.................................................cccc.a│
+│a.b.b..bbbbbbbbbb..................bbbbbbbbbb.........bbbb.a│
+│a...c.................................................cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+one line (59x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                                         Time ┃│
+│┃▌  5  Tom Sawyer                                    4:36 ┃│
+│┃▌     Rush                                               ┃│
+│┃▌  6  Red Barchetta                                 6:10 ┃│
+│┃▌     Rush                                               ┃│
+│┃▌› 7  YYZ                                           4:26 ┃│
+│┃▌     Rush                                               ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaa│
+│a...c..ccccc.........................................cccc.a│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaa│
+│aaaaaaaddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaaadaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaddddaa│
+│aaaaaaaddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffea│
+│aaeeeeeffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+two lines, narrow (40x9)
+│┏ Queue · 12 tracks · 1h 01m · 56:00… ━┓│
+│┃▌  5  Tom Sawyer                      ┃│
+│┃▌     Rush — Moving Pictures · 1981…  ┃│
+│┃▌  6  Red Barchetta                   ┃│
+│┃▌     Rush — Moving Pictures · 1981…  ┃│
+│┃▌› 7  YYZ                             ┃│
+│┃▌     Rush — Moving Pictures · 1981…  ┃│
+│┃   8  Limelight                       ┃│
+│┗━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaa│
+│aaaacaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaaaaaaccccccccccccccccccccccccccccccaaa│
+│aaaacaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│aaaaaaaccccccccccccccccccccccccccccccaaa│
+│aaddedddddddddddddddddddddddddddddddddda│
+│aadddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeedda│
+│a...f..................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Cyan, dim
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed
+f: dim

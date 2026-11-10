@@ -5,18 +5,9 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use sap_core::model::{
-    AlbumRow, ArtistRow, AudioProperties, Codec, Locator, SourceRow, Track, TrackRow,
-};
-use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Totals, TrackSet,
-};
-use sap_core::queue::{PlayQueue, QueueOp};
-use sap_core::status::{PlayState, PlayerStatus};
 
 use super::*;
 use crate::component::UiState;
@@ -24,103 +15,8 @@ use crate::graphics::testing::{FakeArt, blocks_cache};
 use crate::graphics::{ArtPainter, ArtworkCache};
 use crate::keymap::{Keymap, Preset, parse_sequence};
 use crate::snapshot;
-use crate::theme::{Icons, Theme};
+use crate::testing::World;
 use crate::widgets::{Borders, PlayerLayout};
-
-/// A library with nothing in it.
-struct NoLibrary;
-
-impl LibraryRead for NoLibrary {
-    fn sources(&self) -> Result<Vec<SourceRow>, LibraryError> {
-        Ok(Vec::new())
-    }
-
-    fn artists(&self, _: ArtistView, _: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
-        Ok(Vec::new())
-    }
-
-    fn albums(&self, _: ArtistScope, _: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
-        Ok(Vec::new())
-    }
-
-    fn track_rows(&self, _: &TrackSet, _: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
-        Ok(Vec::new())
-    }
-
-    fn tracks(&self, _: &TrackSet, _: &Browse) -> Result<Vec<Track>, LibraryError> {
-        Ok(Vec::new())
-    }
-
-    fn totals(&self, _: ArtistView, _: ArtistScope, _: &Browse) -> Result<Totals, LibraryError> {
-        Ok(Totals::default())
-    }
-}
-
-/// Everything a [`ViewCtx`] borrows.
-struct World {
-    queue: PlayQueue,
-    status: PlayerStatus,
-    theme: Theme,
-    icons: Icons,
-    keymap: Keymap,
-    ui: UiState,
-}
-
-impl World {
-    fn new() -> Self {
-        Self {
-            queue: PlayQueue::new(),
-            status: PlayerStatus::default(),
-            theme: Theme::default(),
-            icons: Icons::default(),
-            keymap: Keymap::defaults(),
-            ui: UiState::default(),
-        }
-    }
-
-    /// With a track playing.
-    fn playing() -> Self {
-        let mut world = Self::new();
-        let mut track = Track::untagged(
-            Locator::File("/music/Rush/Moving Pictures/01 Tom Sawyer.flac".into()),
-            AudioProperties::new(Codec::Flac),
-        );
-        track.title = Some("Tom Sawyer".into());
-        track.artist = Some("Rush".into());
-        track.album = Some("Moving Pictures".into());
-        track.year = Some(1981);
-        track.track_no = Some(1);
-        let other = Track {
-            title: Some("Red Barchetta".into()),
-            ..track.clone()
-        };
-        let ids = world
-            .queue
-            .apply(QueueOp::Append(vec![Arc::new(track), Arc::new(other)]));
-        world.status = PlayerStatus {
-            state: PlayState::Playing,
-            entry: Some(ids[0]),
-            position: Duration::from_secs(62),
-            duration: Some(Duration::from_secs(276)),
-            volume: 80,
-            muted: false,
-        };
-        world
-    }
-
-    fn ctx(&self) -> ViewCtx<'_> {
-        ViewCtx {
-            queue: &self.queue,
-            status: &self.status,
-            library: &NoLibrary,
-            theme: &self.theme,
-            icons: &self.icons,
-            keymap: &self.keymap,
-            ui: &self.ui,
-            art: None,
-        }
-    }
-}
 
 /// Presses `keys` (config text), collecting the intents.
 fn press(screen: &mut Screen, world: &World, keys: &str) -> Vec<Intent> {

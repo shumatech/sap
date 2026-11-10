@@ -1,0 +1,34 @@
+---
+source: crates/sap/src/app/tests.rs
+expression: "harness.keys(\"shift-down\").snapshot(80, 12)"
+---
+│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
+│┏ Queue · 4 tracks · 13:20 · 13:10 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #  Title                                Artist                   Year  Time ┃│
+│┃▌▶1  Tom Sawyer                           Rush                           3:20 ┃│
+│┃▌›2  Red Barchetta                        Rush                           3:20 ┃│
+│┃  3  YYZ                                  Rush                           3:20 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2 selected · 2/4 ━┛│
+│ Tom Sawyer                                                    ▶  1/4   vol 70% │
+│ Rush  ·  Moving Pictures                                                       │
+│ FLAC                                                                           │
+│ 0:10 ━━━●································································ 3:20 │
+│ ↑↓ move  ⇧↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
+│dcccccccccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddddddddddd│
+│d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
+│ddccddccccccccccdddddddddddddddddddddddddddccccdddddddddddddddddddddddddddccccdd│
+│ddefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffed│
+│d..b......................................................................bbbb.d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+│.cccccccccc.....................................................................│
+│.aaaabbbbb......................................................................│
+│.bbbb...........................................................................│
+│.bbbb.dddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
