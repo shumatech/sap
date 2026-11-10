@@ -1174,3 +1174,179 @@ fn a_remembered_filter_is_recalled_at_once() {
     act(&mut view, &world, &[Action::Up]);
     assert_eq!(bar(&view), "floyd");
 }
+
+/// Opens quick-find in the focused pane and types `query`.
+fn find(view: &mut LibraryView, world: &World, query: &str) {
+    act(view, world, &[Action::QuickFind]);
+    for c in query.chars() {
+        assert_eq!(view.key(KeyChord::char(c), &world.ctx()), Handled::Consumed);
+    }
+}
+
+/// The names the focused artists pane shows, the pinned entry as `*`.
+fn shown_artists(view: &LibraryView) -> Vec<String> {
+    let names = |entry: usize| {
+        entry.checked_sub(1).map_or("*".to_owned(), |index| {
+            view.artists.rows()[index].name.clone()
+        })
+    };
+    match view.artists.find.matches() {
+        Some(matches) => matches.iter().map(|&entry| names(entry)).collect(),
+        None => (0..view.artists.len()).map(names).collect(),
+    }
+}
+
+#[test]
+fn quick_find_narrows_the_focused_pane_and_the_others_follow() {
+    let world = world();
+    let mut view = LibraryView::default();
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    act(&mut view, &world, &[Action::QuickFind]);
+    assert_eq!(view.context(), KeyContext::QuickFindInput);
+    assert_eq!(
+        shown_artists(&view).len(),
+        6,
+        "an empty query shows everything"
+    );
+    find(&mut view, &world, "rh");
+    assert_eq!(
+        shown_artists(&view),
+        ["Rush"],
+        "the pinned entry never matches"
+    );
+    assert_eq!(artist(&view), Some("Rush"));
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    assert_eq!(
+        album(&view),
+        Some("Moving Pictures"),
+        "the Albums pane follows"
+    );
+    assert_eq!(view.artists.position(), "1 of 5");
+
+    // `⏎` keeps the narrowing; keys work as usual on what's shown.
+    act(&mut view, &world, &[Action::Submit]);
+    assert_eq!(view.context(), KeyContext::LibraryArtists);
+    let Handled::Intent(Intent::Play { tracks, .. }) = act(&mut view, &world, &[Action::Activate])
+    else {
+        panic!("⏎ plays");
+    };
+    let rush = view.artists.selected().unwrap().id;
+    assert_eq!(
+        tracks.set,
+        TrackSet::AllAlbums(ArtistScope::AlbumArtist(rush))
+    );
+
+    // `Esc` shows every artist again, still on Rush.
+    act(&mut view, &world, &[Action::Back]);
+    assert_eq!(shown_artists(&view).len(), 6);
+    assert_eq!(artist(&view), Some("Rush"));
+    assert_eq!(view.artists.position(), "4/5");
+}
+
+#[test]
+fn moving_through_the_matches_moves_the_panes_to_the_right() {
+    let world = world();
+    let mut view = LibraryView::default();
+    find(&mut view, &world, "e");
+    let shown = shown_artists(&view);
+    assert!(shown.len() > 1, "{shown:?}");
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(artist(&view), Some(shown[1].as_str()));
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    let expected = world
+        .library
+        .albums(
+            ArtistScope::AlbumArtist(view.artists.selected().unwrap().id),
+            &Browse::default(),
+        )
+        .unwrap()[0]
+        .title
+        .clone();
+    assert_eq!(album(&view), Some(expected.as_str()));
+}
+
+#[test]
+fn a_pane_whose_contents_change_drops_its_quick_find() {
+    let world = world();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    act(&mut view, &world, &[Action::FocusRight]);
+    find(&mut view, &world, "wish");
+    act(&mut view, &world, &[Action::Submit]);
+    assert!(view.albums.find.is_open());
+    act(&mut view, &world, &[Action::FocusLeft, Action::Down]);
+    assert!(!view.albums.find.is_open(), "another artist's albums");
+}
+
+#[test]
+fn quick_find_over_all_albums_matches_track_titles() {
+    let world = world();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    view.focus = LibraryPane::Tracks;
+    find(&mut view, &world, "echoes");
+    assert_eq!(track(&view), Some("Echoes"));
+    assert_eq!(view.tracks.position(), "1 of 11");
+    act(&mut view, &world, &[Action::Submit]);
+    let Handled::Intent(Intent::Enqueue { tracks, .. }) = act(&mut view, &world, &[Action::Append])
+    else {
+        panic!("a adds");
+    };
+    let echoes = view.tracks.selected().unwrap().id;
+    assert_eq!(tracks.set, TrackSet::Tracks(vec![echoes]));
+}
+
+#[test]
+fn the_filter_reads_a_narrowed_pane_again_keeping_its_query() {
+    let world = world();
+    let mut view = LibraryView::default();
+    find(&mut view, &world, "i");
+    act(&mut view, &world, &[Action::Submit]);
+    let before = shown_artists(&view);
+    type_filter(&mut view, &world, "floyd");
+    act(&mut view, &world, &[Action::Submit]);
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    assert!(before.len() > 1, "{before:?}");
+    assert_eq!(shown_artists(&view), ["Pink Floyd"]);
+    assert_eq!(view.artists.find.label().as_deref(), Some("/i"));
+}
+
+#[test]
+fn snapshot_quick_find_in_the_library() {
+    let mut out = String::new();
+    for borders in [Borders::Full, Borders::Minimal] {
+        let mut world = world();
+        world.ui.borders = borders;
+        let mut view = LibraryView::default();
+        view.set_style(LibraryPane::Artists, EntryStyle::Text);
+        find(&mut view, &world, "pi");
+        let _ = writeln!(out, "{borders:?}\n{}", draw(&mut view, &world, 80, 9));
+    }
+    insta::assert_snapshot!(out);
+}
+
+#[test]
+fn a_pane_key_while_typing_keeps_the_narrowing_and_changes_pane() {
+    let world = world();
+    let mut view = LibraryView::default();
+    find(&mut view, &world, "ru");
+    assert_eq!(
+        view.key(KeyChord::new(Key::Right), &world.ctx()),
+        Handled::Consumed
+    );
+    assert_eq!(view.focus(), LibraryPane::Albums);
+    assert!(
+        view.artists.find.is_open() && !view.artists.find.is_typing(),
+        "kept"
+    );
+    assert_eq!(shown_artists(&view), ["Rush"]);
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    assert_eq!(album(&view), Some("Moving Pictures"));
+
+    // `←` from the Albums pane's query goes back to the Artists pane, still narrowed.
+    find(&mut view, &world, "mov");
+    view.key(KeyChord::new(Key::Left), &world.ctx());
+    assert_eq!(view.focus(), LibraryPane::Artists);
+    assert!(view.albums.find.is_open());
+    assert_eq!(view.context(), KeyContext::LibraryArtists);
+}

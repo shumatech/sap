@@ -1,0 +1,62 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: out
+---
+Full
+│ Filter ▏                                                         all 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
+│┃▌Pink Floyd           ┃│ All albums           ││▸ 1  One of These Days        ││
+│┃ Led Zeppelin         ┃│ 4 albums             ││     5:57 · FLAC/16·44.1k     ││
+│┃                      ┃│ 11 tracks · 1h 50m   ││  6  Echoes                   ││
+│┃                      ┃│▸Meddle               ││     23:31 · FLAC/16·44.1k    ││
+│┃                      ┃│ 1971                 ││                              ││
+│┃                      ┃│ 2 tracks · 29:28     ││                              ││
+│┗ /pi▏ ━━━━━━━ 2 of 5 ━┛└──────────────── 1/4 ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
+│bbeefffffffffffffffffffba.gggggggggg...........aabbhbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b........i..i..........ba.aaaaaaaa.............aa.bbbbhhhhhhhhhhhhhhhhhhhhbbbbba│
+│b......................ba.aaaaaaaaaaaaaaaaaa...aa..a...........................a│
+│b......................babccccccbbbbbbbbbbbbbbbaa.....aaaaaaaaaaaaaaaaaaaaa....a│
+│b......................ba.hhhhbbbbbbbbbbbbbbbbbaa..............................a│
+│b......................ba.hhhhhhhhhhhhhhhhbbbbbaa..............................a│
+│bjjjjjjbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
+d: bold, dim
+e: fg Cyan, underlined, reversed
+f: fg Cyan, reversed
+g: bold
+h: fg Cyan, dim
+i: fg Yellow, underlined
+j: fg Yellow, bold
+
+Minimal
+│ Filter ▏                                                         all 21 tracks │
+│ Artists  /pi▏  2 of 5 │ Albums             1/4 │ Tracks               2 tracks │
+│▌Pink Floyd            │ All albums             │▸ 1  One of These Days         │
+│ Led Zeppelin          │ 4 albums               │     5:57 · FLAC/16·44.1k      │
+│                       │ 11 tracks · 1h 50m     │  6  Echoes                    │
+│                       │▸Meddle                 │     23:31 · FLAC/16·44.1k     │
+│                       │ 1971                   │                               │
+│                       │ 2 tracks · 29:28       │                               │
+│                       │ The Dark Side of the M…│                               │
+│aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
+│.bbbbbbb..cccc.........a.aaaaaa.................a.aaaaaa........................│
+│deeffffffffffffffffffffa.gggggggggg.............addhdddddddddddddddddddddddddddd│
+│........i..i...........a.aaaaaaaa...............a.ddddhhhhhhhhhhhhhhhhhhhhdddddd│
+│.......................a.aaaaaaaaaaaaaaaaaa.....a..a............................│
+│.......................adbbbbbbddddddddddddddddda.....aaaaaaaaaaaaaaaaaaaaa.....│
+│.......................a.hhhhddddddddddddddddddda...............................│
+│.......................a.hhhhhhhhhhhhhhhhddddddda...............................│
+│.......................a.ggggggggggggggggggggggga...............................│
+a: dim
+b: fg Cyan, bold
+c: fg Yellow, bold
+d: fg Cyan
+e: fg Cyan, underlined, reversed
+f: fg Cyan, reversed
+g: bold
+h: fg Cyan, dim
+i: fg Yellow, underlined

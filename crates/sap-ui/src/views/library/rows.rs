@@ -24,9 +24,10 @@ use ratatui::style::{Modifier, Style};
 use sap_core::model::{AlbumRow, ArtKey, ArtistRow, GenericArt, TrackRow};
 use sap_core::ports::Totals;
 use sap_core::text::{count_noun, ellipsize_end, fmt_duration, fmt_total, width};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme::StyleKey;
-use crate::widgets::{ListRow, RowContext};
+use crate::widgets::{ListRow, RowContext, highlighted};
 
 /// How a pane's entries look (`v` cycles them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -158,8 +159,19 @@ impl ListRow for EntryRow<'_> {
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
         let theme = context.theme;
         let text = theme.style(StyleKey::Text);
+        let matched = theme.style(StyleKey::ListMatch);
         if !self.look.tall {
-            put(buf, area.x, area.y, area.right(), &self.line(), text);
+            let line = self.line();
+            put_found(
+                buf,
+                area.x,
+                area.y,
+                area.right(),
+                &line,
+                text,
+                context.highlights,
+                matched,
+            );
             return;
         }
         let mut x = area.x;
@@ -174,8 +186,16 @@ impl ListRow for EntryRow<'_> {
         }
         let secondary = theme.style(StyleKey::ListSecondary);
         let styles = [text.add_modifier(Modifier::BOLD), secondary, secondary];
-        for ((line, style), y) in self.lines().iter().zip(styles).zip(area.y..area.bottom()) {
-            put(buf, x, y, area.right(), line, style);
+        for (n, ((line, style), y)) in self
+            .lines()
+            .iter()
+            .zip(styles)
+            .zip(area.y..area.bottom())
+            .enumerate()
+        {
+            // Quick-find matches the name, the first line.
+            let highlights = if n == 0 { context.highlights } else { &[] };
+            put_found(buf, x, y, area.right(), line, style, highlights, matched);
         }
     }
 
@@ -320,7 +340,17 @@ impl ListRow for TrackEntry<'_> {
         } else {
             self.title()
         };
-        put(buf, title_x, area.y, right, &title, text);
+        let matched = theme.style(StyleKey::ListMatch);
+        put_found(
+            buf,
+            title_x,
+            area.y,
+            right,
+            &title,
+            text,
+            context.highlights,
+            matched,
+        );
         if look.two_lines && area.height > 1 {
             let detail_x = if look.all_albums {
                 x.saturating_add(DETAIL_INDENT)
@@ -346,6 +376,39 @@ impl ListRow for TrackEntry<'_> {
 
 fn text_width(text: &str) -> u16 {
     u16::try_from(width(text)).unwrap_or(u16::MAX)
+}
+
+/// Draws `text` like [`put`], with quick-find's matched graphemes at `highlights` (counted from
+/// the start of `text`, which starts with the row's search text) in `matched`. A match past the
+/// cut isn't shown, and the ellipsis isn't a match.
+#[expect(clippy::too_many_arguments, reason = "a cell, a text, and two styles")]
+fn put_found(
+    buf: &mut Buffer,
+    x: u16,
+    y: u16,
+    right: u16,
+    text: &str,
+    style: Style,
+    highlights: &[u32],
+    matched: Style,
+) {
+    if highlights.is_empty() {
+        put(buf, x, y, right, text, style);
+        return;
+    }
+    let room = usize::from(right.saturating_sub(x));
+    if room == 0 || text.is_empty() {
+        return;
+    }
+    let cut = ellipsize_end(text, room);
+    let shown: Vec<u32> = if cut == text {
+        highlights.to_vec()
+    } else {
+        let kept = u32::try_from(cut.graphemes(true).count().saturating_sub(1)).unwrap_or(u32::MAX);
+        highlights.iter().copied().filter(|&at| at < kept).collect()
+    };
+    let line = highlighted(&cut, &shown, style, matched);
+    buf.set_line(x, y, &line, right.saturating_sub(x));
 }
 
 /// Draws `text` at (`x`, `y`), cut with an ellipsis at `right`.

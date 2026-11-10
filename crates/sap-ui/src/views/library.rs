@@ -37,6 +37,7 @@ mod tests;
 use std::time::{Duration, Instant};
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::Line;
@@ -44,7 +45,7 @@ use sap_core::filter::{self, ParseError};
 use sap_core::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, TrackId, TrackRow};
 use sap_core::ports::{ArtistScope, ArtistView, Browse, LibraryError, Totals, TrackSet};
 use sap_core::status::PlayState;
-use sap_core::text::{count_noun, width};
+use sap_core::text::{count_noun, fmt_count, width};
 
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
@@ -53,7 +54,9 @@ use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::screen::{key_label, key_label_in};
 use crate::theme::StyleKey;
-use crate::widgets::{Borders, Edit, ListState, Pane, PaneFrame, RichList, TextField};
+use crate::widgets::{
+    Borders, Edit, ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, TextField,
+};
 
 /// Tall entries need a pane at least this wide (frame included); narrower, they take one line
 /// (DESIGN.md §3.13). The saved style doesn't change.
@@ -123,15 +126,20 @@ pub struct LibraryOptions {
 }
 
 /// A row with an id, so a pane's cursor can stay on it when the rows are read again.
+/// It's also what quick-find matches.
 trait Keyed {
     type Id: Copy + PartialEq;
     fn key(&self) -> Self::Id;
+    fn search_text(&self) -> &str;
 }
 
 impl Keyed for ArtistRow {
     type Id = ArtistId;
     fn key(&self) -> ArtistId {
         self.id
+    }
+    fn search_text(&self) -> &str {
+        &self.name
     }
 }
 
@@ -140,6 +148,9 @@ impl Keyed for AlbumRow {
     fn key(&self) -> AlbumId {
         self.id
     }
+    fn search_text(&self) -> &str {
+        &self.title
+    }
 }
 
 impl Keyed for TrackRow {
@@ -147,6 +158,33 @@ impl Keyed for TrackRow {
     fn key(&self) -> TrackId {
         self.id
     }
+    fn search_text(&self) -> &str {
+        &self.title
+    }
+}
+
+/// A list entry as quick-find sees it: the pinned *All* entry matches nothing.
+struct Findable<'a>(&'a str);
+
+impl ListRow for Findable<'_> {
+    fn height(&self) -> u16 {
+        1
+    }
+
+    fn render(&self, _: Rect, _: &mut Buffer, _: &RowContext<'_>) {}
+
+    fn search_text(&self) -> &str {
+        self.0
+    }
+}
+
+/// The entries of a pane with `rows`, as quick-find sees them.
+fn findable<T: Keyed>(rows: &Result<Vec<T>, String>, pinned: bool) -> Vec<Findable<'_>> {
+    let pinned = pinned.then_some(Findable(""));
+    pinned
+        .into_iter()
+        .chain(ok(rows).iter().map(|row| Findable(row.search_text())))
+        .collect()
 }
 
 /// Where a pane's cursor goes when its rows are read again.
@@ -160,11 +198,33 @@ enum Reload<Id> {
     Reveal(Id),
 }
 
-/// One pane: its rows as last read, the cursor, and its style.
+/// Runs `$body` with `$pane` the view's focused [`PaneState`], whichever its rows are.
+macro_rules! focused_pane {
+    ($view:expr, $pane:ident => $body:expr) => {
+        match $view.focus {
+            LibraryPane::Artists => {
+                let $pane = &mut $view.artists;
+                $body
+            }
+            LibraryPane::Albums => {
+                let $pane = &mut $view.albums;
+                $body
+            }
+            LibraryPane::Tracks => {
+                let $pane = &mut $view.tracks;
+                $body
+            }
+        }
+    };
+}
+
+/// One pane: its rows as last read, the cursor, its style and its quick-find. While quick-find
+/// narrows the pane, the cursor counts the matches shown.
 #[derive(Debug)]
 struct PaneState<T: Keyed> {
     rows: Result<Vec<T>, String>,
     list: ListState,
+    find: QuickFind,
     style: EntryStyle,
     /// Row 0 is the pinned *All* entry.
     pinned: bool,
@@ -177,6 +237,7 @@ impl<T: Keyed> PaneState<T> {
         Self {
             rows: Ok(Vec::new()),
             list: ListState::default(),
+            find: QuickFind::new(),
             style: EntryStyle::Artwork,
             pinned,
             reload: Some(Reload::First),
@@ -199,11 +260,18 @@ impl<T: Keyed> PaneState<T> {
         }
     }
 
-    /// The row under the cursor, unless it's the pinned entry.
+    /// Entries shown: the matches while narrowed.
+    fn shown(&self) -> usize {
+        self.find
+            .matches()
+            .map_or_else(|| self.len(), <[usize]>::len)
+    }
+
+    /// The row under the cursor, unless it's the pinned entry (or nothing matches).
     fn selected(&self) -> Option<&T> {
-        self.list
-            .cursor()
-            .checked_sub(self.offset())
+        self.find
+            .row_at(&self.list)
+            .and_then(|entry| entry.checked_sub(self.offset()))
             .and_then(|index| self.rows().get(index))
     }
 
@@ -229,8 +297,37 @@ impl<T: Keyed> PaneState<T> {
             Reload::Keep(Some(id)) => self.position_of(id).map_or(first, |index| index + offset),
             Reload::Reveal(id) => self.position_of(id).map_or(0, |index| index + offset),
         };
-        let len = self.len();
-        self.list.select(cursor, len);
+        if self.find.is_open() {
+            let entries = findable(&self.rows, self.pinned);
+            self.find
+                .rows_changed(&entries, &mut self.list, Some(cursor));
+        } else {
+            let len = self.len();
+            self.list.select(cursor, len);
+        }
+    }
+
+    /// `/`: starts (or goes back to) typing a quick-find query.
+    fn open_find(&mut self) {
+        let entries = findable(&self.rows, self.pinned);
+        self.find.open(&entries, &mut self.list);
+    }
+
+    /// Shows every entry again, the cursor on the one it was on.
+    fn close_find(&mut self) {
+        self.find.close(&mut self.list);
+    }
+
+    /// A key typed into the quick-find query.
+    fn find_key(&mut self, chord: KeyChord) {
+        let entries = findable(&self.rows, self.pinned);
+        self.find.handle(chord, &entries, &mut self.list);
+    }
+
+    /// A text-field action on the quick-find query.
+    fn find_action(&mut self, action: Action) {
+        let entries = findable(&self.rows, self.pinned);
+        self.find.apply(action, &entries, &mut self.list);
     }
 
     /// Where the row `id` is among the rows, the pinned one not counted.
@@ -240,7 +337,7 @@ impl<T: Keyed> PaneState<T> {
 
     /// Moves the cursor for `action`, if it's a move; whether it did is the answer.
     fn step(&mut self, action: Action) -> Option<bool> {
-        let len = self.len();
+        let len = self.shown();
         let before = self.list.cursor();
         match action {
             Action::Up => self.list.up(len),
@@ -254,8 +351,24 @@ impl<T: Keyed> PaneState<T> {
         Some(self.list.cursor() != before)
     }
 
-    /// `All`, `8/15`, or nothing in an empty or unreadable pane.
+    /// While narrowed, `6 of 15`: the entries that match, of them all, the pinned one not
+    /// counted.
+    fn found(&self) -> Option<String> {
+        let offset = self.offset();
+        let matches = self.find.matches()?;
+        let found = matches.iter().filter(|&&entry| entry >= offset).count();
+        Some(format!(
+            "{} of {}",
+            fmt_count(found as u64),
+            fmt_count(self.rows().len() as u64)
+        ))
+    }
+
+    /// `All`, `8/15`, or nothing in an empty or unreadable pane; `6 of 15` while narrowed.
     fn position(&self) -> String {
+        if let Some(found) = self.found() {
+            return found;
+        }
         if self.len() <= self.offset() {
             return String::new();
         }
@@ -437,6 +550,9 @@ impl LibraryView {
         let Ok(Some(located)) = ctx.library.locate(track) else {
             return;
         };
+        self.artists.close_find();
+        self.albums.close_find();
+        self.tracks.close_find();
         let artist = match self.artist_view {
             ArtistView::Album => located.album_artist,
             ArtistView::Track => {
@@ -647,14 +763,62 @@ impl LibraryView {
         }
     }
 
-    /// The panes right of `pane` show something new: their cursors start at the top.
+    /// The panes right of `pane` show something new: their cursors start at the top, and a
+    /// quick-find there is over.
     fn moved_in(&mut self, pane: LibraryPane) {
         if pane < LibraryPane::Albums {
             self.albums.reload = Some(Reload::First);
+            self.albums.close_find();
         }
         if pane < LibraryPane::Tracks {
             self.tracks.reload = Some(Reload::First);
+            self.tracks.close_find();
         }
+    }
+
+    /// The entries under the three cursors, to notice when quick-find moved one.
+    fn selection(&self) -> (Option<ArtistId>, Option<AlbumId>, Option<TrackId>) {
+        (
+            self.artists.selected().map(Keyed::key),
+            self.albums.selected().map(Keyed::key),
+            self.tracks.selected().map(Keyed::key),
+        )
+    }
+
+    /// Whether the focused pane's quick-find is open, and whether keys go to its query.
+    fn finding(&self) -> (bool, bool) {
+        let find = match self.focus {
+            LibraryPane::Artists => &self.artists.find,
+            LibraryPane::Albums => &self.albums.find,
+            LibraryPane::Tracks => &self.tracks.find,
+        };
+        (find.is_open(), find.is_typing())
+    }
+
+    /// Runs `change` on the focused pane's quick-find; if it moved the cursor to another entry,
+    /// the panes to the right follow.
+    fn finding_change(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = self.selection();
+        change(self);
+        if self.selection() != before {
+            self.moved_in(self.focus);
+        }
+    }
+
+    /// A key while typing a quick-find query.
+    fn handle_find(&mut self, action: Action) -> Handled {
+        match action {
+            Action::Submit => focused_pane!(self, pane => pane.find.keep()),
+            Action::Back => focused_pane!(self, pane => pane.close_find()),
+            Action::Up | Action::Down => self.finding_change(|view| {
+                view.step(action);
+            }),
+            Action::ClearLine | Action::DeleteWord => {
+                self.finding_change(|view| focused_pane!(view, pane => pane.find_action(action)));
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Consumed
     }
 
     fn step(&mut self, action: Action) -> Option<bool> {
@@ -844,6 +1008,17 @@ fn text_width(text: &str) -> u16 {
     u16::try_from(width(text)).unwrap_or(u16::MAX)
 }
 
+/// The pane action (`←` `→`, or what they're rebound to) that `chord` is in the Library.
+fn pane_key(chord: KeyChord, ctx: &ViewCtx<'_>) -> Option<Action> {
+    [Action::FocusLeft, Action::FocusRight]
+        .into_iter()
+        .find(|&action| {
+            ctx.keymap
+                .binding(KeyContext::Library, action)
+                .is_some_and(|binding| binding.keys.iter().any(|keys| keys[..] == [chord]))
+        })
+}
+
 /// The library track being heard, if any.
 fn playing_track(ctx: &ViewCtx<'_>) -> Option<TrackId> {
     ctx.playing
@@ -883,6 +1058,9 @@ impl Component for LibraryView {
         if self.filtering {
             return KeyContext::Filter;
         }
+        if self.finding().1 {
+            return KeyContext::QuickFindInput;
+        }
         match self.focus {
             LibraryPane::Artists => KeyContext::LibraryArtists,
             LibraryPane::Albums => KeyContext::LibraryAlbums,
@@ -894,6 +1072,9 @@ impl Component for LibraryView {
         self.refresh(self.focus, ctx);
         if self.filtering {
             return self.handle_filter(action, ctx);
+        }
+        if self.finding().1 {
+            return self.handle_find(action);
         }
         if self.is_empty() {
             return match action {
@@ -929,17 +1110,33 @@ impl Component for LibraryView {
             Action::CycleView => self.set_style(self.focus, self.style(self.focus).next()),
             Action::ToggleArtists => self.toggle_artists(),
             Action::SwitchFocus => self.filtering = true,
+            Action::QuickFind => focused_pane!(self, pane => pane.open_find()),
+            Action::Back if self.finding().0 => focused_pane!(self, pane => pane.close_find()),
             _ => return Handled::Ignored,
         }
         Handled::Consumed
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
-        if !self.filtering {
+        if self.filtering {
+            let edit = self.filter.handle(chord);
+            self.edited(edit, ctx);
+            return Handled::Consumed;
+        }
+        if !self.finding().1 {
             return Handled::Ignored;
         }
-        let edit = self.filter.handle(chord);
-        self.edited(edit, ctx);
+        self.refresh(self.focus, ctx);
+        // The pane keys keep the narrowing and change pane, as `⏎` then the key would.
+        if let Some(action) = pane_key(chord, ctx) {
+            focused_pane!(self, pane => pane.find.keep());
+            self.focus = match action {
+                Action::FocusLeft => self.focus.left(),
+                _ => self.focus.right(),
+            };
+            return Handled::Consumed;
+        }
+        self.finding_change(|view| focused_pane!(view, pane => pane.find_key(chord)));
         Handled::Consumed
     }
 
@@ -988,20 +1185,28 @@ impl Component for LibraryView {
         let focus = [self.focus];
         let shown: &[LibraryPane] = if narrow { &focus } else { &all };
         let titles = self.titles(narrow);
+        let queries = [
+            self.artists.find.label().unwrap_or_default(),
+            self.albums.find.label().unwrap_or_default(),
+            self.tracks.find.label().unwrap_or_default(),
+        ];
         let panes = shown
             .iter()
             .map(|&pane| {
-                let (title, status, share) = match pane {
-                    LibraryPane::Artists => (&titles[0], self.artists.position(), 3),
-                    LibraryPane::Albums => (&titles[1], self.albums.position(), 3),
+                let (at, status, share) = match pane {
+                    LibraryPane::Artists => (0, self.artists.position(), 3),
+                    LibraryPane::Albums => (1, self.albums.position(), 3),
                     LibraryPane::Tracks => (
-                        &titles[2],
-                        count_noun(self.tracks.rows().len() as u64, "track", "tracks"),
+                        2,
+                        self.tracks.found().unwrap_or_else(|| {
+                            count_noun(self.tracks.rows().len() as u64, "track", "tracks")
+                        }),
                         4,
                     ),
                 };
-                Pane::new(title)
+                Pane::new(&titles[at])
                     .status(Line::from(status))
+                    .query(&queries[at])
                     .focused(self.pane_focused(pane))
                     .width(Constraint::Fill(share))
             })
@@ -1036,10 +1241,15 @@ impl LibraryView {
             ok(&self.artists.rows).iter().map(Entry::Artist),
             look(self.artists.style, area, borders, ctx),
         );
-        let list = RichList::new(&artists, ctx.theme, ctx.icons)
+        let find = &self.artists.find;
+        let highlights = |entry: usize| find.highlights(artists[entry].search_text());
+        let mut list = RichList::new(&artists, ctx.theme, ctx.icons)
             .focused(self.pane_focused(LibraryPane::Artists))
-            .pinned(true)
+            .pinned(!find.is_open())
             .art(ctx.art);
+        if let Some(shown) = find.matches() {
+            list = list.view(shown).highlights(&highlights);
+        }
         frame.render_stateful_widget(list, area, &mut self.artists.list);
     }
 
@@ -1055,10 +1265,15 @@ impl LibraryView {
             ok(&self.albums.rows).iter().map(Entry::Album),
             look(self.albums.style, area, borders, ctx),
         );
-        let list = RichList::new(&albums, ctx.theme, ctx.icons)
+        let find = &self.albums.find;
+        let highlights = |entry: usize| find.highlights(albums[entry].search_text());
+        let mut list = RichList::new(&albums, ctx.theme, ctx.icons)
             .focused(self.pane_focused(LibraryPane::Albums))
-            .pinned(true)
+            .pinned(!find.is_open())
             .art(ctx.art);
+        if let Some(shown) = find.matches() {
+            list = list.view(shown).highlights(&highlights);
+        }
         frame.render_stateful_widget(list, area, &mut self.albums.list);
     }
 
@@ -1076,8 +1291,13 @@ impl LibraryView {
                 playing: Some(row.id) == playing,
             })
             .collect();
-        let list = RichList::new(&rows, ctx.theme, ctx.icons)
+        let find = &self.tracks.find;
+        let highlights = |entry: usize| find.highlights(rows[entry].search_text());
+        let mut list = RichList::new(&rows, ctx.theme, ctx.icons)
             .focused(self.pane_focused(LibraryPane::Tracks));
+        if let Some(shown) = find.matches() {
+            list = list.view(shown).highlights(&highlights);
+        }
         frame.render_stateful_widget(list, area, &mut self.tracks.list);
     }
 }

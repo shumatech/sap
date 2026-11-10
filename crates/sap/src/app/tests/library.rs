@@ -156,3 +156,15 @@ fn filters_are_remembered_and_recalled() {
     assert!(screen.contains("Filter ▏floyd"), "{screen}");
     assert!(!screen.contains("Rush"), "applied at once: {screen}");
 }
+
+#[test]
+fn quick_find_in_a_pane_then_add_what_it_found() {
+    let mut harness = library_harness(&Config::default());
+    // `q` and `a` are letters in the query, not quit and append.
+    harness.keys("/ q a backspace backspace r u");
+    assert!(!harness.app().state().quit);
+    assert!(titles(&harness).is_empty(), "nothing added while typing");
+    // `→` keeps the narrowing and goes to Rush's albums.
+    harness.keys("right a");
+    assert_eq!(titles(&harness), ["Tom Sawyer", "Red Barchetta", "YYZ"]);
+}
