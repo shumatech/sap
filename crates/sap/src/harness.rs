@@ -18,6 +18,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::model::Track;
+use sap_core::ports::{Clock, ManualClock};
 use sap_core::queue::{EntryId, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_library::fixture::LibraryFixture;
@@ -104,6 +105,7 @@ pub(crate) struct AppHarness {
     player: Arc<FakePlayer>,
     effects: Vec<Effect>,
     library: LibraryFixture,
+    clock: Arc<ManualClock>,
 }
 
 impl AppHarness {
@@ -117,6 +119,7 @@ impl AppHarness {
         let player = Arc::new(FakePlayer::default());
         player.set_status(|status| status.volume = 70);
         let library = LibraryFixture::new();
+        let clock = Arc::new(ManualClock::new());
         let settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
         // Shuffles come out the same every run.
         let options = ExecutorOptions {
@@ -126,12 +129,14 @@ impl AppHarness {
         let services = Services {
             player: Arc::clone(&player) as Arc<dyn Player>,
             library: Box::new(library.reader()),
+            clock: Arc::clone(&clock) as Arc<dyn Clock>,
         };
         Self {
             app: App::new(settings, options, services),
             player,
             effects: Vec::new(),
             library,
+            clock,
         }
     }
 
@@ -149,6 +154,12 @@ impl AppHarness {
     /// `LibraryEvent::Changed`.
     pub(crate) const fn library(&mut self) -> &mut LibraryFixture {
         &mut self.library
+    }
+
+    /// Moves the clock on by `by`, then delivers a tick, as the run loop would on waking.
+    pub(crate) fn advance(&mut self, by: Duration) -> &mut Self {
+        self.clock.advance(by);
+        self.event(AppEvent::Tick)
     }
 
     /// The fake player.

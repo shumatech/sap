@@ -15,21 +15,21 @@ pending
 │┃ ░░░░░░ 2 albums      ┃│                      ││                              ││
 │┃ ░░░░░░ 4 tracks      ┃│                      ││                              ││
 │┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
-│aaaaaaaaa.........................................................bbbbbbbbbbbbbb│
-│caaaaaaaaaccccccccccccccbddddddddbbbbbbbbbbbbbbbbddddddddbbbbbbbbbbbbbbbbbbbbbbb│
-│c.bbbbbb.eeeeeeeeeee...cb.bbbbbb.eeeeeeeeee....bbccfcccccccccccccccccccccccccccb│
-│c.bbbbbb.bbbbbbbbb.....cb.bbbbbb.bbbbbbb.......bb.ccccffffffffffffffffffffcccccb│
-│c.bbbbbb.bbbbbbbbb.....cb.bbbbbb.bbbbbbbbbbbbbbbb..b...........................b│
-│ccbbbbbbghhhhhhhhhgggggcbcbbbbbbcaaaaaaaaaaaaaabb.....bbbbbbbbbbbbbbbbbbbb.....b│
-│ccbbbbbbgiiiiiiigggggggcb.bbbbbbcffffccccccccccbb..............................b│
-│ccbbbbbbgiiiiiiiiggggggcb.bbbbbbcffffffffffffffbb..............................b│
-│c.bbbbbb.eeeeeeeeeeee..cb......................bb..............................b│
-│c.bbbbbb.bbbbbbbb......cb......................bb..............................b│
-│c.bbbbbb.bbbbbbbb......cb......................bb..............................b│
-│ccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
+│b.aaaaaa.eeeeeeeeeee...ba.aaaaaa.eeeeeeeeee....aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b.aaaaaa.aaaaaaaaa.....ba.aaaaaa.aaaaaaa.......aa.bbbbffffffffffffffffffffbbbbba│
+│b.aaaaaa.aaaaaaaaa.....ba.aaaaaa.aaaaaaaaaaaaaaaa..a...........................a│
+│bbaaaaaaghhhhhhhhhgggggbabaaaaaabccccccccccccccaa.....aaaaaaaaaaaaaaaaaaaa.....a│
+│bbaaaaaagiiiiiiigggggggba.aaaaaabffffbbbbbbbbbbaa..............................a│
+│bbaaaaaagiiiiiiiiggggggba.aaaaaabffffffffffffffaa..............................a│
+│b.aaaaaa.eeeeeeeeeeee..ba......................aa..............................a│
+│b.aaaaaa.aaaaaaaa......ba......................aa..............................a│
+│b.aaaaaa.aaaaaaaa......ba......................aa..............................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: bold, dim
 e: bold
 f: fg Cyan, dim
@@ -50,21 +50,21 @@ ready
 │┃  🬝🬋🬋🬏  2 albums      ┃│                      ││                              ││
 │┃ ▉▏  ▉▏ 4 tracks      ┃│                      ││                              ││
 │┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
-│aaaaaaaaa.........................................................bbbbbbbbbbbbbb│
-│caaaaaaaaaccccccccccccccbddddddddbbbbbbbbbbbbbbbbddddddddbbbbbbbbbbbbbbbbbbbbbbb│
-│c.efghij.kkkkkkkkkkk...cb.efghij.kkkkkkkkkk....bbcclcccccccccccccccccccccccccccb│
-│c.mnoopj.bbbbbbbbb.....cb.mnoopj.bbbbbbb.......bb.ccccllllllllllllllllllllcccccb│
-│c.jjjjjj.bbbbbbbbb.....cb.jjjjjj.bbbbbbbbbbbbbbbb..b...........................b│
-│ccjjqqjjrsssssssssrrrrrcbcjtuutjcaaaaaaaaaaaaaabb.....bbbbbbbbbbbbbbbbbbbb.....b│
-│ccjvwwxjryyyyyyyrrrrrrrcb.zABBCDcllllccccccccccbb..............................b│
-│ccEFGGHIryyyyyyyyrrrrrrcb.jJKKJjcllllllllllllllbb..............................b│
-│c.jjqqjj.kkkkkkkkkkkk..cb......................bb..............................b│
-│c.jvwwxj.bbbbbbbb......cb......................bb..............................b│
-│c.EFGGHI.bbbbbbbb......cb......................bb..............................b│
-│ccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
+│b.efghij.kkkkkkkkkkk...ba.efghij.kkkkkkkkkk....aabblbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b.mnoopj.aaaaaaaaa.....ba.mnoopj.aaaaaaa.......aa.bbbbllllllllllllllllllllbbbbba│
+│b.jjjjjj.aaaaaaaaa.....ba.jjjjjj.aaaaaaaaaaaaaaaa..a...........................a│
+│bbjjqqjjrsssssssssrrrrrbabjtuutjbccccccccccccccaa.....aaaaaaaaaaaaaaaaaaaa.....a│
+│bbjvwwxjryyyyyyyrrrrrrrba.zABBCDbllllbbbbbbbbbbaa..............................a│
+│bbEFGGHIryyyyyyyyrrrrrrba.jJKKJjbllllllllllllllaa..............................a│
+│b.jjqqjj.kkkkkkkkkkkk..ba......................aa..............................a│
+│b.jvwwxj.aaaaaaaa......ba......................aa..............................a│
+│b.EFGGHI.aaaaaaaa......ba......................aa..............................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: bold, dim
 e: fg #2A2A30, bg #54545D
 f: fg #2A2A30, bg #4E4E57

@@ -5,8 +5,9 @@
 
 use std::cell::Cell;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use sap_core::filter::TermKind;
 use sap_core::model::{
     AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, Locator,
     SourceRow, Track, TrackId, TrackRow,
@@ -227,27 +228,51 @@ impl FakeLibrary {
     }
 
     /// The tracks in `scope`.
-    fn in_scope(&self, scope: ArtistScope) -> impl Iterator<Item = &FakeTrack> {
-        self.tracks.iter().filter(move |track| match scope {
-            ArtistScope::All => true,
-            ArtistScope::AlbumArtist(artist) => self.album(track.album).artist == artist,
-            ArtistScope::TrackArtist(artist) => track.artists.contains(&artist),
+    /// The tracks in `scope` that pass `browse`'s filter. Only bare words filter here: a track
+    /// passes when its title, album or album artist contains every one, ignoring case.
+    fn in_scope<'a>(
+        &'a self,
+        scope: ArtistScope,
+        browse: &'a Browse,
+    ) -> impl Iterator<Item = &'a FakeTrack> {
+        self.tracks.iter().filter(move |track| {
+            let in_scope = match scope {
+                ArtistScope::All => true,
+                ArtistScope::AlbumArtist(artist) => self.album(track.album).artist == artist,
+                ArtistScope::TrackArtist(artist) => track.artists.contains(&artist),
+            };
+            in_scope && self.passes(track, browse)
         })
     }
 
-    fn set(&self, set: &TrackSet) -> Vec<&FakeTrack> {
+    fn passes(&self, track: &FakeTrack, browse: &Browse) -> bool {
+        let album = self.album(track.album);
+        let text = format!(
+            "{} {} {}",
+            track.row.title,
+            album.title,
+            self.name(album.artist)
+        )
+        .to_lowercase();
+        browse.filter.terms.iter().all(|term| match &term.kind {
+            TermKind::Word(word) => text.contains(&word.to_lowercase()) != term.negated,
+            TermKind::Compare { .. } => true,
+        })
+    }
+
+    fn set<'a>(&'a self, set: &TrackSet, browse: &'a Browse) -> Vec<&'a FakeTrack> {
         let order = |track: &&FakeTrack| (track.row.disc_no, track.row.track_no);
         match set {
             TrackSet::Album { album, artist } => {
                 let mut tracks: Vec<&FakeTrack> = self
-                    .in_scope(*artist)
+                    .in_scope(*artist, browse)
                     .filter(|track| track.album == *album)
                     .collect();
                 tracks.sort_by_key(order);
                 tracks
             }
             TrackSet::AllAlbums(scope) => {
-                let mut tracks: Vec<&FakeTrack> = self.in_scope(*scope).collect();
+                let mut tracks: Vec<&FakeTrack> = self.in_scope(*scope, browse).collect();
                 tracks.sort_by(|a, b| {
                     let (x, y) = (self.album(a.album), self.album(b.album));
                     (x.year, &x.title, order(a)).cmp(&(y.year, &y.title, order(b)))
@@ -273,7 +298,7 @@ impl LibraryRead for FakeLibrary {
         Ok(Vec::new())
     }
 
-    fn artists(&self, view: ArtistView, _: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
+    fn artists(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
         self.read()?;
         let mut rows: Vec<ArtistRow> = self
             .artists
@@ -283,7 +308,7 @@ impl LibraryRead for FakeLibrary {
                     ArtistView::Album => ArtistScope::AlbumArtist(id),
                     ArtistView::Track => ArtistScope::TrackArtist(id),
                 };
-                let tracks: Vec<&FakeTrack> = self.in_scope(scope).collect();
+                let tracks: Vec<&FakeTrack> = self.in_scope(scope, browse).collect();
                 let mut albums: Vec<AlbumId> = tracks.iter().map(|track| track.album).collect();
                 albums.sort_unstable();
                 albums.dedup();
@@ -299,14 +324,14 @@ impl LibraryRead for FakeLibrary {
         Ok(rows)
     }
 
-    fn albums(&self, scope: ArtistScope, _: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
+    fn albums(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
         self.read()?;
         let mut rows: Vec<(String, AlbumRow)> = self
             .albums
             .iter()
             .filter_map(|album| {
                 let tracks: Vec<&FakeTrack> = self
-                    .in_scope(scope)
+                    .in_scope(scope, browse)
                     .filter(|track| track.album == album.id)
                     .collect();
                 let artist = self.name(album.artist);
@@ -331,19 +356,19 @@ impl LibraryRead for FakeLibrary {
         Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
 
-    fn track_rows(&self, set: &TrackSet, _: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
+    fn track_rows(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
         self.read()?;
         Ok(self
-            .set(set)
+            .set(set, browse)
             .into_iter()
             .map(|track| track.row.clone())
             .collect())
     }
 
-    fn tracks(&self, set: &TrackSet, _: &Browse) -> Result<Vec<Track>, LibraryError> {
+    fn tracks(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Track>, LibraryError> {
         self.read()?;
         Ok(self
-            .set(set)
+            .set(set, browse)
             .into_iter()
             .map(|track| {
                 let row = &track.row;
@@ -397,7 +422,7 @@ impl LibraryRead for FakeLibrary {
             _ => 1,
         };
         let albums = self.albums(scope, browse)?.len() as u64;
-        let tracks: Vec<&FakeTrack> = self.in_scope(scope).collect();
+        let tracks: Vec<&FakeTrack> = self.in_scope(scope, browse).collect();
         Ok(Totals {
             artists,
             albums,
@@ -417,6 +442,8 @@ pub(crate) struct World {
     pub(crate) ui: UiState,
     pub(crate) library: FakeLibrary,
     pub(crate) library_version: u64,
+    /// The time views see.
+    pub(crate) now: Instant,
 }
 
 impl World {
@@ -430,6 +457,7 @@ impl World {
             ui: UiState::default(),
             library: FakeLibrary::default(),
             library_version: 0,
+            now: Instant::now(),
         }
     }
 
@@ -494,6 +522,7 @@ impl World {
             keymap: &self.keymap,
             ui: &self.ui,
             art: None,
+            now: self.now,
         }
     }
 }

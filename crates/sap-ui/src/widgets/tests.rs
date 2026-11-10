@@ -411,6 +411,29 @@ fn text_fields_scroll_to_keep_the_cursor_in_view() {
     );
 }
 
+#[test]
+fn a_text_fields_marked_span_takes_the_style() {
+    let theme = Theme::default();
+    let field = TextField::with_value("a yeer>1 b");
+    let marked =
+        ratatui::style::Style::default().add_modifier(ratatui::style::Modifier::UNDERLINED);
+    let mut buf = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 12, 1));
+    ratatui::widgets::Widget::render(
+        field.widget(&theme, "").marked(2..6, marked),
+        buf.area,
+        &mut buf,
+    );
+    let underlined: String = (0..12)
+        .filter(|&x| {
+            buf[(x, 0)]
+                .modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        })
+        .map(|x| buf[(x, 0)].symbol().to_owned())
+        .collect();
+    assert_eq!(underlined, "yeer");
+}
+
 /// The Library's three panes, `focus` focused, with statuses.
 fn library_panes(focus: usize) -> Vec<Pane<'static>> {
     [

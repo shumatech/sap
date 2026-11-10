@@ -15,7 +15,10 @@
 //! back), `Alt-D` (a word forward), `Ctrl-K` (to the end), `Ctrl-Y` (put back what was cut).
 
 use ratatui::buffer::Buffer;
+use std::ops::Range;
+
 use ratatui::layout::{Position, Rect};
+use ratatui::style::Style;
 use ratatui::widgets::Widget;
 use tui_input::{Input, InputRequest};
 use unicode_segmentation::UnicodeSegmentation;
@@ -179,6 +182,7 @@ impl TextField {
             field: self,
             theme,
             placeholder,
+            marked: None,
         }
     }
 }
@@ -213,11 +217,21 @@ fn request(chord: KeyChord) -> Option<InputRequest> {
 
 /// A [`TextField`] drawn with a theme. Set the frame's cursor to
 /// [`TextField::cursor_position`] to show where typing goes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct TextFieldWidget<'a> {
     field: &'a TextField,
     theme: &'a Theme,
     placeholder: &'a str,
+    marked: Option<(Range<usize>, Style)>,
+}
+
+impl TextFieldWidget<'_> {
+    /// Draws the text in `span` (bytes, such as a filter error's) patched with `style`.
+    #[must_use]
+    pub fn marked(mut self, span: Range<usize>, style: Style) -> Self {
+        self.marked = Some((span, style));
+        self
+    }
 }
 
 impl Widget for TextFieldWidget<'_> {
@@ -237,17 +251,21 @@ impl Widget for TextFieldWidget<'_> {
             );
             return;
         }
-        let style = self.theme.style(StyleKey::Text);
+        let text = self.theme.style(StyleKey::Text);
         let scroll = self.field.scroll(area.width);
         let mut column = 0;
         let mut x = area.x;
-        for grapheme in value.graphemes(true) {
+        for (at, grapheme) in value.grapheme_indices(true) {
             let width = sap_core::text::width(grapheme);
             if column >= scroll {
                 let cells = u16::try_from(width).unwrap_or(u16::MAX);
                 if x.saturating_add(cells) > area.right() {
                     break;
                 }
+                let style = match &self.marked {
+                    Some((span, marked)) if span.contains(&at) => text.patch(*marked),
+                    _ => text,
+                };
                 buf.set_string(x, area.y, grapheme, style);
                 x += cells;
             }

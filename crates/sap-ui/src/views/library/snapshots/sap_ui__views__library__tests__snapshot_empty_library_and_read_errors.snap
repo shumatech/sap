@@ -11,14 +11,15 @@ Full: empty
 │┃                                                                                                  ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
 │aaaaaaaaa...........................................................................................│
-│baaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │b..................................................................................................b│
 │b..................................................................................................b│
 │b..................................................................................................b│
 │b..................................................................................................b│
 │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
+a: dim
 b: fg Cyan
+c: fg Cyan, bold
 
 Full: unreadable
 │ Filter ▏                                                                                           │
@@ -27,13 +28,14 @@ Full: unreadable
 │┃   Couldn't read the library: disk I/O error                                                      ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
 │aaaaaaaaa...........................................................................................│
-│baaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │b..................................................................................................b│
-│b...ccccccccccccccccccccccccccccccccccccccccc......................................................b│
+│b...ddddddddddddddddddddddddddddddddddddddddd......................................................b│
 │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
+a: dim
 b: fg Cyan
-c: fg Red
+c: fg Cyan, bold
+d: fg Red
 
 Minimal: empty
 │ Filter ▏                                                                                           │
@@ -44,13 +46,14 @@ Minimal: empty
 │                                                                                                    │
 │                                                                                                    │
 │aaaaaaaaa...........................................................................................│
-│.aaaaaaa............................................................................................│
+│.bbbbbbb............................................................................................│
 │....................................................................................................│
 │....................................................................................................│
 │....................................................................................................│
 │....................................................................................................│
 │....................................................................................................│
-a: fg Cyan, bold
+a: dim
+b: fg Cyan, bold
 
 Minimal: unreadable
 │ Filter ▏                                                                                           │
@@ -59,9 +62,10 @@ Minimal: unreadable
 │   Couldn't read the library: disk I/O error                                                        │
 │                                                                                                    │
 │aaaaaaaaa...........................................................................................│
-│.aaaaaaa............................................................................................│
+│.bbbbbbb............................................................................................│
 │....................................................................................................│
-│...bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb........................................................│
+│...ccccccccccccccccccccccccccccccccccccccccc........................................................│
 │....................................................................................................│
-a: fg Cyan, bold
-b: fg Red
+a: dim
+b: fg Cyan, bold
+c: fg Red

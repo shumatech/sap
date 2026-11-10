@@ -19,6 +19,7 @@ use ratatui::layout::Size;
 use sap_audio::engine::{AudioEngine, EngineOptions};
 use sap_audio::output::{Backend, CpalOutput};
 use sap_core::model::Track;
+use sap_core::ports::SystemClock;
 use sap_core::status::PlayState;
 use sap_library::art::{ArtResolver, ArtSettings};
 use sap_library::sources::FolderSource;
@@ -92,6 +93,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         Services {
             player,
             library: Box::new(library),
+            clock: Arc::new(SystemClock),
         },
     );
     app.state_mut().ui.inline = starts_inline(cli, &config, &caps);
@@ -304,14 +306,16 @@ fn event_loop(
 }
 
 /// How long to wait for an event: until the position reaches its next whole second while
-/// playing, so the position bar moves.
+/// playing, so the position bar moves, and no longer than until a view has something to do.
 fn wait(app: &App) -> Duration {
     let status = &app.state().status;
-    if status.state != PlayState::Playing {
-        return IDLE_WAIT;
-    }
-    let into_second = Duration::from_nanos(u64::from(status.position.subsec_nanos()));
-    Duration::from_secs(1).saturating_sub(into_second) + TICK_SLACK
+    let tick = if status.state == PlayState::Playing {
+        let into_second = Duration::from_nanos(u64::from(status.position.subsec_nanos()));
+        Duration::from_secs(1).saturating_sub(into_second) + TICK_SLACK
+    } else {
+        IDLE_WAIT
+    };
+    app.wake_in().map_or(tick, |wake| tick.min(wake))
 }
 
 /// Stops sap the way `Ctrl-Z` stops a program, until the shell's `fg`. The terminal has been
@@ -381,6 +385,30 @@ mod tests {
             !starts_inline(&inline, &config, &caps(ProbeOutcome::TimedOut)),
             "a terminal that didn't answer can't place an inline viewport"
         );
+    }
+
+    #[test]
+    fn the_loop_wakes_when_the_filter_bar_is_due() {
+        let mut harness = AppHarness::new();
+        let music = harness.library().source("Music", "/music");
+        let mut track = Track::untagged(
+            Locator::File("/music/a.flac".into()),
+            AudioProperties::new(Codec::Flac),
+        );
+        track.artist = Some("Rush".to_owned());
+        harness.library().add(music, track);
+        harness.keys("tab r");
+        assert_eq!(wait(harness.app()), D::from_millis(150));
+        harness.advance(D::from_millis(100));
+        assert_eq!(wait(harness.app()), D::from_millis(50));
+        harness.advance(D::from_millis(50));
+        assert_eq!(wait(harness.app()), IDLE_WAIT, "applied");
+
+        // Inline the Library isn't drawn, and the tick still applies the filter.
+        harness.keys("tab u ctrl-f");
+        assert!(harness.app().state().ui.inline);
+        harness.advance(D::from_millis(150));
+        assert_eq!(wait(harness.app()), IDLE_WAIT);
     }
 
     #[test]

@@ -24,7 +24,8 @@ name = "mono"
 "list.marked"          = { bold = true }
 "list.gutter"          = { bold = true }
 "list.match"           = { underline = true }
-"filter.prompt"        = { bold = true }
+"filter.prompt"        = { dim = true }
+"filter.prompt.focused" = { bold = true }
 "player.title"         = { bold = true }
 "player.artist"        = { bold = true }
 "player.album"         = {}

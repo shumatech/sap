@@ -14,6 +14,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::time::Instant;
+
 use ratatui::Frame;
 use ratatui::layout::{Rect, Size};
 use sap_core::model::ArtKey;
@@ -161,6 +163,19 @@ impl Screen {
 
     fn shows_view(&self, ctx: &ViewCtx<'_>) -> bool {
         !ctx.ui.inline && self.manager_shown
+    }
+
+    /// The soonest moment a view has something to do on its own.
+    #[must_use]
+    pub fn wake_at(&self) -> Option<Instant> {
+        self.views.iter().filter_map(|view| view.wake_at()).min()
+    }
+
+    /// Lets every view do what's due by `ctx.now`.
+    pub fn wake(&mut self, ctx: &ViewCtx<'_>) {
+        for view in &mut self.views {
+            view.wake(ctx);
+        }
     }
 
     /// Whether a key sequence is under way (`g` of `g g`).

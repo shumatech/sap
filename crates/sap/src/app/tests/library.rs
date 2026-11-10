@@ -114,3 +114,20 @@ fn c_reveals_the_playing_track_in_the_library() {
     harness.keys("c a");
     assert_eq!(titles(&harness), ["YYZ", "YYZ"]);
 }
+
+#[test]
+fn typing_a_filter_narrows_the_library_once_typing_pauses() {
+    let mut harness = library_harness(&Config::default());
+    harness.keys("tab r u s h");
+    assert!(harness.snapshot(100, 20).contains("Pink Floyd"), "not yet");
+    harness.advance(Duration::from_millis(150));
+    let screen = harness.snapshot(100, 20);
+    assert!(!screen.contains("Pink Floyd"), "{screen}");
+    assert!(screen.contains("1 artist · 3 tracks"), "{screen}");
+    // Typing doesn't reach global keys: `q` is a letter here.
+    harness.keys("q");
+    assert!(!harness.app().state().quit);
+    // `⏎` back to the panes, then `a` adds what the filter shows.
+    harness.keys("backspace enter a");
+    assert_eq!(titles(&harness), ["Tom Sawyer", "Red Barchetta", "YYZ"]);
+}

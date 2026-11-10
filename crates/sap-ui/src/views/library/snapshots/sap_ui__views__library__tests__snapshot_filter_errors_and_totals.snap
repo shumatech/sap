@@ -1,0 +1,64 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: "format!(\"filtered\\n{filtered}\\nan error: the last results stay\\n{error}\\n\\\n         too narrow for the error\\n{narrow}\")"
+---
+filtered
+│ Filter ▏floyd                                                                 1 artist · 11 tracks │
+│┏ Artists ━━━━━━━━━━━━━━━━━━━┓┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
+│┃ All artists                ┃│ All albums                 ││▸ 1  One of These Days                ││
+│┃ 1 artist                   ┃│ 4 albums                   ││     5:57 · FLAC/16·44.1k             ││
+│┃ 11 tracks                  ┃│ 11 tracks · 1h 50m         ││  6  Echoes                           ││
+│┗━━━━━━━━━━━━━━━━━━━━━━ 1/1 ━┛└────────────────────── 1/4 ─┘└─────────────────────────── 2 tracks ─┘│
+│aaaaaaaaa......................................................................aaaaaaaaaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│b.eeeeeeeeeee................ba.eeeeeeeeee.................aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b.aaaaaaaa...................ba.aaaaaaaa...................aa.bbbbffffffffffffffffffffbbbbbbbbbbbbba│
+│b.aaaaaaaaa..................ba.aaaaaaaaaaaaaaaaaa.........aa..a...................................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
+d: bold, dim
+e: bold
+f: fg Cyan, dim
+
+an error: the last results stay
+│ Filter ▏floyd yeer>1970                                unknown field 'yeer' — did you mean 'year'? │
+│┌ Artists ───────────────────┐┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
+││ All artists                ││ All albums                 ││▸ 1  One of These Days                ││
+││ 1 artist                   ││ 4 albums                   ││     5:57 · FLAC/16·44.1k             ││
+││ 11 tracks                  ││ 11 tracks · 1h 50m         ││  6  Echoes                           ││
+│└────────────────────── 1/1 ─┘└────────────────────── 1/4 ─┘└─────────────────────────── 2 tracks ─┘│
+│aaaaaaaaa......bbbb.....................................ccccccccccccccccccccccccccccccccccccccccccc.│
+│deeeeeeeeedddddddddddddddddddddeeeeeeeeddddddddddddddddddddddeeeeeeeeddddddddddddddddddddddddddddddd│
+│d.fffffffffff................dd.ffffffffff.................ddgghgggggggggggggggggggggggggggggggggggd│
+│d.dddddddd...................dd.dddddddd...................dd.gggghhhhhhhhhhhhhhhhhhhhgggggggggggggd│
+│d.ddddddddd..................dd.dddddddddddddddddd.........dd..d...................................d│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+a: fg Cyan, bold
+b: fg Red, underlined
+c: fg Red
+d: dim
+e: bold, dim
+f: bold
+g: fg Cyan
+h: fg Cyan, dim
+
+too narrow for the error
+│ Filter ▏floyd yeer>1970                          │
+│┌ Artists ───────────────────────────────────────┐│
+││ All artists                                    ││
+││ 1 artist                                       ││
+││ 11 tracks                                      ││
+│└────────────────────────────────────────── 1/1 ─┘│
+│aaaaaaaaa......bbbb...............................│
+│cdddddddddcccccccccccccccccccccccccccccccccccccccc│
+│c.eeeeeeeeeee....................................c│
+│c.cccccccc.......................................c│
+│c.ccccccccc......................................c│
+│cccccccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan, bold
+b: fg Red, underlined
+c: dim
+d: bold, dim
+e: bold

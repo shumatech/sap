@@ -23,7 +23,7 @@ use ratatui::Frame;
 use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
 use sap_core::model::Track;
-use sap_core::ports::LibraryRead;
+use sap_core::ports::{Clock, LibraryRead};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::PlayerStatus;
 use sap_library::service::{EventSink as LibrarySink, LibraryEvent};
@@ -158,6 +158,27 @@ pub struct Services {
     pub player: Arc<dyn Player>,
     /// The library, read on the UI thread.
     pub library: Box<dyn LibraryRead>,
+    /// The time, for the views' waits.
+    pub clock: Arc<dyn Clock>,
+}
+
+/// What the views read, from the app's fields, so the screen can still be borrowed mutably.
+macro_rules! view_ctx {
+    ($app:ident, $art:expr) => {
+        ViewCtx {
+            queue: &$app.state.queue,
+            status: &$app.state.status,
+            playing: $app.state.playing.as_ref(),
+            library: $app.library.as_ref(),
+            library_version: $app.state.library_version,
+            theme: &$app.theme,
+            icons: &$app.icons,
+            keymap: &$app.keymap,
+            ui: &$app.state.ui,
+            art: $art,
+            now: $app.clock.now(),
+        }
+    };
 }
 
 /// The application.
@@ -167,6 +188,7 @@ pub struct App {
     executor: IntentExecutor,
     player: Arc<dyn Player>,
     library: Box<dyn LibraryRead>,
+    clock: Arc<dyn Clock>,
     keymap: Keymap,
     theme: Theme,
     icons: Icons,
@@ -204,6 +226,7 @@ impl App {
             executor: IntentExecutor::new(Arc::clone(&services.player), options),
             player: services.player,
             library: services.library,
+            clock: services.clock,
             keymap,
             theme,
             icons,
@@ -228,6 +251,14 @@ impl App {
         display_mode(&self.state)
     }
 
+    /// How long until a view has something to do on its own, if it has: the run loop waits no
+    /// longer for an event.
+    #[must_use]
+    pub fn wake_in(&self) -> Option<Duration> {
+        let at = self.screen.wake_at()?;
+        Some(at.saturating_duration_since(self.clock.now()))
+    }
+
     /// Whether the screen needs drawing; clears the flag.
     pub const fn take_dirty(&mut self) -> bool {
         std::mem::replace(&mut self.dirty, false)
@@ -237,18 +268,7 @@ impl App {
     pub fn update(&mut self, event: AppEvent) -> Vec<Effect> {
         let effects = match event {
             AppEvent::Key(chord) => {
-                let ctx = ViewCtx {
-                    queue: &self.state.queue,
-                    status: &self.state.status,
-                    playing: self.state.playing.as_ref(),
-                    library: self.library.as_ref(),
-                    library_version: self.state.library_version,
-                    theme: &self.theme,
-                    icons: &self.icons,
-                    keymap: &self.keymap,
-                    ui: &self.state.ui,
-                    art: None,
-                };
+                let ctx = view_ctx!(self, None);
                 let intent = self.screen.key(chord, &ctx);
                 intent.map_or_else(Vec::new, |intent| {
                     self.executor
@@ -267,7 +287,12 @@ impl App {
                 self.state.library_version += 1;
                 Vec::new()
             }
-            AppEvent::Library(_) | AppEvent::Tick | AppEvent::ArtReady => Vec::new(),
+            AppEvent::Tick => {
+                let ctx = view_ctx!(self, None);
+                self.screen.wake(&ctx);
+                Vec::new()
+            }
+            AppEvent::Library(_) | AppEvent::ArtReady => Vec::new(),
         };
         self.follow_player();
         self.dirty = true;
@@ -318,18 +343,7 @@ impl App {
 
     /// Draws the screen, with artwork from `art`.
     pub fn render(&mut self, frame: &mut Frame<'_>, art: Option<&ArtPainter<'_>>) {
-        let ctx = ViewCtx {
-            queue: &self.state.queue,
-            status: &self.state.status,
-            playing: self.state.playing.as_ref(),
-            library: self.library.as_ref(),
-            library_version: self.state.library_version,
-            theme: &self.theme,
-            icons: &self.icons,
-            keymap: &self.keymap,
-            ui: &self.state.ui,
-            art,
-        };
+        let ctx = view_ctx!(self, art);
         self.screen.render(frame, &ctx);
     }
 }

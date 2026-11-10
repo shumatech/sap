@@ -32,7 +32,8 @@ error   = "#bf616a"
 "list.marked"          = { bg = "surface" }
 "list.gutter"          = { fg = "accent" }
 "list.match"           = { fg = "warn", underline = true }
-"filter.prompt"        = { fg = "accent", bold = true }
+"filter.prompt"        = { fg = "dim" }
+"filter.prompt.focused" = { fg = "accent", bold = true }
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { fg = "fg", bold = true }
 "player.album"         = { fg = "fg" }

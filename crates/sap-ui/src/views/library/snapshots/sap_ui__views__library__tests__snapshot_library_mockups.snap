@@ -23,30 +23,30 @@ Full: artwork style
 ││ The Who                    │┃                            ┃│                                      ││
 ││ 1 album                    │┃                            ┃│                                      ││
 │└────────────────────── 3/5 ─┘┗━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛└─────────────────────────── 5 tracks ─┘│
-│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
-│bcccccccccbbbbbbbbbbbbbbbbbbbbdaaaaaaaadddddddddddddddddddddbccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-│b.eeeeeeeeeee................bd.eeeeeeeeee.................dbddfdddddddddddddddddddddddddddddddddddb│
-│b.bbbbbbbbb..................bd.bbbbbbbb...................db.ddddfffffffffffffffffffffddddddddddddb│
-│b.bbbbbbbbb..................bd.bbbbbbbbbbbbbbbbbb.........db..b...................................b│
-│b.eeeeeeeee..................bd.eeeeee.....................db.....bbbbbbbbbbbbbbbbbbbb.............b│
-│b.bbbbbbb....................bd.bbbb.......................db..b...................................b│
-│b.bbbbbbbb...................bd.bbbbbbbbbbbbbbbb...........db.....bbbbbbbbbbbbbbbbbbbb.............b│
-│b.eeeeeeeeeeee...............bd.eeeeeeeeeeeeeeeeeeeeeeeee..db.aa..aaaaaaaaaaaaaaaaaa...............b│
-│b.bbbbbbbb...................bd.bbbb.......................db.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...b│
-│b.bbbbbbbb...................bd.bbbbbbbbbbbbbbb............db..b...................................b│
-│bdaaaaaaaaaadddddddddddddddddbddgggggggggggggggggghhhhhhhhhdb.....bbbbbbbbbbbbbbbbbbbbb............b│
-│b.ffffffffdddddddddddddddddddbddiiiihhhhhhhhhhhhhhhhhhhhhhhdb......................................b│
-│b.fffffffffddddddddddddddddddbddiiiiiiiiiiiiiiiihhhhhhhhhhhdb......................................b│
-│b.eeee.......................bd.eeeeeee....................db......................................b│
-│b.bbbbbbb....................bd.bbbb.......................db......................................b│
-│b.bbbbbbbb...................bd.bbbbbbbbbbbbbbbb...........db......................................b│
-│b.eeeeeee....................bd............................db......................................b│
-│b.bbbbbbb....................bd............................db......................................b│
-│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbddddddddddddddddddddddddddddddbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
-b: dim
-c: bold, dim
-d: fg Cyan
+│aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaacddddddddcccccccccccccccccccccabbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.eeeeeeeeeee................ac.eeeeeeeeee.................caccfccccccccccccccccccccccccccccccccccca│
+│a.aaaaaaaaa..................ac.aaaaaaaa...................ca.ccccfffffffffffffffffffffcccccccccccca│
+│a.aaaaaaaaa..................ac.aaaaaaaaaaaaaaaaaa.........ca..a...................................a│
+│a.eeeeeeeee..................ac.eeeeee.....................ca.....aaaaaaaaaaaaaaaaaaaa.............a│
+│a.aaaaaaa....................ac.aaaa.......................ca..a...................................a│
+│a.aaaaaaaa...................ac.aaaaaaaaaaaaaaaa...........ca.....aaaaaaaaaaaaaaaaaaaa.............a│
+│a.eeeeeeeeeeee...............ac.eeeeeeeeeeeeeeeeeeeeeeeee..ca.dd..dddddddddddddddddd...............a│
+│a.aaaaaaaa...................ac.aaaa.......................ca.....dddddddddddddddddddddddddddddd...a│
+│a.aaaaaaaa...................ac.aaaaaaaaaaaaaaa............ca..a...................................a│
+│acddddddddddcccccccccccccccccaccgggggggggggggggggghhhhhhhhhca.....aaaaaaaaaaaaaaaaaaaaa............a│
+│a.ffffffffcccccccccccccccccccacciiiihhhhhhhhhhhhhhhhhhhhhhhca......................................a│
+│a.fffffffffccccccccccccccccccacciiiiiiiiiiiiiiiihhhhhhhhhhhca......................................a│
+│a.eeee.......................ac.eeeeeee....................ca......................................a│
+│a.aaaaaaa....................ac.aaaa.......................ca......................................a│
+│a.aaaaaaaa...................ac.aaaaaaaaaaaaaaaa...........ca......................................a│
+│a.eeeeeee....................ac............................ca......................................a│
+│a.aaaaaaa....................ac............................ca......................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
 e: bold
 f: fg Cyan, dim
 g: fg Cyan, bold, reversed
@@ -66,21 +66,21 @@ Full: text style
 │┃                            ┃│                            ││                                      ││
 │┃                            ┃│                            ││                                      ││
 │┗━━━━━━━━━━━━━━━━━━━━━━ 3/5 ━┛└────────────────────── 4/4 ─┘└─────────────────────────── 2 tracks ─┘│
-│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
-│caaaaaaaaaccccccccccccccccccccbddddddddbbbbbbbbbbbbbbbbbbbbbbddddddddbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-│c............................cb............................bbccecccccccccccccccccccccccccccccccccccb│
-│c............................cb............................bb..b...................................b│
-│c............................cb............................bb......................................b│
-│ccfffffffffffffffffffffffffffcb............................bb......................................b│
-│c............................cbccccccccccccccccccccccccccccbb......................................b│
-│c............................cb............................bb......................................b│
-│c............................cb............................bb......................................b│
-│c............................cb............................bb......................................b│
-│c............................cb............................bb......................................b│
-│ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│b............................ba............................aabbebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b............................ba............................aa..a...................................a│
+│b............................ba............................aa......................................a│
+│bbfffffffffffffffffffffffffffba............................aa......................................a│
+│b............................babbbbbbbbbbbbbbbbbbbbbbbbbbbbaa......................................a│
+│b............................ba............................aa......................................a│
+│b............................ba............................aa......................................a│
+│b............................ba............................aa......................................a│
+│b............................ba............................aa......................................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: bold, dim
 e: fg Cyan, dim
 f: fg Cyan, reversed
@@ -100,24 +100,24 @@ Full: all albums
 ││                            ││                            │┃      Wish You Were Here (1975) · 13:…┃│
 ││                            ││                            │┃  Welcome to the Machine              ┃│
 │└────────────────────── 3/5 ─┘└────────────────────── All ─┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━ 11 tracks ━┛│
-│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
-│bcccccccccbbbbbbbbbbbbbbbbbbbbbccccccccbbbbbbbbbbbbbbbbbbbbbdaaaaaaaaaaaaaaaaaaaaadddddddddddddddddd│
-│b............................bbddddddddddddddddddddddddddddbd......................................d│
-│b............................bb............................bd......bbbbbbbbbbbbbbbbbbbb............d│
-│b............................bb............................bd......................................d│
-│bddddddddddddddddddddddddddddbb............................bd......bbbbbbbbbbbbbbbbbbbbb...........d│
-│b............................bb............................bd......................................d│
-│b............................bb............................bd......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbd│
-│b............................bb............................bddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed│
-│b............................bb............................bddeeeeeffffffffffffffffffffffffffffffffd│
-│b............................bb............................bd......................................d│
-│b............................bb............................bd......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbd│
-│b............................bb............................bd......................................d│
-│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbdddddddddddddddddddddddddddddddddddddddd│
-a: fg Cyan, bold
-b: dim
-c: bold, dim
-d: fg Cyan
+│aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaabbbbbbbbaaaaaaaaaaaaaaaaaaaaacdddddddddddddddddddddcccccccccccccccccc│
+│a............................aaccccccccccccccccccccccccccccac......................................c│
+│a............................aa............................ac......aaaaaaaaaaaaaaaaaaaa............c│
+│a............................aa............................ac......................................c│
+│accccccccccccccccccccccccccccaa............................ac......aaaaaaaaaaaaaaaaaaaaa...........c│
+│a............................aa............................ac......................................c│
+│a............................aa............................ac......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac│
+│a............................aa............................acceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│a............................aa............................acceeeeeffffffffffffffffffffffffffffffffc│
+│a............................aa............................ac......................................c│
+│a............................aa............................ac......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac│
+│a............................aa............................ac......................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccccccccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
 e: fg Cyan, reversed
 f: fg Cyan, dim, reversed
 
@@ -142,28 +142,28 @@ Minimal: artwork style
 │ The Who                     │                              │                                       │
 │ 1 album                     │                              │                                       │
 │ 2 tracks                    │                              │                                       │
-│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
-│.bbbbbbb.....................b.aaaaaa.......................b.bbbbbb................................│
-│.ccccccccccc.................b.cccccccccc...................bddedddddddddddddddddddddddddddddddddddd│
-│.bbbbbbbbb...................b.bbbbbbbb.....................b.ddddeeeeeeeeeeeeeeeeeeeeeddddddddddddd│
-│.bbbbbbbbb...................b.bbbbbbbbbbbbbbbbbb...........b..b....................................│
-│.ccccccccc...................b.cccccc.......................b.....bbbbbbbbbbbbbbbbbbbb..............│
-│.bbbbbbb.....................b.bbbb.........................b..b....................................│
-│.bbbbbbbb....................b.bbbbbbbbbbbbbbbb.............b.....bbbbbbbbbbbbbbbbbbbb..............│
-│.cccccccccccc................b.ccccccccccccccccccccccccc....b.aa..aaaaaaaaaaaaaaaaaa................│
-│.bbbbbbbb....................b.bbbb.........................b.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
-│.bbbbbbbb....................b.bbbbbbbbbbbbbbb..............b..b....................................│
-│daaaaaaaaaaddddddddddddddddddbdffffffffffffffffffgggggggggggb.....bbbbbbbbbbbbbbbbbbbbb.............│
-│.eeeeeeeeddddddddddddddddddddbdhhhhgggggggggggggggggggggggggb.......................................│
-│.eeeeeeeeedddddddddddddddddddbdhhhhhhhhhhhhhhhhgggggggggggggb.......................................│
-│.cccc........................b.ccccccc......................b.......................................│
-│.bbbbbbb.....................b.bbbb.........................b.......................................│
-│.bbbbbbbb....................b.bbbbbbbbbbbbbbbb.............b.......................................│
-│.ccccccc.....................b..............................b.......................................│
-│.bbbbbbb.....................b..............................b.......................................│
-│.bbbbbbbb....................b..............................b.......................................│
-a: fg Cyan, bold
-b: dim
+│aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
+│.aaaaaaa.....................a.bbbbbb.......................a.aaaaaa................................│
+│.ccccccccccc.................a.cccccccccc...................addedddddddddddddddddddddddddddddddddddd│
+│.aaaaaaaaa...................a.aaaaaaaa.....................a.ddddeeeeeeeeeeeeeeeeeeeeeddddddddddddd│
+│.aaaaaaaaa...................a.aaaaaaaaaaaaaaaaaa...........a..a....................................│
+│.ccccccccc...................a.cccccc.......................a.....aaaaaaaaaaaaaaaaaaaa..............│
+│.aaaaaaa.....................a.aaaa.........................a..a....................................│
+│.aaaaaaaa....................a.aaaaaaaaaaaaaaaa.............a.....aaaaaaaaaaaaaaaaaaaa..............│
+│.cccccccccccc................a.ccccccccccccccccccccccccc....a.bb..bbbbbbbbbbbbbbbbbb................│
+│.aaaaaaaa....................a.aaaa.........................a.....bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb....│
+│.aaaaaaaa....................a.aaaaaaaaaaaaaaa..............a..a....................................│
+│dbbbbbbbbbbddddddddddddddddddadffffffffffffffffffggggggggggga.....aaaaaaaaaaaaaaaaaaaaa.............│
+│.eeeeeeeeddddddddddddddddddddadhhhhggggggggggggggggggggggggga.......................................│
+│.eeeeeeeeedddddddddddddddddddadhhhhhhhhhhhhhhhhggggggggggggga.......................................│
+│.cccc........................a.ccccccc......................a.......................................│
+│.aaaaaaa.....................a.aaaa.........................a.......................................│
+│.aaaaaaaa....................a.aaaaaaaaaaaaaaaa.............a.......................................│
+│.ccccccc.....................a..............................a.......................................│
+│.aaaaaaa.....................a..............................a.......................................│
+│.aaaaaaaa....................a..............................a.......................................│
+a: dim
+b: fg Cyan, bold
 c: bold
 d: fg Cyan
 e: fg Cyan, dim
@@ -184,20 +184,20 @@ Minimal: text style
 │                             │                              │                                       │
 │                             │                              │                                       │
 │                             │                              │                                       │
-│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
-│.aaaaaaa.....................b.bbbbbb.......................b.bbbbbb................................│
-│.............................b..............................bccdcccccccccccccccccccccccccccccccccccc│
-│.............................b..............................b..b....................................│
-│.............................b..............................b.......................................│
-│ceeeeeeeeeeeeeeeeeeeeeeeeeeeeb..............................b.......................................│
-│.............................bccccccccccccccccccccccccccccccb.......................................│
-│.............................b..............................b.......................................│
-│.............................b..............................b.......................................│
-│.............................b..............................b.......................................│
-│.............................b..............................b.......................................│
-│.............................b..............................b.......................................│
-a: fg Cyan, bold
-b: dim
+│aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
+│.bbbbbbb.....................a.aaaaaa.......................a.aaaaaa................................│
+│.............................a..............................accdcccccccccccccccccccccccccccccccccccc│
+│.............................a..............................a..a....................................│
+│.............................a..............................a.......................................│
+│ceeeeeeeeeeeeeeeeeeeeeeeeeeeea..............................a.......................................│
+│.............................acccccccccccccccccccccccccccccca.......................................│
+│.............................a..............................a.......................................│
+│.............................a..............................a.......................................│
+│.............................a..............................a.......................................│
+│.............................a..............................a.......................................│
+│.............................a..............................a.......................................│
+a: dim
+b: fg Cyan, bold
 c: fg Cyan
 d: fg Cyan, dim
 e: fg Cyan, reversed
@@ -217,22 +217,22 @@ Minimal: all albums
 │                             │                              │      Wish You Were Here (1975) · 13:38│
 │                             │                              │  Welcome to the Machine               │
 │                             │                              │      Wish You Were Here (1975) · 7:31 │
-│aaaaaaaaa.............................................................................bbbbbbbbbbbbbb│
-│.bbbbbbb.....................b.bbbbbb.......................b.aaaaaaaaaaaaaaaaaaa...................│
-│.............................bccccccccccccccccccccccccccccccb.......................................│
-│.............................b..............................b......bbbbbbbbbbbbbbbbbbbb.............│
-│.............................b..............................b.......................................│
-│cccccccccccccccccccccccccccccb..............................b......bbbbbbbbbbbbbbbbbbbbb............│
-│.............................b..............................b.......................................│
-│.............................b..............................b......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-│.............................b..............................bcdddddddddddddddddddddddddddddddddddddd│
-│.............................b..............................bcdddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
-│.............................b..............................b.......................................│
-│.............................b..............................b......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-│.............................b..............................b.......................................│
-│.............................b..............................b......bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.│
-a: fg Cyan, bold
-b: dim
+│aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
+│.aaaaaaa.....................a.aaaaaa.......................a.bbbbbbbbbbbbbbbbbbb...................│
+│.............................acccccccccccccccccccccccccccccca.......................................│
+│.............................a..............................a......aaaaaaaaaaaaaaaaaaaa.............│
+│.............................a..............................a.......................................│
+│ccccccccccccccccccccccccccccca..............................a......aaaaaaaaaaaaaaaaaaaaa............│
+│.............................a..............................a.......................................│
+│.............................a..............................a......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│.............................a..............................acdddddddddddddddddddddddddddddddddddddd│
+│.............................a..............................acdddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│.............................a..............................a.......................................│
+│.............................a..............................a......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│.............................a..............................a.......................................│
+│.............................a..............................a......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.│
+a: dim
+b: fg Cyan, bold
 c: fg Cyan
 d: fg Cyan, reversed
 e: fg Cyan, dim, reversed

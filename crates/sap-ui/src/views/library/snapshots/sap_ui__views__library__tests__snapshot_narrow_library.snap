@@ -13,19 +13,19 @@ expression: out
 │┃ The Who        ┃│                ││                      ││
 │┃                ┃│                ││                      ││
 │┗━━━━━━━━━━ 3/5 ━┛└────────── 3/4 ─┘└─────────── 5 tracks ─┘│
-│aaaaaaaaa.....................................bbbbbbbbbbbbbb│
-│caaaaaaaaaccccccccbddddddddbbbbbbbbbbddddddddbbbbbbbbbbbbbbb│
-│c................cb................bbccecccccccccccccccccccb│
-│c................cb................bb..b...................b│
-│c................cb................bb..b...................b│
-│ccfffffffffffffffcbccccccccccccccccbb.aa..aaaaaaaaaaaaaaaaab│
-│c................cb................bb..b...................b│
-│c................cb................bb......................b│
-│c................cb................bb......................b│
-│ccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa.....................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbaddddddddaaaaaaaaaaddddddddaaaaaaaaaaaaaaa│
+│b................ba................aabbebbbbbbbbbbbbbbbbbbba│
+│b................ba................aa..a...................a│
+│b................ba................aa..a...................a│
+│bbfffffffffffffffbabbbbbbbbbbbbbbbbaa.cc..ccccccccccccccccca│
+│b................ba................aa..a...................a│
+│b................ba................aa......................a│
+│b................ba................aa......................a│
+│bbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: bold, dim
 e: fg Cyan, dim
 f: fg Cyan, reversed
@@ -41,19 +41,19 @@ f: fg Cyan, reversed
 │┃▌11 tracks                                               ┃│
 │┃ Rush                                                    ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/5 ━┛│
-│aaaaaaaaa....................................bbbbbbbbbbbbbb│
-│caaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccccccc│
-│c.ddddddddddd.............................................c│
-│c.bbbbbbbbb...............................................c│
-│c.bbbbbbbbb...............................................c│
-│cceeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffc│
-│ccggggggggffffffffffffffffffffffffffffffffffffffffffffffffc│
-│ccgggggggggfffffffffffffffffffffffffffffffffffffffffffffffc│
-│c.dddd....................................................c│
-│ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa....................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│b.ddddddddddd.............................................b│
+│b.aaaaaaaaa...............................................b│
+│b.aaaaaaaaa...............................................b│
+│bbeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffb│
+│bbggggggggffffffffffffffffffffffffffffffffffffffffffffffffb│
+│bbgggggggggfffffffffffffffffffffffffffffffffffffffffffffffb│
+│b.dddd....................................................b│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: bold
 e: fg Cyan, bold, reversed
 f: fg Cyan, reversed
@@ -70,19 +70,19 @@ g: fg Cyan, dim, reversed
 │┃▌5 tracks · 44:20                                        ┃│
 │┃ Animals                                                 ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛│
-│aaaaaaaaa....................................bbbbbbbbbbbbbb│
-│caaaaaaaaaaaacccccccccccccccccccccccccccccccccccccccccccccc│
-│c.dddddddddd..............................................c│
-│c.bbbbbbbb................................................c│
-│c.bbbbbbbbbbbbbbbbbb......................................c│
-│cceeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffc│
-│ccggggffffffffffffffffffffffffffffffffffffffffffffffffffffc│
-│ccggggggggggggggggffffffffffffffffffffffffffffffffffffffffc│
-│c.ddddddd.................................................c│
-│ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa....................................aaaaaaaaaaaaa.│
+│bccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│b.dddddddddd..............................................b│
+│b.aaaaaaaa................................................b│
+│b.aaaaaaaaaaaaaaaaaa......................................b│
+│bbeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffb│
+│bbggggffffffffffffffffffffffffffffffffffffffffffffffffffffb│
+│bbggggggggggggggggffffffffffffffffffffffffffffffffffffffffb│
+│b.ddddddd.................................................b│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: bold
 e: fg Cyan, bold, reversed
 f: fg Cyan, reversed
@@ -99,19 +99,19 @@ g: fg Cyan, dim, reversed
 │┃                                                         ┃│
 │┃                                                         ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5 tracks ━┛│
-│aaaaaaaaa....................................bbbbbbbbbbbbbb│
-│caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccc│
-│ccdeddddddddddddddddddddddddddddddddddddddddddddddddddddddc│
-│c..b......................................................c│
-│c..b......................................................c│
-│c.aa..aaaaaaaaaaaaaaaaaa..................................c│
-│c..b......................................................c│
-│c.........................................................c│
-│c.........................................................c│
-│ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
-a: fg Cyan, bold
-b: dim
-c: fg Cyan
+│aaaaaaaaa....................................aaaaaaaaaaaaa.│
+│bcccccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbb│
+│bbdeddddddddddddddddddddddddddddddddddddddddddddddddddddddb│
+│b..a......................................................b│
+│b..a......................................................b│
+│b.cc..cccccccccccccccccc..................................b│
+│b..a......................................................b│
+│b.........................................................b│
+│b.........................................................b│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
 d: fg Cyan, reversed
 e: fg Cyan, dim, reversed
 
@@ -126,18 +126,18 @@ e: fg Cyan, dim, reversed
 │                                                           │
 │                                                           │
 │                                                           │
-│aaaaaaaaa....................................bbbbbbbbbbbbbb│
-│.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................│
+│aaaaaaaaa....................................aaaaaaaaaaaaa.│
+│.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...........................│
 │cdedddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
-│..b........................................................│
-│..b........................................................│
-│.aa..aaaaaaaaaaaaaaaaaa....................................│
-│..b........................................................│
+│..a........................................................│
+│..a........................................................│
+│.bb..bbbbbbbbbbbbbbbbbb....................................│
+│..a........................................................│
 │...........................................................│
 │...........................................................│
 │...........................................................│
-a: fg Cyan, bold
-b: dim
+a: dim
+b: fg Cyan, bold
 c: fg Cyan
 d: fg Cyan, reversed
 e: fg Cyan, dim, reversed

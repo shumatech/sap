@@ -19,6 +19,10 @@
 //! [`ViewCtx::library_version`] changes, everything is read again, each cursor staying on its
 //! entry if it's still there.
 //!
+//! The filter bar (`Tab`) narrows every pane. Its text is parsed [`FILTER_PAUSE`] after the
+//! last edit; a filter that doesn't parse keeps the last valid results and shows why on the right
+//! of the bar, the part at fault underlined.
+//!
 //! Below [`PANES_MIN_WIDTH`] only the focused pane shows, at full width, with a breadcrumb for
 //! its title (`Pink Floyd › Wish You Were Here`), so `→` drills in and `←` goes back up.
 //!
@@ -30,9 +34,13 @@ mod rows;
 #[cfg(test)]
 mod tests;
 
+use std::time::{Duration, Instant};
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
+use ratatui::style::Modifier;
 use ratatui::text::Line;
+use sap_core::filter::{self, ParseError};
 use sap_core::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, TrackId, TrackRow};
 use sap_core::ports::{ArtistScope, ArtistView, Browse, LibraryError, Totals, TrackSet};
 use sap_core::status::PlayState;
@@ -42,14 +50,20 @@ pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
-use crate::keymap::{Action, KeyContext};
+use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::screen::{key_label, key_label_in};
 use crate::theme::StyleKey;
-use crate::widgets::{Borders, ListState, Pane, PaneFrame, RichList};
+use crate::widgets::{Borders, Edit, ListState, Pane, PaneFrame, RichList, TextField};
 
 /// Tall entries need a pane at least this wide (frame included); narrower, they take one line
 /// (DESIGN.md §3.13). The saved style doesn't change.
 pub(crate) const TALL_MIN_WIDTH: u16 = 20;
+
+/// The filter bar's field keeps at least this many columns before the totals or error show.
+const FIELD_MIN_WIDTH: u16 = 12;
+
+/// How long the filter bar waits after an edit before applying it (DESIGN.md §3.6).
+pub(crate) const FILTER_PAUSE: Duration = Duration::from_millis(150);
 
 /// Narrower than this (DESIGN.md §3.13), the Library shows only the focused pane.
 pub(crate) const PANES_MIN_WIDTH: u16 = 60;
@@ -265,6 +279,14 @@ pub struct LibraryView {
     scope: Totals,
     /// The library version the rows were read at.
     version: Option<u64>,
+    /// The filter bar's text.
+    filter: TextField,
+    /// Whether the filter bar has focus.
+    filtering: bool,
+    /// When the filter bar's last edit is due to apply.
+    filter_due: Option<Instant>,
+    /// Why the filter bar's text doesn't parse; the panes keep the last valid filter.
+    filter_error: Option<ParseError>,
 }
 
 impl LibraryView {
@@ -285,6 +307,10 @@ impl LibraryView {
             all: Totals::default(),
             scope: Totals::default(),
             version: None,
+            filter: TextField::new(),
+            filtering: false,
+            filter_due: None,
+            filter_error: None,
         }
     }
 
@@ -428,8 +454,76 @@ impl LibraryView {
             && self.browse.filter.terms.is_empty()
     }
 
-    /// Reads what's stale, from the Artists pane up to `upto`.
+    /// Whether the filter bar has focus.
+    #[must_use]
+    pub const fn is_filtering(&self) -> bool {
+        self.filtering
+    }
+
+    /// Whether `pane` is drawn focused: it's the focused pane, and the filter bar doesn't have
+    /// focus.
+    fn pane_focused(&self, pane: LibraryPane) -> bool {
+        !self.filtering && self.focus == pane
+    }
+
+    /// Parses the filter bar's text: a valid filter goes to every pane, which are read again
+    /// keeping their cursors; an invalid one is kept to show, the panes left as they were.
+    fn apply_filter(&mut self) {
+        self.filter_due = None;
+        match filter::parse(self.filter.value()) {
+            Ok(query) => {
+                self.filter_error = None;
+                if query != self.browse.filter {
+                    self.browse.filter = query;
+                    self.artists.stale();
+                    self.albums.stale();
+                    self.tracks.stale();
+                }
+            }
+            Err(error) => self.filter_error = Some(error),
+        }
+    }
+
+    /// A key while the filter bar has focus.
+    fn handle_filter(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        match action {
+            Action::Submit | Action::SwitchFocus => {
+                if self.filter_due.is_some() {
+                    self.apply_filter();
+                }
+                self.filtering = false;
+            }
+            Action::Back => {
+                self.filter.clear();
+                self.apply_filter();
+                self.filtering = false;
+            }
+            // History arrives with step 34b.
+            Action::Up | Action::Down => {}
+            Action::ClearLine | Action::DeleteWord => {
+                let edit = self.filter.apply(action);
+                self.edited(edit, ctx);
+            }
+            _ => return Handled::Ignored,
+        }
+        self.refresh(self.focus, ctx);
+        Handled::Consumed
+    }
+
+    /// After an edit to the filter bar: a change applies once the bar has been left alone for
+    /// [`FILTER_PAUSE`].
+    fn edited(&mut self, edit: Edit, ctx: &ViewCtx<'_>) {
+        if edit == Edit::Changed {
+            self.filter_due = Some(ctx.now + FILTER_PAUSE);
+        }
+    }
+
+    /// Reads what's stale, from the Artists pane up to `upto`, once a filter that's due has
+    /// been applied.
     fn refresh(&mut self, upto: LibraryPane, ctx: &ViewCtx<'_>) {
+        if self.filter_due.is_some_and(|due| ctx.now >= due) {
+            self.apply_filter();
+        }
         if self.version != Some(ctx.library_version) {
             self.version = Some(ctx.library_version);
             self.artists.stale();
@@ -529,39 +623,77 @@ impl LibraryView {
     }
 
     /// The row above the panes: the filter bar's place, and the totals.
+    /// The filter bar's row: the prompt and the field, then on the right why the filter doesn't
+    /// parse, or the totals. The right side gives way first when the row is tight.
     fn render_filter_row(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
-        let buf = frame.buffer_mut();
+        let theme = ctx.theme;
         let prompt = " Filter ▏";
-        let right = area.right();
-        buf.set_stringn(
+        frame.buffer_mut().set_stringn(
             area.x,
             area.y,
             prompt,
             usize::from(area.width),
-            ctx.theme.style(StyleKey::FilterPrompt),
+            theme.style(if self.filtering {
+                StyleKey::FilterPromptFocused
+            } else {
+                StyleKey::FilterPrompt
+            }),
         );
-        if self.is_empty() || self.error().is_some() {
-            return;
-        }
-        let totals = if self.browse.filter.terms.is_empty() {
-            format!("all {}", count_noun(self.all.tracks, "track", "tracks"))
-        } else {
-            format!(
-                "{} · {}",
-                count_noun(self.all.artists, "artist", "artists"),
-                count_noun(self.all.tracks, "track", "tracks")
-            )
+        let field_x = area.x.saturating_add(text_width(prompt)).min(area.right());
+        let right = match &self.filter_error {
+            Some(error) => Some((error.to_string(), StyleKey::TextError)),
+            None if self.is_empty() || self.error().is_some() => None,
+            None if self.browse.filter.terms.is_empty() => Some((
+                format!("all {}", count_noun(self.all.tracks, "track", "tracks")),
+                StyleKey::TextDim,
+            )),
+            None => Some((
+                format!(
+                    "{} · {}",
+                    count_noun(self.all.artists, "artist", "artists"),
+                    count_noun(self.all.tracks, "track", "tracks")
+                ),
+                StyleKey::TextDim,
+            )),
         };
-        let totals = format!("{totals} ");
-        let totals_width = u16::try_from(width(&totals)).unwrap_or(u16::MAX);
-        let prompt_width = u16::try_from(width(prompt)).unwrap_or(u16::MAX);
-        if prompt_width + 1 + totals_width <= area.width {
-            buf.set_string(
-                right - totals_width,
-                area.y,
-                totals,
-                ctx.theme.style(StyleKey::TextDim),
-            );
+        let room = area.right() - field_x;
+        // The field keeps room for its text (and the cursor after it) before the right side
+        // shows; one column of margin follows the right side.
+        let wanted = text_width(self.filter.value())
+            .saturating_add(1)
+            .max(FIELD_MIN_WIDTH);
+        let mut field_right = area.right().saturating_sub(1);
+        if let Some((text, style)) = right {
+            let width = text_width(&text);
+            if wanted
+                .saturating_add(2)
+                .saturating_add(width)
+                .saturating_add(1)
+                <= room
+            {
+                let x = area.right() - 1 - width;
+                frame
+                    .buffer_mut()
+                    .set_string(x, area.y, text, theme.style(style));
+                field_right = x.saturating_sub(2);
+            }
+        }
+        let field = Rect {
+            x: field_x,
+            y: area.y,
+            width: field_right.saturating_sub(field_x),
+            height: 1,
+        };
+        let mut widget = self.filter.widget(theme, "");
+        if let Some(error) = &self.filter_error {
+            let marked = theme
+                .style(StyleKey::TextError)
+                .add_modifier(Modifier::UNDERLINED);
+            widget = widget.marked(error.span.clone(), marked);
+        }
+        frame.render_widget(widget, field);
+        if self.filtering && !field.is_empty() {
+            frame.set_cursor_position(self.filter.cursor_position(field));
         }
     }
 
@@ -623,6 +755,10 @@ impl Default for LibraryView {
     }
 }
 
+fn text_width(text: &str) -> u16 {
+    u16::try_from(width(text)).unwrap_or(u16::MAX)
+}
+
 /// The library track being heard, if any.
 fn playing_track(ctx: &ViewCtx<'_>) -> Option<TrackId> {
     ctx.playing
@@ -659,6 +795,9 @@ fn look(style: EntryStyle, inner: Rect, borders: u16, ctx: &ViewCtx<'_>) -> Look
 
 impl Component for LibraryView {
     fn context(&self) -> KeyContext {
+        if self.filtering {
+            return KeyContext::Filter;
+        }
         match self.focus {
             LibraryPane::Artists => KeyContext::LibraryArtists,
             LibraryPane::Albums => KeyContext::LibraryAlbums,
@@ -668,6 +807,9 @@ impl Component for LibraryView {
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(self.focus, ctx);
+        if self.filtering {
+            return self.handle_filter(action, ctx);
+        }
         if self.is_empty() {
             return match action {
                 Action::Activate => Handled::Intent(Intent::Show(ManagerMode::Sources)),
@@ -701,9 +843,29 @@ impl Component for LibraryView {
             Action::FocusRight => self.focus = self.focus.right(),
             Action::CycleView => self.set_style(self.focus, self.style(self.focus).next()),
             Action::ToggleArtists => self.toggle_artists(),
+            Action::SwitchFocus => self.filtering = true,
             _ => return Handled::Ignored,
         }
         Handled::Consumed
+    }
+
+    fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if !self.filtering {
+            return Handled::Ignored;
+        }
+        let edit = self.filter.handle(chord);
+        self.edited(edit, ctx);
+        Handled::Consumed
+    }
+
+    fn wake_at(&self) -> Option<Instant> {
+        self.filter_due
+    }
+
+    fn wake(&mut self, ctx: &ViewCtx<'_>) {
+        if self.filter_due.is_some_and(|due| ctx.now >= due) {
+            self.apply_filter();
+        }
     }
 
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
@@ -755,7 +917,7 @@ impl Component for LibraryView {
                 };
                 Pane::new(title)
                     .status(Line::from(status))
-                    .focused(self.focus == pane)
+                    .focused(self.pane_focused(pane))
                     .width(Constraint::Fill(share))
             })
             .collect();
@@ -790,7 +952,7 @@ impl LibraryView {
             look(self.artists.style, area, borders, ctx),
         );
         let list = RichList::new(&artists, ctx.theme, ctx.icons)
-            .focused(self.focus == LibraryPane::Artists)
+            .focused(self.pane_focused(LibraryPane::Artists))
             .pinned(true)
             .art(ctx.art);
         frame.render_stateful_widget(list, area, &mut self.artists.list);
@@ -809,7 +971,7 @@ impl LibraryView {
             look(self.albums.style, area, borders, ctx),
         );
         let list = RichList::new(&albums, ctx.theme, ctx.icons)
-            .focused(self.focus == LibraryPane::Albums)
+            .focused(self.pane_focused(LibraryPane::Albums))
             .pinned(true)
             .art(ctx.art);
         frame.render_stateful_widget(list, area, &mut self.albums.list);
@@ -829,8 +991,8 @@ impl LibraryView {
                 playing: Some(row.id) == playing,
             })
             .collect();
-        let list =
-            RichList::new(&rows, ctx.theme, ctx.icons).focused(self.focus == LibraryPane::Tracks);
+        let list = RichList::new(&rows, ctx.theme, ctx.icons)
+            .focused(self.pane_focused(LibraryPane::Tracks));
         frame.render_stateful_widget(list, area, &mut self.tracks.list);
     }
 }

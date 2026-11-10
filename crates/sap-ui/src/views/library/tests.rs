@@ -8,6 +8,7 @@ use std::time::Duration;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
+use ratatui::layout::Position;
 use sap_core::ports::LibraryRead;
 use sap_core::queue::QueueOp;
 use sap_core::status::PlayerStatus;
@@ -16,6 +17,7 @@ use super::*;
 use crate::component::ViewCtx;
 use crate::graphics::testing::{FakeArt, blocks_cache, caps};
 use crate::graphics::{ArtPainter, Artwork, ArtworkCache, ImageProtocol};
+use crate::keymap::Key;
 use crate::snapshot;
 use crate::testing::{FakeLibrary, World};
 use crate::widgets::Borders;
@@ -870,4 +872,131 @@ fn reveal_while_narrow_shows_the_tracks_pane() {
         "{lines:#?}"
     );
     assert_eq!(track(&view), Some("Get Lucky"));
+}
+
+/// Focuses the filter bar and types `text` into it, at the world's time.
+fn type_filter(view: &mut LibraryView, world: &World, text: &str) {
+    if !view.is_filtering() {
+        act(view, world, &[Action::SwitchFocus]);
+    }
+    for c in text.chars() {
+        assert_eq!(view.key(KeyChord::char(c), &world.ctx()), Handled::Consumed);
+    }
+}
+
+fn artist_names(view: &mut LibraryView, world: &World) -> Vec<String> {
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    view.artists
+        .rows()
+        .iter()
+        .map(|artist| artist.name.clone())
+        .collect()
+}
+
+#[test]
+fn the_filter_applies_once_typing_pauses() {
+    let mut world = world();
+    let mut view = LibraryView::default();
+    assert_eq!(artist_names(&mut view, &world).len(), 5);
+    type_filter(&mut view, &world, "floy");
+    assert_eq!(view.context(), KeyContext::Filter);
+    assert_eq!(view.wake_at(), Some(world.now + FILTER_PAUSE));
+
+    world.now += Duration::from_millis(149);
+    assert_eq!(artist_names(&mut view, &world).len(), 5, "not yet");
+    // Another key starts the wait again.
+    type_filter(&mut view, &world, "d");
+    world.now += Duration::from_millis(1);
+    assert_eq!(artist_names(&mut view, &world).len(), 5, "still not");
+    world.now += FILTER_PAUSE;
+    assert_eq!(artist_names(&mut view, &world), ["Pink Floyd"]);
+    assert_eq!(view.wake_at(), None);
+    assert_eq!(view.context(), KeyContext::Filter, "the bar keeps focus");
+}
+
+#[test]
+fn enter_or_tab_applies_the_filter_at_once_and_returns_to_the_panes() {
+    let world = world();
+    for leave in [Action::Submit, Action::SwitchFocus] {
+        let mut view = LibraryView::default();
+        type_filter(&mut view, &world, "rush");
+        act(&mut view, &world, &[leave]);
+        assert_eq!(artist_names(&mut view, &world), ["Rush"], "{leave:?}");
+        assert_eq!(view.context(), KeyContext::LibraryArtists);
+        assert_eq!(view.wake_at(), None);
+    }
+}
+
+#[test]
+fn esc_clears_the_filter() {
+    let world = world();
+    let mut view = LibraryView::default();
+    type_filter(&mut view, &world, "rush");
+    act(&mut view, &world, &[Action::Submit]);
+    assert_eq!(artist_names(&mut view, &world), ["Rush"]);
+    act(&mut view, &world, &[Action::SwitchFocus, Action::Back]);
+    assert_eq!(artist_names(&mut view, &world).len(), 5);
+    assert_eq!(view.context(), KeyContext::LibraryArtists);
+    assert!(text(&mut view, &world, 80, 4)[0].starts_with(" Filter ▏ "));
+}
+
+#[test]
+fn editing_keys_and_actions_edit_the_filter() {
+    let world = world();
+    let mut view = LibraryView::default();
+    type_filter(&mut view, &world, "pink floyd");
+    act(&mut view, &world, &[Action::DeleteWord]);
+    assert_eq!(view.filter.value(), "pink ");
+    view.key(KeyChord::new(Key::Backspace), &world.ctx());
+    assert_eq!(view.filter.value(), "pink");
+    act(&mut view, &world, &[Action::ClearLine]);
+    assert_eq!(view.filter.value(), "");
+    assert!(view.wake_at().is_some(), "each edit waits to apply");
+}
+
+#[test]
+fn the_cursor_is_in_the_filter_bar_while_it_has_focus() {
+    let world = world();
+    let mut view = LibraryView::default();
+    let cursor = |view: &mut LibraryView| {
+        let mut terminal = draw_with(view, &world.ctx(), 80, 8);
+        terminal.get_cursor_position().unwrap()
+    };
+    type_filter(&mut view, &world, "rush");
+    // After ` Filter ▏rush`.
+    assert_eq!(cursor(&mut view), Position::new(13, 0));
+    view.key(KeyChord::new(Key::Home), &world.ctx());
+    assert_eq!(cursor(&mut view), Position::new(9, 0));
+}
+
+#[test]
+fn snapshot_filter_errors_and_totals() {
+    let mut world = world();
+    let mut view = LibraryView::default();
+    type_filter(&mut view, &world, "floyd");
+    act(&mut view, &world, &[Action::Submit]);
+    let filtered = draw(&mut view, &world, 100, 6);
+    type_filter(&mut view, &world, " yeer>1970");
+    world.now += FILTER_PAUSE;
+    let error = draw(&mut view, &world, 100, 6);
+    let narrow = draw(&mut view, &world, 50, 6);
+    insta::assert_snapshot!(format!(
+        "filtered\n{filtered}\nan error: the last results stay\n{error}\n\
+         too narrow for the error\n{narrow}"
+    ));
+    assert_eq!(artist_names(&mut view, &world), ["Pink Floyd"]);
+}
+
+#[test]
+fn play_and_enqueue_carry_the_filter() {
+    let world = world();
+    let mut view = LibraryView::default();
+    type_filter(&mut view, &world, "wish");
+    act(&mut view, &world, &[Action::Submit, Action::Top]);
+    let Handled::Intent(Intent::Enqueue { tracks, .. }) = act(&mut view, &world, &[Action::Append])
+    else {
+        panic!("not an enqueue");
+    };
+    assert_eq!(tracks.set, TrackSet::AllAlbums(ArtistScope::All));
+    assert_eq!(tracks.browse.filter, filter::parse("wish").unwrap());
 }

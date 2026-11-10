@@ -3,6 +3,8 @@
 
 //! The pieces of the screen that take keys and draw themselves (DESIGN.md §4.4 `component`).
 
+use std::time::Instant;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use sap_core::ports::LibraryRead;
@@ -72,6 +74,8 @@ pub struct ViewCtx<'a> {
     pub ui: &'a UiState,
     /// Artwork, while drawing a frame.
     pub art: Option<&'a ArtPainter<'a>>,
+    /// The time, from the app's clock: what a wait such as the filter bar's pause counts from.
+    pub now: Instant,
 }
 
 /// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.
@@ -89,6 +93,15 @@ pub trait Component {
 
     /// Draws into `area`.
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>);
+
+    /// When it next has something to do on its own (a pause running out), so the app wakes
+    /// then even with no event.
+    fn wake_at(&self) -> Option<Instant> {
+        None
+    }
+
+    /// Time passed: does what's due by `ctx.now`, whether it's shown or not.
+    fn wake(&mut self, _ctx: &ViewCtx<'_>) {}
 
     /// The help bar's items while it has focus.
     fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {

@@ -101,8 +101,10 @@ style_keys! {
     ListGutter = "list.gutter",
     /// Quick-find matches.
     ListMatch = "list.match",
-    /// The filter bar's prompt.
+    /// The filter bar's prompt while the panes have focus.
     FilterPrompt = "filter.prompt",
+    /// The filter bar's prompt while it has focus.
+    FilterPromptFocused = "filter.prompt.focused",
     /// The player's title.
     PlayerTitle = "player.title",
     /// The player's artist.
