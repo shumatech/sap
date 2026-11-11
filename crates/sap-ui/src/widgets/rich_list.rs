@@ -13,7 +13,7 @@
 use std::ops::Range;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::widgets::StatefulWidget;
 
@@ -36,18 +36,19 @@ pub struct RowContext<'a> {
     pub highlights: &'a [u32],
     /// Artwork, while drawing a frame that has it.
     pub art: Option<&'a ArtPainter<'a>>,
-    /// Whether the row is cut off at the bottom of the list: it's drawn whole into a buffer of
-    /// its own and copied, so artwork draws with [`ArtPainter::draw_cut_off`].
-    pub cut_off: bool,
+    /// Where the row goes when it's cut off at the bottom of the list: it's drawn whole into a
+    /// buffer of its own and copied there, so artwork draws with [`ArtPainter::draw_cut_off`].
+    pub cut_off: Option<Position>,
 }
 
 impl RowContext<'_> {
     /// Draws `art` into `area`, if the frame has artwork.
     pub fn draw_art(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
-        match self.art {
-            Some(painter) if self.cut_off => painter.draw_cut_off(area, buf, art),
-            Some(painter) => painter.draw(area, buf, art),
-            None => {}
+        if let Some(painter) = self.art {
+            match self.cut_off {
+                Some(at) => painter.draw_cut_off(area, buf, art, at),
+                None => painter.draw(area, buf, art),
+            }
         }
     }
 }
@@ -328,7 +329,7 @@ impl<'a, T: ListRow> RichList<'a, T> {
             icons: self.icons,
             highlights,
             art: self.art,
-            cut_off: false,
+            cut_off: None,
         };
         if area == clip {
             row.render(area, buf, &context);
@@ -336,7 +337,7 @@ impl<'a, T: ListRow> RichList<'a, T> {
         }
         // Cut off at the bottom: draw it whole elsewhere and copy the part that shows.
         let mut scratch = Buffer::empty(Rect { x: 0, y: 0, ..area });
-        context.cut_off = true;
+        context.cut_off = Some(Position::new(area.x, area.y));
         row.render(scratch.area, &mut scratch, &context);
         for dy in 0..clip.height {
             for dx in 0..clip.width {

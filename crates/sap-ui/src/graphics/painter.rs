@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::fmt;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Widget};
@@ -18,16 +18,10 @@ use super::cache::{ArtRequest, ArtworkCache, Lookup};
 use super::caps::Artwork;
 use super::encoder::EncodedArt;
 
-/// How [`ArtPainter::paint`] draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Paint {
-    Plain,
-    Holding,
-    CutOff,
-}
-
-/// Draws artwork for one frame. Drawing never waits: missing artwork shows a placeholder, and
-/// the requests it made are handed to [`ArtworkCache::update`] once the frame is out.
+/// Draws artwork for one frame. Drawing never waits: artwork that isn't ready yet shows what its
+/// slot (its place on the screen) showed in the last frame, or nothing when that's nothing (a
+/// placeholder would flash against the image that follows a moment later), and the requests it
+/// made are handed to [`ArtworkCache::update`] once the frame is out.
 pub struct ArtPainter<'a> {
     cache: &'a ArtworkCache,
     used: RefCell<Vec<ArtRequest>>,
@@ -76,27 +70,25 @@ impl<'a> ArtPainter<'a> {
     ///
     /// Artwork is requested at the size of `area` even when only part of it is on the buffer.
     /// Text art cut off at the right or bottom draws the part that shows; images can only be drawn
-    /// whole, so a cut-off image shows the placeholder.
+    /// whole, so a cut-off image shows the placeholder. Until it's ready, `area` keeps what it
+    /// showed in the last frame.
     pub fn draw(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
-        self.paint(area, buf, art, Paint::Plain);
+        self.paint(area, buf, art, false, area);
     }
 
     /// Like [`ArtPainter::draw`], for artwork that's only partly shown although `buf` holds all
-    /// of `area` (a list row cut off at the bottom, drawn whole elsewhere and then copied): text
-    /// art draws, and an image shows the placeholder.
-    pub fn draw_cut_off(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
-        self.paint(area, buf, art, Paint::CutOff);
+    /// of `area` (a list row cut off at the bottom, drawn whole elsewhere and then copied, `buf`'s
+    /// top left going `at`): text art draws, and an image shows the placeholder.
+    pub fn draw_cut_off(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, at: Position) {
+        let slot = Rect {
+            x: at.x + area.x - buf.area.x,
+            y: at.y + area.y - buf.area.y,
+            ..area
+        };
+        self.paint(area, buf, art, true, slot);
     }
 
-    /// Like [`ArtPainter::draw`], for one slot whose artwork changes, such as the player's:
-    /// until the new artwork is ready, the slot keeps the artwork it showed last instead of the
-    /// placeholder.
-    pub fn draw_holding(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
-        self.paint(area, buf, art, Paint::Holding);
-    }
-
-    fn paint(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, paint: Paint) {
-        let holding = paint == Paint::Holding;
+    fn paint(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, cut_off: bool, slot: Rect) {
         let visible = area.intersection(buf.area);
         if visible.is_empty() {
             return;
@@ -112,15 +104,15 @@ impl<'a> ArtPainter<'a> {
                 };
                 match self.cache.lookup(&request) {
                     Lookup::Ready(encoded) => {
-                        if holding {
-                            self.cache.hold(&request);
-                        }
-                        self.encoded(encoded, area, visible, buf, paint);
+                        self.cache.hold(slot, &request);
+                        self.encoded(encoded, area, visible, buf, cut_off);
                     }
-                    Lookup::Pending => match holding.then(|| self.cache.held(&request)).flatten() {
-                        Some(encoded) => self.encoded(encoded, area, visible, buf, paint),
-                        None => self.pending(visible, buf),
-                    },
+                    Lookup::Pending => {
+                        if let Some((held, encoded)) = self.cache.held(slot) {
+                            self.cache.hold(slot, held);
+                            self.encoded(encoded, area, visible, buf, cut_off);
+                        }
+                    }
                     Lookup::Failed => self.frame(visible, buf),
                 }
                 self.used.borrow_mut().push(request);
@@ -135,14 +127,14 @@ impl<'a> ArtPainter<'a> {
         area: Rect,
         visible: Rect,
         buf: &mut Buffer,
-        paint: Paint,
+        cut_off: bool,
     ) {
-        let whole = visible == area && paint != Paint::CutOff;
+        let whole = visible == area && !cut_off;
         let top_left = visible.x == area.x && visible.y == area.y;
         match encoded {
             EncodedArt::Image(protocol) if whole => Image::new(protocol).render(area, buf),
             EncodedArt::Text(text) if top_left => text.render(visible, buf),
-            EncodedArt::Image(_) | EncodedArt::Text(_) => self.pending(visible, buf),
+            EncodedArt::Image(_) | EncodedArt::Text(_) => self.placeholder(visible, buf),
         }
     }
 
@@ -152,8 +144,8 @@ impl<'a> ArtPainter<'a> {
         self.used.into_inner()
     }
 
-    /// A light fill until the artwork is ready.
-    fn pending(&self, area: Rect, buf: &mut Buffer) {
+    /// A light fill, for artwork that can't be drawn where only part of it shows.
+    fn placeholder(&self, area: Rect, buf: &mut Buffer) {
         for position in area.positions() {
             buf[position].set_symbol("░").set_style(self.placeholder);
         }
@@ -162,7 +154,7 @@ impl<'a> ArtPainter<'a> {
     /// The ASCII placeholder: a rounded frame with a note in it (DESIGN.md §3.4).
     fn frame(&self, area: Rect, buf: &mut Buffer) {
         if area.width < 2 || area.height < 2 {
-            self.pending(area, buf);
+            self.placeholder(area, buf);
             return;
         }
         let block = Block::bordered()
@@ -189,6 +181,8 @@ mod tests {
     use ratatui::style::Color;
     use sap_core::model::AlbumId;
 
+    use std::sync::atomic::Ordering;
+
     use super::*;
     use crate::graphics::cache::tests::{FakeArt, RED, blocks_cache, caps};
     use crate::graphics::caps::ImageProtocol;
@@ -209,7 +203,7 @@ mod tests {
         let painter = ArtPainter::new(&cache);
         painter.draw(area, &mut buf, &art);
         let used = painter.into_used();
-        assert_eq!(rows(&buf)[1], " ░░░░░░░░ ");
+        assert_eq!(rows(&buf)[1], "          ", "nothing until it's ready");
         assert_eq!(used.len(), 1);
 
         cache.update(used);
@@ -224,49 +218,85 @@ mod tests {
         assert_eq!(painter.into_used().len(), 1);
     }
 
-    /// Draws `art` over all of an 8 × 4 buffer, held or not.
-    fn paint(cache: &ArtworkCache, art: &ArtKey, holding: bool) -> (Buffer, Vec<ArtRequest>) {
-        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 4));
+    /// Draws `art` into the 8 × 4 slot at `at` of a 10 × 6 buffer, and ends the frame.
+    fn frame(cache: &mut ArtworkCache, art: &ArtKey, at: (u16, u16)) -> Buffer {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 6));
         let painter = ArtPainter::new(cache);
-        if holding {
-            painter.draw_holding(buf.area, &mut buf, art);
-        } else {
-            painter.draw(buf.area, &mut buf, art);
-        }
-        (buf, painter.into_used())
+        painter.draw(Rect::new(at.0, at.1, 8, 4), &mut buf, art);
+        let used = painter.into_used();
+        cache.update(used);
+        buf
     }
 
     #[test]
-    fn a_held_slot_keeps_its_artwork_until_the_next_is_ready() {
+    fn a_slot_keeps_its_artwork_until_the_next_is_ready() {
         let mut cache = blocks_cache(Arc::new(FakeArt::default()));
         let red = Color::Rgb(RED[0], RED[1], RED[2]);
         let (first, next) = (ArtKey::Album(AlbumId(1)), ArtKey::Album(AlbumId(4)));
-        let (buf, used) = paint(&cache, &first, true);
-        assert_eq!(buf[(0, 0)].symbol(), "░", "nothing to keep yet");
-        cache.update(used);
-        cache.poll();
-        assert_eq!(paint(&cache, &first, true).0[(0, 0)].bg, red);
-
-        // The next track's artwork isn't ready: the slot keeps the last.
-        let (buf, used) = paint(&cache, &next, true);
-        assert_eq!(buf[(0, 0)].bg, red);
+        let slot = (1, 1);
+        let blank = Buffer::empty(Rect::new(0, 0, 10, 6));
         assert_eq!(
-            paint(&cache, &next, false).0[(0, 0)].symbol(),
-            "░",
-            "unless not held"
+            frame(&mut cache, &first, slot),
+            blank,
+            "nothing to keep yet"
         );
-        assert_eq!(used[0].art, next, "the next is what's asked for");
-        cache.update(used);
         cache.poll();
-        assert_ne!(paint(&cache, &next, true).0[(0, 0)].bg, red);
+        assert_eq!(frame(&mut cache, &first, slot)[slot].bg, red);
 
-        // A slot of another size has nothing to keep.
-        let mut buf = Buffer::empty(Rect::new(0, 0, 6, 3));
-        ArtPainter::new(&cache).draw_holding(buf.area, &mut buf, &first);
-        assert_eq!(buf[(0, 0)].symbol(), "░");
+        // A list scrolled, or the next track: until its artwork is ready, the slot keeps the
+        // last, for as many frames as it takes.
+        assert_eq!(frame(&mut cache, &next, slot)[slot].bg, red);
+        assert_eq!(frame(&mut cache, &next, slot)[slot].bg, red);
+        cache.poll();
+        assert_ne!(
+            frame(&mut cache, &next, slot)[slot].bg,
+            red,
+            "the built-in image"
+        );
+
+        // Another slot has nothing to keep.
+        let other = (2, 2);
+        assert_eq!(frame(&mut cache, &ArtKey::Album(AlbumId(5)), other), blank);
         // Nor does one after the cache is cleared.
         cache.clear();
-        assert_eq!(paint(&cache, &first, true).0[(0, 0)].symbol(), "░");
+        assert_eq!(frame(&mut cache, &first, slot), blank);
+    }
+
+    #[test]
+    fn a_slot_not_drawn_in_the_last_frame_keeps_nothing() {
+        let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+        let slot = (1, 1);
+        frame(&mut cache, &ArtKey::Album(AlbumId(1)), slot);
+        cache.poll();
+        frame(&mut cache, &ArtKey::Album(AlbumId(1)), slot);
+        // A frame without it, say another tab.
+        cache.update([]);
+        let next = frame(&mut cache, &ArtKey::Album(AlbumId(4)), slot);
+        assert_eq!(next, Buffer::empty(Rect::new(0, 0, 10, 6)));
+    }
+
+    #[test]
+    fn the_built_in_image_draws_at_once_once_it_is_known() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = blocks_cache(Arc::clone(&provider));
+        let [a, b] = [4, 6].map(|id| ArtKey::Album(AlbumId(id)));
+        frame(&mut cache, &a, (1, 1));
+        frame(&mut cache, &b, (1, 1));
+        cache.poll();
+        let loads = provider.loads.load(Ordering::Relaxed);
+        // Pushed out of the encoded artwork by others, it's still known, so a new slot draws it
+        // without asking the worker.
+        cache.set_capacity(1);
+        for id in 10..20 {
+            frame(&mut cache, &ArtKey::Album(AlbumId(id)), (0, 0));
+        }
+        cache.poll();
+        let loads_after_others = provider.loads.load(Ordering::Relaxed);
+        assert_eq!(loads_after_others, loads + 10);
+        let shown = frame(&mut cache, &a, (2, 2));
+        assert_ne!(shown, Buffer::empty(Rect::new(0, 0, 10, 6)), "drawn");
+        assert!(!cache.poll(), "nothing was asked for");
+        assert_eq!(provider.loads.load(Ordering::Relaxed), loads_after_others);
     }
 
     #[test]
@@ -298,7 +328,7 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 2));
         painter.draw(Rect::new(2, 1, 8, 4), &mut buf, &ArtKey::Album(AlbumId(1)));
         painter.draw(Rect::new(9, 9, 8, 4), &mut buf, &ArtKey::Album(AlbumId(1)));
-        assert_eq!(rows(&buf), ["    ", "  ░░"]);
+        assert_eq!(rows(&buf), ["    ", "    "], "nothing until it's ready");
         // The request is for the whole area, not the part that shows.
         let used = painter.into_used();
         assert_eq!((used.len(), used[0].cols, used[0].rows), (1, 8, 4));
@@ -325,7 +355,7 @@ mod tests {
         assert_eq!(buf[(1, 2)].symbol(), "░");
         // Said to be cut off, text art still draws.
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 6));
-        ArtPainter::new(&cache).draw_cut_off(area, &mut buf, &art);
+        ArtPainter::new(&cache).draw_cut_off(area, &mut buf, &art, Position::ORIGIN);
         assert_eq!(buf[(1, 1)].bg, Color::Rgb(RED[0], RED[1], RED[2]));
     }
 
@@ -345,7 +375,7 @@ mod tests {
         ArtPainter::new(&cache).draw(area, &mut buf, &art);
         assert!(buf[(0, 0)].symbol().starts_with('\x1b'), "the sixel image");
         let mut buf = Buffer::empty(area);
-        ArtPainter::new(&cache).draw_cut_off(area, &mut buf, &art);
+        ArtPainter::new(&cache).draw_cut_off(area, &mut buf, &art, Position::ORIGIN);
         assert_eq!(rows(&buf)[0], "░░░░░░░░");
     }
 }

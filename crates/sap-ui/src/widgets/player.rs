@@ -484,7 +484,7 @@ impl Widget for PlayerPanel<'_> {
                     ..text
                 };
                 let key = self.now.map_or(&IDLE_ART, |now| now.art);
-                painter.draw_holding(art, buf, key);
+                painter.draw(art, buf, key);
                 text.x += cols + gap;
                 text.width -= cols + gap;
             }

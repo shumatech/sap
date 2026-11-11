@@ -5,27 +5,27 @@ expression: "format!(\"pending\\n{pending}\\nready\\n{ready}\")"
 pending
 │ Filter ▏                                                         all 21 tracks │
 │┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
-│┃ ░░░░░░ All artists   ┃│ ░░░░░░ All albums    ││▸ 1  Give Life Back to Music  ││
-│┃ ░░░░░░ 5 artists     ┃│ ░░░░░░ 1 album       ││     4:34 · FLAC/16·44.1k     ││
-│┃ ░░░░░░ 21 tracks     ┃│ ░░░░░░ 2 tracks · 10…││  8  Get Lucky — Daft Punk fe…││
-│┃▌░░░░░░ Daft Punk     ┃│▸░░░░░░ Random Access…││     6:09 · FLAC/16·44.1k     ││
-│┃▌░░░░░░ 1 album       ┃│ ░░░░░░ 2013          ││                              ││
-│┃▌░░░░░░ 2 tracks      ┃│ ░░░░░░ 2 tracks · 10…││                              ││
-│┃ ░░░░░░ Led Zeppelin  ┃│                      ││                              ││
-│┃ ░░░░░░ 2 albums      ┃│                      ││                              ││
-│┃ ░░░░░░ 4 tracks      ┃│                      ││                              ││
+│┃        All artists   ┃│        All albums    ││▸ 1  Give Life Back to Music  ││
+│┃        5 artists     ┃│        1 album       ││     4:34 · FLAC/16·44.1k     ││
+│┃        21 tracks     ┃│        2 tracks · 10…││  8  Get Lucky — Daft Punk fe…││
+│┃▌       Daft Punk     ┃│▸       Random Access…││     6:09 · FLAC/16·44.1k     ││
+│┃▌       1 album       ┃│        2013          ││                              ││
+│┃▌       2 tracks      ┃│        2 tracks · 10…││                              ││
+│┃        Led Zeppelin  ┃│                      ││                              ││
+│┃        2 albums      ┃│                      ││                              ││
+│┃        4 tracks      ┃│                      ││                              ││
 │┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
 │aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
 │bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
-│b.aaaaaa.eeeeeeeeeee...ba.aaaaaa.eeeeeeeeee....aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbba│
-│b.aaaaaa.aaaaaaaaa.....ba.aaaaaa.aaaaaaa.......aa.bbbbffffffffffffffffffffbbbbba│
-│b.aaaaaa.aaaaaaaaa.....ba.aaaaaa.aaaaaaaaaaaaaaaa..a...........................a│
-│bbaaaaaaghhhhhhhhhgggggbabaaaaaabccccccccccccccaa.....aaaaaaaaaaaaaaaaaaaa.....a│
-│bbaaaaaagiiiiiiigggggggba.aaaaaabffffbbbbbbbbbbaa..............................a│
-│bbaaaaaagiiiiiiiiggggggba.aaaaaabffffffffffffffaa..............................a│
-│b.aaaaaa.eeeeeeeeeeee..ba......................aa..............................a│
-│b.aaaaaa.aaaaaaaa......ba......................aa..............................a│
-│b.aaaaaa.aaaaaaaa......ba......................aa..............................a│
+│b........eeeeeeeeeee...ba........eeeeeeeeee....aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b........aaaaaaaaa.....ba........aaaaaaa.......aa.bbbbffffffffffffffffffffbbbbba│
+│b........aaaaaaaaa.....ba........aaaaaaaaaaaaaaaa..a...........................a│
+│bb......ghhhhhhhhhgggggbab......bccccccccccccccaa.....aaaaaaaaaaaaaaaaaaaa.....a│
+│bb......giiiiiiigggggggba.......bffffbbbbbbbbbbaa..............................a│
+│bb......giiiiiiiiggggggba.......bffffffffffffffaa..............................a│
+│b........eeeeeeeeeeee..ba......................aa..............................a│
+│b........aaaaaaaa......ba......................aa..............................a│
+│b........aaaaaaaa......ba......................aa..............................a│
 │bbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: dim
 b: fg Cyan

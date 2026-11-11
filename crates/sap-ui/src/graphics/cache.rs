@@ -17,9 +17,14 @@
 //! removed and its album ids are given to other albums. [`ArtworkCache::refresh_library`] has
 //! albums and artists loaded again the next time they're drawn. They keep showing what they
 //! showed until the new result is ready, and an unchanged image isn't decoded or encoded again.
+//!
+//! Each slot on the screen (a list row's artwork, the player's) keeps what it showed last until
+//! its new artwork is ready, instead of a placeholder: scrolling a list doesn't flash. Artwork
+//! known to show the built-in image draws at once from one encoding per size, without asking the
+//! worker again.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
@@ -31,6 +36,7 @@ use std::thread;
 use image::DynamicImage;
 use image::imageops::FilterType;
 use lru::LruCache;
+use ratatui::layout::Rect;
 use sap_core::model::{ArtKey, GenericArt};
 use sap_core::ports::ArtProvider;
 
@@ -40,6 +46,10 @@ use super::generic::generic_image;
 
 /// How many encoded images the cache keeps: several screens of list entries.
 pub const DEFAULT_CAPACITY: usize = 256;
+
+/// How many artworks known to show the built-in image the cache remembers. They share one
+/// encoding per size, so each costs only its key.
+const GENERIC_CAPACITY: usize = 8192;
 
 /// How many decoded images the worker keeps, so the same cover at another size isn't decoded
 /// again.
@@ -98,6 +108,8 @@ struct Job {
 struct Done {
     generation: u64,
     request: ArtRequest,
+    /// Whether it's the built-in image, for want of the artwork's own.
+    generic: bool,
     result: Result<Arc<EncodedArt>, String>,
 }
 
@@ -160,6 +172,7 @@ impl Worker {
         Done {
             generation: job.generation,
             request: job.request.clone(),
+            generic: matches!(content, Content::Generic(_)),
             result,
         }
     }
@@ -266,8 +279,13 @@ pub struct ArtworkCache {
     /// Ready (or pending) artwork to load again, since the library changed. It's drawn until
     /// the new result is ready.
     stale: HashSet<ArtRequest>,
-    /// The artwork last drawn by [`ArtPainter::draw_holding`](super::ArtPainter::draw_holding).
-    held: RefCell<Option<ArtRequest>>,
+    /// Artwork that shows the built-in image, and its encoding at each size.
+    generic: LruCache<ArtKey, ()>,
+    generic_art: HashMap<(GenericArt, u16, u16), Arc<EncodedArt>>,
+    /// What each slot showed in the last frame, by where it is.
+    held: HashMap<Rect, ArtRequest>,
+    /// What each slot shows in this frame, to be [`ArtworkCache::held`] in the next.
+    holding: RefCell<HashMap<Rect, ArtRequest>>,
     generation: u64,
     /// How many times the library's artwork changed.
     library: u64,
@@ -324,7 +342,10 @@ impl ArtworkCache {
             pending: HashSet::new(),
             failed: HashSet::new(),
             stale: HashSet::new(),
-            held: RefCell::new(None),
+            generic: LruCache::new(nonzero(GENERIC_CAPACITY)),
+            generic_art: HashMap::new(),
+            held: HashMap::new(),
+            holding: RefCell::new(HashMap::new()),
             generation: 0,
             library: 0,
             backend,
@@ -363,7 +384,7 @@ impl ArtworkCache {
     /// Looks up a request without waiting.
     #[must_use]
     pub fn lookup(&self, request: &ArtRequest) -> Lookup<'_> {
-        if let Some(art) = self.ready.peek(request) {
+        if let Some(art) = self.ready_art(request) {
             Lookup::Ready(art)
         } else if self.failed.contains(request) {
             Lookup::Failed
@@ -372,26 +393,33 @@ impl ArtworkCache {
         }
     }
 
-    /// The artwork held for a slot of `request`'s size, if it's still ready.
-    pub(crate) fn held(&self, request: &ArtRequest) -> Option<&EncodedArt> {
-        let held = self.held.borrow().clone()?;
-        if (held.cols, held.rows) != (request.cols, request.rows) {
-            return None;
-        }
-        self.ready.peek(&held).map(AsRef::as_ref)
+    /// The encoding `request` is ready with: its own, or the built-in image's at its size.
+    fn ready_art(&self, request: &ArtRequest) -> Option<&EncodedArt> {
+        self.ready
+            .peek(request)
+            .or_else(|| {
+                self.generic.peek(&request.art)?;
+                self.generic_art
+                    .get(&(generic_kind(&request.art), request.cols, request.rows))
+            })
+            .map(AsRef::as_ref)
     }
 
-    /// Holds `request`, which was just drawn ready.
-    pub(crate) fn hold(&self, request: &ArtRequest) {
-        let mut held = self.held.borrow_mut();
-        if held.as_ref() != Some(request) {
-            *held = Some(request.clone());
-        }
+    /// What `slot` showed in the last frame, if it's still ready.
+    pub(crate) fn held(&self, slot: Rect) -> Option<(&ArtRequest, &EncodedArt)> {
+        let request = self.held.get(&slot)?;
+        Some((request, self.ready_art(request)?))
+    }
+
+    /// Notes that `slot` shows `request` in this frame, to keep while its next is pending.
+    pub(crate) fn hold(&self, slot: Rect, request: &ArtRequest) {
+        self.holding.borrow_mut().insert(slot, request.clone());
     }
 
     /// After a frame: marks what was drawn as recently used, and asks the worker for anything
     /// missing.
     pub fn update(&mut self, used: impl IntoIterator<Item = ArtRequest>) {
+        self.held = self.holding.take();
         let Some(encoder) = self.encoder.clone() else {
             return;
         };
@@ -399,7 +427,12 @@ impl ArtworkCache {
             if request.cols == 0 || request.rows == 0 {
                 continue;
             }
-            let current = self.ready.get(&request).is_some() && !self.stale.contains(&request);
+            let own = self.ready.get(&request).is_some() && !self.stale.contains(&request);
+            let current = own
+                || self.generic.get(&request.art).is_some() && {
+                    let size = (generic_kind(&request.art), request.cols, request.rows);
+                    self.generic_art.contains_key(&size)
+                };
             if current || self.failed.contains(&request) || !self.pending.insert(request.clone()) {
                 continue;
             }
@@ -433,7 +466,18 @@ impl ArtworkCache {
             }
             self.pending.remove(&done.request);
             match done.result {
+                Ok(art) if done.generic => {
+                    let request = done.request;
+                    let size = (generic_kind(&request.art), request.cols, request.rows);
+                    self.generic_art.insert(size, art);
+                    self.ready.pop(&request);
+                    // Loaded before the library changed: it's asked for again.
+                    if !self.stale.contains(&request) {
+                        self.generic.put(request.art, ());
+                    }
+                }
                 Ok(art) => {
+                    self.generic.pop(&done.request.art);
                     self.ready.put(done.request, art);
                 }
                 Err(_) => {
@@ -447,10 +491,20 @@ impl ArtworkCache {
 
     /// The library changed (a scan finished, a source was removed): albums and artists may show
     /// something else now, and an id may belong to another album. Each is loaded again the next
-    /// time it's drawn, and shows what it showed until then. Work in flight finishes, and is
-    /// loaded again too.
+    /// time it's drawn, and its slot shows what it showed until then. Work in flight finishes,
+    /// and is loaded again too.
     pub fn refresh_library(&mut self) {
         self.library += 1;
+        let generic: Vec<ArtKey> = self
+            .generic
+            .iter()
+            .map(|(art, ())| art)
+            .filter(|art| from_library(art))
+            .cloned()
+            .collect();
+        for art in &generic {
+            self.generic.pop(art);
+        }
         self.stale = self
             .ready
             .iter()
@@ -468,7 +522,10 @@ impl ArtworkCache {
         self.pending.clear();
         self.failed.clear();
         self.stale.clear();
-        self.held.replace(None);
+        self.generic.clear();
+        self.generic_art.clear();
+        self.held.clear();
+        self.holding.borrow_mut().clear();
         self.generation += 1;
         if let Backend::Thread { current, .. } = &self.backend {
             current.store(self.generation, Ordering::Relaxed);
@@ -725,10 +782,13 @@ pub(crate) mod tests {
         assert_eq!(loads(), 3);
 
         cache.refresh_library();
-        assert_ne!(
-            corner(&cache, &reused),
-            RED,
-            "what was drawn shows until the new result is ready"
+        assert!(
+            matches!(cache.lookup(&reused), Lookup::Pending),
+            "the built-in image isn't taken as known; its slot keeps it meanwhile"
+        );
+        assert!(
+            std::ptr::eq(encoding(&cache, &red), red_encoding),
+            "an image is drawn until the new result is ready"
         );
         cache.update(drawn.clone());
         assert_eq!(
@@ -757,10 +817,9 @@ pub(crate) mod tests {
         provider.gone.lock().unwrap().clear();
         cache.refresh_library();
         assert!(cache.poll());
-        assert_ne!(
-            corner(&cache, &album),
-            RED,
-            "the old result is drawn meanwhile"
+        assert!(
+            matches!(cache.lookup(&album), Lookup::Pending),
+            "the old result isn't taken as known"
         );
         cache.update([album.clone()]);
         assert!(cache.poll());
@@ -832,7 +891,12 @@ pub(crate) mod tests {
     fn the_least_recently_used_is_evicted() {
         let mut cache = blocks_cache(Arc::new(FakeArt::default()));
         cache.set_capacity(2);
-        let [a, b, c] = [4, 5, 6].map(|id| request(ArtKey::Album(AlbumId(id))));
+        let [a, b] = [1, 5].map(|id| request(ArtKey::Album(AlbumId(id))));
+        let c = ArtRequest {
+            cols: 16,
+            rows: 8,
+            ..a.clone()
+        };
         cache.update([a.clone(), b.clone()]);
         cache.poll();
         // Drawing `a` again makes `b` the oldest.
@@ -862,6 +926,7 @@ pub(crate) mod tests {
             done.push(Done {
                 generation: cache.generation,
                 request: request.clone(),
+                generic: false,
                 result: Err("encoder failed".to_owned()),
             });
         }
