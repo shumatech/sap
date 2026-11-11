@@ -276,27 +276,18 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_image_draws_at_once_once_it_is_known() {
+    fn known_artwork_draws_at_once_in_a_new_slot() {
         let provider = Arc::new(FakeArt::default());
         let mut cache = blocks_cache(Arc::clone(&provider));
-        let [a, b] = [4, 6].map(|id| ArtKey::Album(AlbumId(id)));
-        frame(&mut cache, &a, (1, 1));
-        frame(&mut cache, &b, (1, 1));
+        let none = ArtKey::Album(AlbumId(4));
+        frame(&mut cache, &none, (1, 1));
         cache.poll();
         let loads = provider.loads.load(Ordering::Relaxed);
-        // Pushed out of the encoded artwork by others, it's still known, so a new slot draws it
-        // without asking the worker.
-        cache.set_capacity(1);
-        for id in 10..20 {
-            frame(&mut cache, &ArtKey::Album(AlbumId(id)), (0, 0));
-        }
-        cache.poll();
-        let loads_after_others = provider.loads.load(Ordering::Relaxed);
-        assert_eq!(loads_after_others, loads + 10);
-        let shown = frame(&mut cache, &a, (2, 2));
+        // Scrolled to another row, say: the built-in image is drawn without asking the worker.
+        let shown = frame(&mut cache, &none, (2, 2));
         assert_ne!(shown, Buffer::empty(Rect::new(0, 0, 10, 6)), "drawn");
         assert!(!cache.poll(), "nothing was asked for");
-        assert_eq!(provider.loads.load(Ordering::Relaxed), loads_after_others);
+        assert_eq!(provider.loads.load(Ordering::Relaxed), loads);
     }
 
     #[test]
