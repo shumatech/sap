@@ -342,7 +342,7 @@ fn replace_and_append_keep_the_file_and_its_old_entries_as_asked() {
 }
 
 #[test]
-fn rename_and_delete() {
+fn rename_keeps_the_extension_and_refuses_a_taken_name() {
     let setup = Setup::new();
     let path = setup.playlist("Running.m3u", "#EXTM3U\n");
     setup.playlist("Driving.m3u8", "#EXTM3U\n");
@@ -367,8 +367,6 @@ fn rename_and_delete() {
         "the extension is kept"
     );
     assert_eq!(names(&store.list().unwrap()), ["Driving", "Jogging"]);
-    store.delete(&renamed).unwrap();
-    assert_eq!(names(&store.list().unwrap()), ["Driving"]);
 }
 
 #[test]

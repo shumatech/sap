@@ -4,7 +4,7 @@
 //! The help bar (DESIGN.md §3.2): the keys for whatever has focus, from the keymap.
 //!
 //! ```text
-//!  ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  v view  d delete  ? help
+//!  ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  v view  ? help
 //! ```
 //!
 //! When the items don't fit, the lowest-priority ones go first (the later one of a tie), and

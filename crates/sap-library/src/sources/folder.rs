@@ -56,7 +56,6 @@ impl SourceProvider for FolderSource {
             kind: FOLDER_KIND,
             location: self.root.display().to_string(),
             capabilities: Capabilities {
-                can_delete: true,
                 can_watch: can_watch(&self.root),
                 seekable: true,
                 known_durations: true,

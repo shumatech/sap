@@ -151,8 +151,6 @@ pub struct Library {
     pub prefer_embedded_art: bool,
     /// The most disk space the artwork thumbnails take; the least recently used go first.
     pub art_cache_size: ByteSize,
-    /// How deleted files are removed.
-    pub delete: Delete,
 }
 
 impl Default for Library {
@@ -168,7 +166,6 @@ impl Default for Library {
             artist_images: strings(&["artist"]),
             prefer_embedded_art: false,
             art_cache_size: ByteSize(200_000_000),
-            delete: Delete::default(),
         }
     }
 }
@@ -433,17 +430,6 @@ setting! {
         Album,
         /// Track artists.
         Track,
-    }
-}
-
-setting! {
-    /// `library.delete`: how deleted files are removed.
-    Delete {
-        /// Moved to the trash.
-        #[default]
-        Trash,
-        /// Deleted for good.
-        Permanent,
     }
 }
 

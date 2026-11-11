@@ -63,7 +63,6 @@ const LIBRARY: &[Spec] = &[
     item(&[Action::QuickFind], "find", 4),
     item(&[Action::Reveal], "reveal", 3),
     item(&[Action::CycleView], "view", 2),
-    item(&[Action::Delete], "delete", 1),
     HELP,
 ];
 
@@ -87,7 +86,7 @@ const PLAYLISTS: &[Spec] = &[
     item(&[Action::FocusRight], "preview", 5),
     item(&[Action::OpenFile], "open", 4),
     item(&[Action::Rename], "rename", 3),
-    item(&[Action::Delete], "delete", 2),
+    item(&[Action::Delete], "remove", 2),
     HELP,
 ];
 

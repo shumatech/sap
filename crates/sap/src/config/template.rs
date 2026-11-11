@@ -75,8 +75,6 @@ prefer_embedded_art = false
 # The most disk space artwork thumbnails take (B, KB, MB, GB, KiB, MiB, GiB). The least
 # recently shown are deleted first. 0 keeps none.
 art_cache_size = "200 MB"
-# How deleting files removes them: trash | permanent.
-delete = "trash"
 
 [sources]
 # Rescan folder sources automatically when their files change.

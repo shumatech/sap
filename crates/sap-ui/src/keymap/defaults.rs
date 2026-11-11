@@ -167,12 +167,6 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(C::Library, A::CycleView, &[c('v')], "Cycle the entry style"),
     b(C::Library, A::Reveal, &[c('c')], "Reveal the playing track"),
     b(
-        C::Library,
-        A::Delete,
-        &[c('d'), k(Delete)],
-        "Delete files (asks first)",
-    ),
-    b(
         C::LibraryArtists,
         A::ToggleArtists,
         &[c('t')],
@@ -287,7 +281,7 @@ pub(super) const DEFAULTS: &[Default] = &[
         C::Playlists,
         A::Delete,
         &[c('d'), k(Delete)],
-        "Delete the playlist (asks first)",
+        "Remove an opened playlist from the list (asks first)",
     ),
     b(
         C::Playlists,

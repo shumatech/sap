@@ -189,17 +189,6 @@ impl PlaylistStore {
         Ok(renamed)
     }
 
-    /// Deletes the playlist file at `path`.
-    ///
-    /// # Errors
-    ///
-    /// The file can't be removed.
-    pub fn delete(&self, path: &Path) -> Result<(), PlaylistError> {
-        fs::remove_file(path)?;
-        self.read.borrow_mut().remove(path);
-        Ok(())
-    }
-
     /// Whether the playlist directory has a playlist called `name`.
     fn named(&self, name: &str) -> Result<bool, PlaylistError> {
         Ok(self.directory()?.iter().any(|path| stem(path) == name)

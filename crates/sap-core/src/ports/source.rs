@@ -20,8 +20,6 @@ use crate::model::{Locator, Track};
     reason = "independent capabilities, as DESIGN.md §4.10 lists them"
 )]
 pub struct Capabilities {
-    /// Files can be deleted.
-    pub can_delete: bool,
     /// Changes can be watched for, instead of only found by rescanning.
     pub can_watch: bool,
     /// Streams can seek.
@@ -261,7 +259,6 @@ mod tests {
                 kind: "memory",
                 location: "memory:".to_owned(),
                 capabilities: Capabilities {
-                    can_delete: false,
                     can_watch: false,
                     seekable: true,
                     known_durations: true,

@@ -192,7 +192,7 @@ fn the_source_describes_itself() {
     let info = tree.source().info();
     assert_eq!(info.kind, FOLDER_KIND);
     assert_eq!(info.location, tree.0.path().display().to_string());
-    assert!(info.capabilities.can_delete && info.capabilities.seekable);
+    assert!(info.capabilities.seekable && info.capabilities.known_durations);
     assert_eq!(tree.source().root(), tree.0.path());
 }
 

@@ -606,7 +606,7 @@ fn help_bars_show_the_bound_keys() {
     assert_eq!(
         bar(&keymap, KeyContext::LibraryAlbums, short),
         "↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  v view  \
-         d delete  ? help"
+         ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),
@@ -746,4 +746,27 @@ fn no_default_uses_shift_with_a_movement_key() {
             );
         }
     }
+}
+
+#[test]
+fn nothing_deletes_files() {
+    // sap deletes no files (DESIGN.md C2): `d` and `Del` do nothing in the Library.
+    let keymap = Keymap::defaults();
+    for context in [
+        KeyContext::LibraryArtists,
+        KeyContext::LibraryAlbums,
+        KeyContext::LibraryTracks,
+    ] {
+        for key in ["d", "delete"] {
+            assert_eq!(look(&keymap, context, key), Lookup::Unbound, "{key}");
+        }
+    }
+    // Elsewhere they remove from a list.
+    let playlists = keymap
+        .binding(KeyContext::Playlists, Action::Delete)
+        .unwrap();
+    assert_eq!(
+        playlists.about,
+        "Remove an opened playlist from the list (asks first)"
+    );
 }
