@@ -577,3 +577,21 @@ fn remembering_a_filter_writes_its_history_without_a_change() {
     let reader = ReadConn::open(&harness.db, Vec::new()).unwrap();
     assert_eq!(reader.filter_history().unwrap(), ["year>1970", "rush"]);
 }
+
+#[test]
+fn external_playlists_are_registered_and_forgotten() {
+    let harness = Harness::new();
+    let path = PathBuf::from("/home/u/Downloads/party-mix.m3u");
+    harness.send(LibraryCommand::RegisterPlaylist(path.clone()));
+    assert_eq!(harness.until(|_| true), ["changed"]);
+    let reader = ReadConn::open(&harness.db, Vec::new()).unwrap();
+    assert_eq!(
+        reader.external_playlists().unwrap(),
+        std::slice::from_ref(&path)
+    );
+    harness.send(LibraryCommand::RegisterPlaylist(path.clone()));
+    harness.send(LibraryCommand::ForgetPlaylist(path));
+    assert_eq!(harness.until(|_| true), ["changed"]);
+    assert_eq!(harness.until(|_| true), ["changed"]);
+    assert_eq!(reader.external_playlists().unwrap(), Vec::<PathBuf>::new());
+}

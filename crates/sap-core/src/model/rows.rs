@@ -7,6 +7,7 @@
 //! agree with the filter bar. The fields follow the entry styles in §3.6 and §3.9; `sap-library`'s
 //! `ReadConn` fills them.
 
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use super::audio::AudioProperties;
@@ -130,4 +131,41 @@ pub struct SourceRow {
     pub last_scan: Option<SystemTime>,
     /// Its state.
     pub status: SourceStatus,
+}
+
+/// A row in the Playlists view (DESIGN.md §3.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistInfo {
+    /// The playlist file.
+    pub path: PathBuf,
+    /// The name: the file name without its extension.
+    pub name: String,
+    /// Whether it was opened from outside the playlist directory (`↗`).
+    pub external: bool,
+    /// How many entries it has.
+    pub tracks: usize,
+    /// How many of them point at a file that isn't there, or at something sap can't play.
+    pub missing: usize,
+    /// The total length of the entries whose length is known.
+    pub duration: Duration,
+    /// When the file was last changed.
+    pub modified: Option<SystemTime>,
+    /// Why it couldn't be read (`not found` for an external playlist that's gone).
+    pub problem: Option<String>,
+}
+
+/// One entry of a playlist, as its preview shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistEntry {
+    /// The library track it plays, if any (the preferred copy, when upgrading).
+    pub track: Option<TrackId>,
+    /// The title: the library's, else the `#EXTINF` title (often `Artist - Title`), else the
+    /// file name.
+    pub title: String,
+    /// The track artist, when the library knows it.
+    pub artist: Option<String>,
+    /// The length, if known.
+    pub duration: Option<Duration>,
+    /// Whether the file isn't there, or isn't something sap can play.
+    pub missing: bool,
 }

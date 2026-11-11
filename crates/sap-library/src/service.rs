@@ -60,6 +60,10 @@ pub enum LibraryCommand {
     /// Remembers a filter the Library used (`filter_history`). Not a library change: no
     /// [`LibraryEvent::Changed`] follows.
     RememberFilter(String),
+    /// Remembers a playlist opened from outside the playlist directory (DESIGN.md §3.8).
+    RegisterPlaylist(PathBuf),
+    /// Forgets an external playlist. The file stays.
+    ForgetPlaylist(PathBuf),
     /// Cancels the running scan and those queued. [`LibraryHandle::cancel`] also stops the
     /// running scan at once rather than when the command is reached.
     Cancel,
@@ -436,6 +440,18 @@ impl Worker {
                     self.change(|write| write.remember_filter(&query, SystemTime::now()))
                 {
                     self.fail("remember the filter", &error);
+                }
+            }
+            LibraryCommand::RegisterPlaylist(path) => {
+                match self.change(|write| write.register_playlist(&path, SystemTime::now())) {
+                    Ok(()) => self.emit(LibraryEvent::Changed),
+                    Err(error) => self.fail("remember the playlist", &error),
+                }
+            }
+            LibraryCommand::ForgetPlaylist(path) => {
+                match self.change(|write| write.forget_playlist(&path)) {
+                    Ok(()) => self.emit(LibraryEvent::Changed),
+                    Err(error) => self.fail("forget the playlist", &error),
                 }
             }
             LibraryCommand::Cancel => {

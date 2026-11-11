@@ -10,5 +10,8 @@ mod track;
 
 pub use audio::{AacProfile, AudioProperties, BitrateMode, Channels, Codec};
 pub use ids::{AlbumId, ArtistId, SourceId, TrackId};
-pub use rows::{AlbumRow, ArtKey, ArtistRow, GenericArt, SourceRow, SourceStatus, TrackRow};
+pub use rows::{
+    AlbumRow, ArtKey, ArtistRow, GenericArt, PlaylistEntry, PlaylistInfo, SourceRow, SourceStatus,
+    TrackRow,
+};
 pub use track::{Locator, MusicBrainzIds, ReplayGain, Track};

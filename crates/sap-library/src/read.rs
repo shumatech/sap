@@ -261,6 +261,30 @@ impl ReadConn {
         Ok(())
     }
 
+    /// The library track at `locator`, and the one to play instead when it's a hidden copy:
+    /// the preferred copy of its group.
+    pub(crate) fn track_at(&self, locator: &str) -> Result<Option<(TrackId, TrackId)>, DbError> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT id, CASE WHEN preferred = 0 THEN coalesce(copy_group, id) ELSE id END \
+                 FROM tracks WHERE locator = ?1",
+            )?
+            .query_row([locator], |row| {
+                Ok((TrackId(row.get(0)?), TrackId(row.get(1)?)))
+            })
+            .optional()?)
+    }
+
+    /// The playlists opened from outside the playlist directory, by path.
+    pub(crate) fn external_playlists(&self) -> Result<Vec<PathBuf>, DbError> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT path FROM external_playlists ORDER BY path")?
+            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
+            .collect::<Result<_, _>>()?)
+    }
+
     fn history(&self) -> Result<Vec<String>, DbError> {
         Ok(self
             .conn

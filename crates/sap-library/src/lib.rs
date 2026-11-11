@@ -12,6 +12,7 @@ pub mod db;
 mod dedup;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
+pub mod playlists;
 pub mod query;
 mod read;
 pub mod scanner;

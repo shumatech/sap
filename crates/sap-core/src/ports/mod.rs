@@ -6,6 +6,7 @@
 mod art;
 mod clock;
 mod library;
+mod playlist;
 mod source;
 
 pub use art::{ArtError, ArtProvider};
@@ -13,6 +14,7 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use library::{
     ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
 };
+pub use playlist::PlaylistRead;
 pub use source::{
     CancelToken, Capabilities, ChangeToken, Listing, MediaStream, SkipReason, Skipped, SourceError,
     SourceInfo, SourceItem, SourceProvider, StreamOpener,

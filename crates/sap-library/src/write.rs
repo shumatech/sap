@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
@@ -342,6 +343,34 @@ impl WriteConn<'_> {
             "DELETE FROM filter_history WHERE id NOT IN \
              (SELECT id FROM filter_history ORDER BY used_at DESC, id DESC LIMIT ?1)",
             [FILTER_HISTORY_LIMIT],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers a playlist opened from outside the playlist directory. Registering it again
+    /// changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails, or `path` isn't UTF-8.
+    pub fn register_playlist(&self, path: &Path, at: SystemTime) -> Result<(), DbError> {
+        self.tx.execute(
+            "INSERT INTO external_playlists (path, added_at) VALUES (?1, ?2) \
+             ON CONFLICT (path) DO NOTHING",
+            params![columns::path_text(path)?, columns::time_ns(at)],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets an external playlist. The file stays.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails, or `path` isn't UTF-8.
+    pub fn forget_playlist(&self, path: &Path) -> Result<(), DbError> {
+        self.tx.execute(
+            "DELETE FROM external_playlists WHERE path = ?1",
+            [columns::path_text(path)?],
         )?;
         Ok(())
     }
