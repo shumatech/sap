@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::SystemTime;
 
-use sap_core::model::{SourceId, SourceRow};
+use sap_core::model::{PlaylistId, SourceId, SourceRow};
 use sap_core::ports::{CancelToken, LibraryRead as _, SourceError, SourceProvider};
 
 use crate::db::{DbError, LibraryDb, columns};
@@ -60,10 +60,10 @@ pub enum LibraryCommand {
     /// Remembers a filter the Library used (`filter_history`). Not a library change: no
     /// [`LibraryEvent::Changed`] follows.
     RememberFilter(String),
-    /// Remembers a playlist opened from outside the playlist directory (DESIGN.md §3.8).
-    RegisterPlaylist(PathBuf),
-    /// Forgets an external playlist. The file stays.
-    ForgetPlaylist(PathBuf),
+    /// Lists the playlist file at this path, wherever it is (DESIGN.md §3.8).
+    AddPlaylist(PathBuf),
+    /// Takes a playlist off the list. Its file stays.
+    RemovePlaylist(PlaylistId),
     /// Cancels the running scan and those queued. [`LibraryHandle::cancel`] also stops the
     /// running scan at once rather than when the command is reached.
     Cancel,
@@ -442,16 +442,19 @@ impl Worker {
                     self.fail("remember the filter", &error);
                 }
             }
-            LibraryCommand::RegisterPlaylist(path) => {
-                match self.change(|write| write.register_playlist(&path, SystemTime::now())) {
+            LibraryCommand::AddPlaylist(path) => {
+                let add = |write: &crate::WriteConn<'_>| {
+                    write.add_playlist_file(&path, SystemTime::now()).map(drop)
+                };
+                match self.change(add) {
                     Ok(()) => self.emit(LibraryEvent::Changed),
-                    Err(error) => self.fail("remember the playlist", &error),
+                    Err(error) => self.fail("add the playlist", &error),
                 }
             }
-            LibraryCommand::ForgetPlaylist(path) => {
-                match self.change(|write| write.forget_playlist(&path)) {
+            LibraryCommand::RemovePlaylist(playlist) => {
+                match self.change(|write| write.remove_playlist(playlist)) {
                     Ok(()) => self.emit(LibraryEvent::Changed),
-                    Err(error) => self.fail("forget the playlist", &error),
+                    Err(error) => self.fail("remove the playlist", &error),
                 }
             }
             LibraryCommand::Cancel => {

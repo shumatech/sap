@@ -10,9 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
-use std::path::Path;
 
-use sap_core::model::{Track, TrackId};
+use sap_core::model::{PlaylistId, Track, TrackId};
 use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
@@ -175,17 +174,17 @@ impl IntentExecutor {
         Ok(entries.into_iter().zip(ids).collect())
     }
 
-    /// Adds the playlist at `path`, read from `playlists`, to the queue at `at`. The answer is
-    /// the entries added, each with the index in the playlist of the entry it came from.
+    /// Adds `playlist`, read from `playlists`, to the queue at `at`. The answer is the entries
+    /// added, each with the index in the playlist of the entry it came from.
     fn enqueue_playlist(
         &mut self,
-        path: &Path,
+        playlist: PlaylistId,
         at: Where,
         playlists: &dyn PlaylistRead,
         state: &mut AppState,
     ) -> Result<Vec<(usize, EntryId)>, LibraryError> {
         let (indices, tracks): (Vec<usize>, Vec<Track>) = playlists
-            .tracks(path)?
+            .tracks(playlist)?
             .into_iter()
             .enumerate()
             .filter_map(|(index, track)| Some((index, track?)))
@@ -308,7 +307,7 @@ impl IntentExecutor {
                 Vec::new()
             }
             Intent::EnqueuePlaylist { .. } | Intent::PlayPlaylist { .. } => {
-                self.playlist_intent(intent, playlists, state);
+                self.playlist_intent(&intent, playlists, state);
                 Vec::new()
             }
         }
@@ -317,16 +316,16 @@ impl IntentExecutor {
     /// The intents that take tracks from a playlist.
     fn playlist_intent(
         &mut self,
-        intent: Intent,
+        intent: &Intent,
         playlists: &dyn PlaylistRead,
         state: &mut AppState,
     ) {
-        let (path, at, play, from) = match intent {
-            Intent::EnqueuePlaylist { path, at } => (path, at, false, None),
-            Intent::PlayPlaylist { path, at, from } => (path, at, true, from),
+        let (playlist, at, play, from) = match *intent {
+            Intent::EnqueuePlaylist { playlist, at } => (playlist, at, false, None),
+            Intent::PlayPlaylist { playlist, at, from } => (playlist, at, true, from),
             _ => return,
         };
-        match self.enqueue_playlist(&path, at, playlists, state) {
+        match self.enqueue_playlist(playlist, at, playlists, state) {
             Ok(added) if play => {
                 // The entry asked for, or the next that could be queued.
                 let start = added
@@ -340,7 +339,7 @@ impl IntentExecutor {
             Ok(_) => {}
             // Toasts arrive with step 39.
             Err(error) => {
-                tracing::warn!(path = %path.display(), "can't read the playlist: {error}");
+                tracing::warn!(%playlist, "can't read the playlist: {error}");
             }
         }
     }

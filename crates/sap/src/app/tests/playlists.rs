@@ -39,6 +39,11 @@ fn playlist_harness() -> (AppHarness, TempDir) {
     );
     let playlist = harness.playlist_dir().join("Road Trip.m3u8");
     fs::write(&playlist, text).unwrap();
+    let write = harness.library().write();
+    write
+        .add_playlist_file(&playlist, SystemTime::now())
+        .unwrap();
+    write.commit().unwrap();
     let modified = SystemTime::now() - Duration::from_hours(84);
     File::options()
         .write(true)

@@ -51,15 +51,15 @@ fn the_migrations_are_valid() {
 #[test]
 fn a_new_database_has_the_whole_schema() {
     let db = LibraryDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.schema_version().unwrap(), 2);
     assert_eq!(db.path(), None);
     assert_eq!(
         tables(&db),
         [
             "albums",
             "artists",
-            "external_playlists",
             "filter_history",
+            "playlists",
             "sources",
             "track_artists",
             "tracks"
@@ -80,7 +80,7 @@ fn opening_again_keeps_the_data_and_the_version() {
         parents(&db);
     }
     let db = LibraryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.schema_version().unwrap(), 2);
     let sources: i64 = db
         .conn()
         .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
@@ -191,4 +191,27 @@ fn constraints_reject_bad_rows() {
     assert!(rejected(
         "INSERT INTO artists (key, name) VALUES ('a', 'a')"
     ));
+}
+
+#[test]
+fn opened_playlists_move_into_the_playlists_table() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    migrations().to_version(&mut conn, 1).unwrap();
+    conn.execute(
+        "INSERT INTO external_playlists (path, added_at) VALUES ('/home/u/party.m3u', 5)",
+        [],
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let row: (String, String, Option<String>, i64) = conn
+        .query_row(
+            "SELECT kind, path, name, added_at FROM playlists",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        ("file".to_owned(), "/home/u/party.m3u".to_owned(), None, 5)
+    );
 }

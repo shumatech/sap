@@ -138,7 +138,7 @@ impl LibraryFixture {
             "albums",
             "tracks",
             "track_artists",
-            "external_playlists",
+            "playlists",
             "filter_history",
         ];
         assert!(tables.contains(&table), "no table {table:?}");

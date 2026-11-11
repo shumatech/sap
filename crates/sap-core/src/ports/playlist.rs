@@ -4,35 +4,34 @@
 //! Reading playlists: the Playlists view's rows and preview, and the tracks a playlist queues
 //! (DESIGN.md §3.8).
 
-use std::path::Path;
-
-use crate::model::{PlaylistEntry, PlaylistInfo, Track};
+use crate::model::{PlaylistEntry, PlaylistId, PlaylistInfo, Track};
 use crate::ports::LibraryError;
 
-/// The known playlists: the playlist directory's, then the external ones.
+/// The playlists the library lists, each kept by its id. In v1 each is an M3U file, wherever it
+/// is; v2's saved filters will work out their tracks from the library instead.
 pub trait PlaylistRead {
-    /// Every known playlist: the directory's in natural order by name, then the external ones.
-    /// One that can't be read is listed with its [`PlaylistInfo::problem`].
+    /// Every playlist, in natural order by name. One that can't be read is listed with its
+    /// [`PlaylistInfo::problem`].
     ///
     /// # Errors
     ///
-    /// The library, which remembers the external playlists, can't be read.
+    /// The library, which lists the playlists, can't be read.
     fn list(&self) -> Result<Vec<PlaylistInfo>, LibraryError>;
 
-    /// The entries of the playlist at `path`, for its preview.
+    /// The entries of `playlist`, for its preview.
     ///
     /// # Errors
     ///
-    /// The file or the library can't be read.
-    fn entries(&self, path: &Path) -> Result<Vec<PlaylistEntry>, LibraryError>;
+    /// The playlist isn't listed, or its file or the library can't be read.
+    fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError>;
 
-    /// The tracks to queue for the playlist at `path`: one per entry, in the order of
+    /// The tracks to queue for `playlist`: one per entry, in the order of
     /// [`entries`](Self::entries), so an entry's index finds its track. A local file is a track
     /// even when it's gone, and is marked missing when it's played (A19); an entry that isn't a
     /// local file (a stream) is `None`.
     ///
     /// # Errors
     ///
-    /// The file or the library can't be read.
-    fn tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError>;
+    /// The playlist isn't listed, or its file or the library can't be read.
+    fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError>;
 }

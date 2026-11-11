@@ -15,8 +15,8 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Row, params_from_iter};
 use sap_core::dedup::normalize;
 use sap_core::model::{
-    AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, Locator, MusicBrainzIds, ReplayGain,
-    SourceId, SourceRow, Track, TrackId, TrackRow,
+    AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, Locator, MusicBrainzIds, PlaylistId,
+    ReplayGain, SourceId, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
     ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
@@ -276,13 +276,22 @@ impl ReadConn {
             .optional()?)
     }
 
-    /// The playlists opened from outside the playlist directory, by path.
-    pub(crate) fn external_playlists(&self) -> Result<Vec<PathBuf>, DbError> {
+    /// Every row of `playlists`, in the order they were added.
+    pub(crate) fn playlists(&self) -> Result<Vec<PlaylistRow>, DbError> {
         Ok(self
             .conn
-            .prepare_cached("SELECT path FROM external_playlists ORDER BY path")?
-            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
+            .prepare_cached("SELECT id, kind, path, name FROM playlists ORDER BY id")?
+            .query_map([], playlist_row)?
             .collect::<Result<_, _>>()?)
+    }
+
+    /// The row of `playlists` with this id.
+    pub(crate) fn playlist(&self, id: PlaylistId) -> Result<Option<PlaylistRow>, DbError> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT id, kind, path, name FROM playlists WHERE id = ?1")?
+            .query_row([id.0], playlist_row)
+            .optional()?)
     }
 
     fn history(&self) -> Result<Vec<String>, DbError> {
@@ -459,6 +468,30 @@ impl Fetched {
 }
 
 /// Sorts years ascending, unknown years last.
+/// A row of `playlists` (DESIGN.md §4.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlaylistRow {
+    pub(crate) id: PlaylistId,
+    /// What it's made of: [`PLAYLIST_FILE`], the only kind v1 knows.
+    pub(crate) kind: String,
+    /// Its file, for a playlist made of one.
+    pub(crate) path: Option<PathBuf>,
+    /// Its own name, for a kind that has no file.
+    pub(crate) name: Option<String>,
+}
+
+/// The kind of playlist that's an M3U file.
+pub(crate) const PLAYLIST_FILE: &str = "file";
+
+fn playlist_row(row: &Row<'_>) -> rusqlite::Result<PlaylistRow> {
+    Ok(PlaylistRow {
+        id: PlaylistId(row.get(0)?),
+        kind: row.get(1)?,
+        path: row.get::<_, Option<String>>(2)?.map(PathBuf::from),
+        name: row.get(3)?,
+    })
+}
+
 fn year_key(year: Option<i32>) -> (bool, Option<i32>) {
     (year.is_none(), year)
 }

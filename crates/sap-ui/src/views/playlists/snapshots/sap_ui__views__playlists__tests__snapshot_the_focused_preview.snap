@@ -3,15 +3,15 @@ source: crates/sap-ui/src/views/playlists/tests.rs
 expression: "format!(\"external, focused\\n{missing}\\nnarrow\\n{narrow}\")"
 ---
 external, focused
-│┌ Playlists ──────────────────────────────────────────┐┏ party-mix ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┌ Playlists ──────────────────────────────────────────┐┏ summer-mix ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 ││ Road Trip Classics                                  │┃  1  Song 1 — Various                      ┃│
 ││     38 tracks · 2h 51m · modified yesterday         │┃  2  Song 2 — Various                      ┃│
 ││ Running                                             │┃  3  Song 3 — Various                      ┃│
 ││     61 tracks · 4h 05m · modified 2 weeks ago       │┃▌ 4  ! Song 4 — Various                    ┃│
-││▸↗ party-mix.m3u                                     │┃  5  ! Song 5 — Various                    ┃│
+││▸↗ summer-mix.m3u                                    │┃  5  ! Song 5 — Various                    ┃│
 ││     ~/Downloads · 17 tracks (2 missing) · 1h 03m ·… │┃  6  Song 6 — Various                      ┃│
 │└─────────────────────────────────────────────── 4/4 ─┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 17 tracks ━┛│
-│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacdddddddddddccccccccccccccccccccccccccccccccc│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddcccccccccccccccccccccccccccccccc│
 │a.....................................................ac.aa........................................c│
 │a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.........ac.aa........................................c│
 │a.....................................................ac.aa........................................c│
@@ -29,7 +29,7 @@ g: fg Red
 h: fg Cyan, dim
 
 narrow
-│┏ party-mix ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┏ summer-mix ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  1  Song 1 — Various                           ┃│
 │┃  2  Song 2 — Various                           ┃│
 │┃  3  Song 3 — Various                           ┃│
@@ -37,7 +37,7 @@ narrow
 │┃  5  ! Song 5 — Various                         ┃│
 │┃  6  Song 6 — Various                           ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 17 tracks ━┛│
-│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│abbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a.cc.............................................a│
 │a.cc.............................................a│
 │a.cc.............................................a│

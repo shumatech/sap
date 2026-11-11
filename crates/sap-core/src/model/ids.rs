@@ -35,6 +35,10 @@ row_id!(
     /// A row in `sources`.
     SourceId
 );
+row_id!(
+    /// A row in `playlists`.
+    PlaylistId
+);
 
 #[cfg(test)]
 mod tests {

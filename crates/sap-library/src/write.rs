@@ -10,14 +10,14 @@ use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
-use sap_core::model::{Locator, SourceId, SourceStatus, Track, TrackId};
+use sap_core::model::{Locator, PlaylistId, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
 use sap_core::text::fold;
 
 use crate::album::TrackAlbum;
 use crate::db::{DbError, LibraryDb, columns};
 use crate::dedup::{self, Touched};
-use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
+use crate::read::{PLAYLIST_FILE, TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
 
 /// How many filters the Library remembers.
 pub(crate) const FILTER_HISTORY_LIMIT: i64 = 100;
@@ -347,31 +347,34 @@ impl WriteConn<'_> {
         Ok(())
     }
 
-    /// Remembers a playlist opened from outside the playlist directory. Registering it again
-    /// changes nothing.
+    /// Lists the playlist file at `path`, wherever it is. Adding it again changes nothing.
+    /// Returns its id.
     ///
     /// # Errors
     ///
     /// SQLite fails, or `path` isn't UTF-8.
-    pub fn register_playlist(&self, path: &Path, at: SystemTime) -> Result<(), DbError> {
+    pub fn add_playlist_file(&self, path: &Path, at: SystemTime) -> Result<PlaylistId, DbError> {
+        let text = columns::path_text(path)?;
         self.tx.execute(
-            "INSERT INTO external_playlists (path, added_at) VALUES (?1, ?2) \
+            "INSERT INTO playlists (kind, path, added_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT (path) DO NOTHING",
-            params![columns::path_text(path)?, columns::time_ns(at)],
+            params![PLAYLIST_FILE, text, columns::time_ns(at)],
         )?;
-        Ok(())
+        Ok(PlaylistId(self.tx.query_row(
+            "SELECT id FROM playlists WHERE path = ?1",
+            [text],
+            |row| row.get(0),
+        )?))
     }
 
-    /// Forgets an external playlist. The file stays.
+    /// Takes a playlist off the list. Its file, if it has one, stays.
     ///
     /// # Errors
     ///
-    /// SQLite fails, or `path` isn't UTF-8.
-    pub fn forget_playlist(&self, path: &Path) -> Result<(), DbError> {
-        self.tx.execute(
-            "DELETE FROM external_playlists WHERE path = ?1",
-            [columns::path_text(path)?],
-        )?;
+    /// SQLite fails.
+    pub fn remove_playlist(&self, playlist: PlaylistId) -> Result<(), DbError> {
+        self.tx
+            .execute("DELETE FROM playlists WHERE id = ?1", [playlist.0])?;
         Ok(())
     }
 

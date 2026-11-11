@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use sap_core::model::{AudioProperties, BitrateMode, Codec, SourceId, TrackId};
+use sap_core::ports::LibraryRead as _;
 use tempfile::TempDir;
 
 use super::*;
@@ -80,12 +81,27 @@ impl Setup {
         )
     }
 
-    /// Writes a playlist into the playlist directory.
-    fn playlist(&self, file_name: &str, text: &str) -> PathBuf {
+    /// Writes a playlist file into the playlist directory, without listing it.
+    fn write(&self, file_name: &str, text: &str) -> PathBuf {
         fs::create_dir_all(self.dir()).unwrap();
         let path = self.dir().join(file_name);
         fs::write(&path, text).unwrap();
         path
+    }
+
+    /// Lists the playlist file at `path`, as `LibraryCommand::AddPlaylist` does.
+    fn list(&mut self, path: &Path) -> PlaylistId {
+        let write = self.library.write();
+        let id = write.add_playlist_file(path, SystemTime::now()).unwrap();
+        write.commit().unwrap();
+        id
+    }
+
+    /// Writes a playlist into the playlist directory and lists it.
+    fn playlist(&mut self, file_name: &str, text: &str) -> (PathBuf, PlaylistId) {
+        let path = self.write(file_name, text);
+        let id = self.list(&path);
+        (path, id)
     }
 }
 
@@ -94,26 +110,69 @@ fn names(list: &[PlaylistInfo]) -> Vec<&str> {
 }
 
 #[test]
-fn the_directory_lists_its_playlists_in_natural_order() {
-    let setup = Setup::new();
-    assert_eq!(setup.relative().list().unwrap(), [], "no directory yet");
-    for name in [
-        "b.m3u8",
-        "a.M3U",
-        "10 x.m3u8",
-        "2 x.m3u8",
-        ".hidden.m3u8",
-        "notes.txt",
-    ] {
+fn the_library_lists_its_playlists_wherever_they_are_in_natural_order() {
+    let mut setup = Setup::new();
+    assert_eq!(setup.relative().list().unwrap(), [], "none yet");
+    setup.write("unlisted.m3u8", "#EXTM3U\n");
+    let elsewhere = setup.root.path().join("Downloads");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let party = elsewhere.join("party-mix.m3u");
+    fs::write(&party, "/nowhere/a.mp3\n/nowhere/b.mp3\n").unwrap();
+    for name in ["b.m3u8", "a.M3U", "10 x.m3u8", "2 x.m3u8"] {
         setup.playlist(name, "#EXTM3U\n");
     }
-    fs::create_dir_all(setup.dir().join("old.m3u")).unwrap();
+    let party_id = setup.list(&party);
+    let gone = setup.list(&elsewhere.join("gone.m3u"));
+    assert_eq!(setup.list(&party), party_id, "listed once");
+
     let list = setup.relative().list().unwrap();
-    assert_eq!(names(&list), ["2 x", "10 x", "a", "b"]);
-    assert!(
-        list.iter()
-            .all(|info| !info.external && info.modified.is_some())
+    assert_eq!(
+        names(&list),
+        ["2 x", "10 x", "a", "b", "gone", "party-mix"],
+        "a file in the directory is listed only once it's added"
     );
+    assert!(
+        list[..4]
+            .iter()
+            .all(|info| !info.elsewhere && info.modified.is_some())
+    );
+    assert!(list[4].elsewhere && list[5].elsewhere);
+    assert_eq!(list[4].problem.as_deref(), Some("not found"));
+    assert_eq!(list[5].file.as_deref(), Some(party.as_path()));
+    assert_eq!(
+        (list[5].id, list[5].tracks, list[5].missing),
+        (party_id, 2, 2)
+    );
+
+    let write = setup.library.write();
+    write.remove_playlist(gone).unwrap();
+    write.remove_playlist(party_id).unwrap();
+    write.commit().unwrap();
+    assert_eq!(setup.relative().list().unwrap().len(), 4);
+    assert!(party.is_file(), "taken off the list, its file stays");
+}
+
+#[test]
+fn a_kind_of_playlist_sap_does_not_know_is_listed_with_why() {
+    let setup = Setup::new();
+    setup
+        .library
+        .db()
+        .conn()
+        .execute(
+            "INSERT INTO playlists (kind, name, added_at) VALUES ('filter', 'Rush', 0)",
+            [],
+        )
+        .unwrap();
+    let store = setup.relative();
+    let list = store.list().unwrap();
+    assert_eq!(names(&list), ["Rush"]);
+    assert_eq!(
+        list[0].problem.as_deref(),
+        Some("a kind of playlist sap doesn't know (filter)")
+    );
+    assert!(store.entries(list[0].id).is_err());
+    assert!(store.tracks(PlaylistId(99)).is_err(), "not listed");
 }
 
 #[test]
@@ -122,7 +181,7 @@ fn a_playlist_counts_its_tracks_what_is_missing_and_its_length() {
     let tom = setup.add("Rush/01 Tom Sawyer.flac", "Tom Sawyer", 276, false);
     setup.add("Rush/02 Red Barchetta.flac", "Red Barchetta", 368, true);
     let barchetta = setup.path("Rush/02 Red Barchetta.flac");
-    let path = setup.playlist(
+    let (_, id) = setup.playlist(
         "Rush.m3u8",
         &format!(
             "#EXTM3U\n\
@@ -136,7 +195,7 @@ fn a_playlist_counts_its_tracks_what_is_missing_and_its_length() {
         ),
     );
     let store = setup.relative();
-    let entries = store.entries(&path).unwrap();
+    let entries = store.entries(id).unwrap();
     let shown: Vec<(&str, Option<&str>, bool)> = entries
         .iter()
         .map(|entry| (entry.title.as_str(), entry.artist.as_deref(), entry.missing))
@@ -192,31 +251,28 @@ fn an_alternate_plays_the_preferred_copy_when_upgrading() {
     let source = setup.source;
     let best = setup.library.add(source, copy(&lossless, flac()));
     let hidden = setup.library.add(source, copy(&lossy, mp3()));
-    let path = setup.playlist("Dogs.m3u8", &format!("{}\n", lossy.display()));
+    let (_, id) = setup.playlist("Dogs.m3u8", &format!("{}\n", lossy.display()));
 
     let upgrading = setup.relative();
-    assert_eq!(upgrading.entries(&path).unwrap()[0].track, Some(best));
-    let tracks = upgrading.tracks(&path).unwrap();
+    assert_eq!(upgrading.entries(id).unwrap()[0].track, Some(best));
+    let tracks = upgrading.tracks(id).unwrap();
     assert_eq!(tracks[0].as_ref().unwrap().locator, Locator::File(lossless));
 
     let as_written = setup.store(false, PathStyle::Relative);
-    assert_eq!(as_written.entries(&path).unwrap()[0].track, Some(hidden));
+    assert_eq!(as_written.entries(id).unwrap()[0].track, Some(hidden));
     assert_eq!(
-        as_written.tracks(&path).unwrap()[0]
-            .as_ref()
-            .unwrap()
-            .locator,
+        as_written.tracks(id).unwrap()[0].as_ref().unwrap().locator,
         Locator::File(lossy)
     );
 }
 
 #[test]
 fn files_outside_the_library_are_read_and_gone_ones_are_kept() {
-    let setup = Setup::new();
+    let mut setup = Setup::new();
     let outside = setup.path("elsewhere/song.flac");
     fs::create_dir_all(outside.parent().unwrap()).unwrap();
     fs::copy(sap_fixtures::path("audio/same-song.flac"), &outside).unwrap();
-    let path = setup.playlist(
+    let (_, id) = setup.playlist(
         "Mixed.m3u",
         &format!(
             "{}\n#EXTINF:42,Gone - Song\n/nowhere/gone.flac\nhttp://example.com/stream\n",
@@ -224,14 +280,14 @@ fn files_outside_the_library_are_read_and_gone_ones_are_kept() {
         ),
     );
     let store = setup.relative();
-    let entries = store.entries(&path).unwrap();
+    let entries = store.entries(id).unwrap();
     assert_eq!(
         entries[0].title, "song.flac",
         "the preview doesn't read tags"
     );
     assert_eq!((entries[0].track, entries[0].missing), (None, false));
 
-    let tracks = store.tracks(&path).unwrap();
+    let tracks = store.tracks(id).unwrap();
     assert!(tracks[2].is_none(), "the stream can't be queued");
     let tracks: Vec<Track> = tracks.into_iter().flatten().collect();
     let read = TagReader::new().read(&outside).unwrap();
@@ -262,14 +318,16 @@ fn saving_writes_extended_m3u_and_reads_back() {
         setup.dir().join("Road Trip.m3u8"),
         "the directory is made"
     );
+    assert_eq!(store.list().unwrap(), [], "listed only once it's added");
     let text = fs::read_to_string(&path).unwrap();
     assert_eq!(
         text,
         "#EXTM3U\n#EXTINF:276,Rush - Tom Sawyer\n../../Library/Rush/01 Tom Sawyer.flac\n\
          #EXTINF:259,Rush - Limelight\n../../Library/Rush/03 Limelight.flac\n"
     );
+    let id = setup.list(&path);
     let ids: Vec<_> = store
-        .tracks(&path)
+        .tracks(id)
         .unwrap()
         .iter()
         .flatten()
@@ -295,7 +353,7 @@ fn saving_writes_extended_m3u_and_reads_back() {
 #[test]
 fn a_new_playlist_needs_a_free_name_that_can_be_a_file() {
     let setup = Setup::new();
-    setup.playlist("Running.m3u", "#EXTM3U\n");
+    setup.write("Running.m3u", "#EXTM3U\n");
     let store = setup.relative();
     assert!(matches!(
         store.save_new("Running", &[]),
@@ -323,15 +381,15 @@ fn replace_and_append_keep_the_file_and_its_old_entries_as_asked() {
             .unwrap()
     };
     // A legacy playlist with an entry sap doesn't know.
-    let path = setup.playlist("Old.m3u", "/nowhere/old.mp3\n");
+    let (path, id) = setup.playlist("Old.m3u", "/nowhere/old.mp3\n");
     store.append(&path, &tracks(vec![tom])).unwrap();
-    let entries = store.entries(&path).unwrap();
+    let entries = store.entries(id).unwrap();
     let titles: Vec<&str> = entries.iter().map(|entry| entry.title.as_str()).collect();
     assert_eq!(titles, ["old.mp3", "Tom Sawyer"]);
 
     store.replace(&path, &tracks(vec![limelight])).unwrap();
     let ids: Vec<_> = store
-        .tracks(&path)
+        .tracks(id)
         .unwrap()
         .iter()
         .flatten()
@@ -344,8 +402,8 @@ fn replace_and_append_keep_the_file_and_its_old_entries_as_asked() {
 #[test]
 fn rename_keeps_the_extension_and_refuses_a_taken_name() {
     let setup = Setup::new();
-    let path = setup.playlist("Running.m3u", "#EXTM3U\n");
-    setup.playlist("Driving.m3u8", "#EXTM3U\n");
+    let path = setup.write("Running.m3u", "#EXTM3U\n");
+    setup.write("Driving.m3u8", "#EXTM3U\n");
     let store = setup.relative();
     assert!(matches!(
         store.rename(&path, "Driving"),
@@ -366,49 +424,15 @@ fn rename_keeps_the_extension_and_refuses_a_taken_name() {
         setup.dir().join("Jogging.m3u"),
         "the extension is kept"
     );
-    assert_eq!(names(&store.list().unwrap()), ["Driving", "Jogging"]);
-}
-
-#[test]
-fn external_playlists_follow_the_directory_and_say_when_they_are_gone() {
-    let mut setup = Setup::new();
-    let own = setup.playlist("Mine.m3u8", "#EXTM3U\n");
-    let elsewhere = setup.root.path().join("Downloads");
-    fs::create_dir_all(&elsewhere).unwrap();
-    let party = elsewhere.join("party-mix.m3u");
-    fs::write(&party, "/nowhere/a.mp3\n/nowhere/b.mp3\n").unwrap();
-    let gone = elsewhere.join("gone.m3u");
-    let write = setup.library.write();
-    for path in [&party, &gone, &own] {
-        write.register_playlist(path, SystemTime::now()).unwrap();
-    }
-    write.commit().unwrap();
-
-    let list = setup.relative().list().unwrap();
-    assert_eq!(
-        names(&list),
-        ["Mine", "gone", "party-mix"],
-        "Mine isn't listed twice"
-    );
-    assert!(!list[0].external && list[1].external && list[2].external);
-    assert_eq!(list[1].problem.as_deref(), Some("not found"));
-    assert_eq!((list[2].tracks, list[2].missing), (2, 2));
-
-    let write = setup.library.write();
-    write.forget_playlist(&gone).unwrap();
-    write.commit().unwrap();
-    assert_eq!(
-        names(&setup.relative().list().unwrap()),
-        ["Mine", "party-mix"]
-    );
+    assert!(renamed.is_file() && !path.exists());
 }
 
 #[test]
 fn a_changed_playlist_is_read_again() {
-    let setup = Setup::new();
-    let path = setup.playlist("Changing.m3u8", "/nowhere/a.mp3\n");
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Changing.m3u8", "/nowhere/a.mp3\n");
     let store = setup.relative();
-    assert_eq!(store.entries(&path).unwrap().len(), 1);
+    assert_eq!(store.entries(id).unwrap().len(), 1);
     fs::write(&path, "/nowhere/a.mp3\n/nowhere/b.mp3\n").unwrap();
-    assert_eq!(store.entries(&path).unwrap().len(), 2);
+    assert_eq!(store.entries(id).unwrap().len(), 2);
 }

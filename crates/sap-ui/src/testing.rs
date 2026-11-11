@@ -4,14 +4,14 @@
 //! What the component and screen tests share: a [`ViewCtx`] and what it borrows, and tracks.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use sap_core::filter::TermKind;
 use sap_core::model::{
     AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, Locator,
-    PlaylistEntry, PlaylistInfo, SourceRow, Track, TrackId, TrackRow,
+    PlaylistEntry, PlaylistId, PlaylistInfo, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
     ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, PlaylistRead, Totals,
@@ -466,11 +466,11 @@ impl FakePlaylists {
         }
     }
 
-    fn find(&self, path: &Path) -> Result<&[PlaylistEntry], LibraryError> {
+    fn find(&self, playlist: PlaylistId) -> Result<&[PlaylistEntry], LibraryError> {
         self.read()?;
         self.playlists
             .iter()
-            .find(|(info, _)| info.path == path)
+            .find(|(info, _)| info.id == playlist)
             .map(|(_, entries)| entries.as_slice())
             .ok_or_else(|| LibraryError::new(std::io::Error::other("not found")))
     }
@@ -487,14 +487,14 @@ impl PlaylistRead for FakePlaylists {
             .collect())
     }
 
-    fn entries(&self, path: &Path) -> Result<Vec<PlaylistEntry>, LibraryError> {
+    fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError> {
         self.previews.set(self.previews.get() + 1);
-        self.find(path).map(<[PlaylistEntry]>::to_vec)
+        self.find(playlist).map(<[PlaylistEntry]>::to_vec)
     }
 
-    fn tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {
+    fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {
         Ok(self
-            .find(path)?
+            .find(playlist)?
             .iter()
             .map(|entry| {
                 let mut track = Track::untagged(

@@ -1,9 +1,12 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! [`PlaylistStore`]: the playlist directory and the external playlists (DESIGN.md §3.8, C8).
+//! [`PlaylistStore`]: the playlists the library lists (DESIGN.md §3.8, C8).
 //!
-//! Playlists are `.m3u` / `.m3u8` files, read and written through `sap_core::playlist`. An entry
+//! The library's `playlists` table says which playlists there are; in v1 each is an `.m3u` /
+//! `.m3u8` file, wherever it is, read and written through `sap_core::playlist`. Saving one in the
+//! playlist directory doesn't list it: the caller asks the library service
+//! (`LibraryCommand::AddPlaylist`). An entry
 //! in the library is its track, and with `playlists.upgrade` a hidden lower-quality copy (or a
 //! missing file the library still knows) plays the preferred copy instead (§3.10). Anything else
 //! is read with [`TagReader`] when it's queued. A file that's gone stays in, so the queue marks it
@@ -25,13 +28,13 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use sap_core::model::{
-    AudioProperties, Codec, Locator, PlaylistEntry, PlaylistInfo, Track, TrackId,
+    AudioProperties, Codec, Locator, PlaylistEntry, PlaylistId, PlaylistInfo, Track, TrackId,
 };
 use sap_core::playlist::{self, M3u, M3uEntry, PathStyle, Target};
 use sap_core::ports::{Browse, LibraryError, LibraryRead as _, PlaylistRead, TrackSet};
 use sap_core::text::SortKey;
 
-use crate::read::ReadConn;
+use crate::read::{PLAYLIST_FILE, PlaylistRow, ReadConn};
 use crate::tags::TagReader;
 
 /// Where playlists live and how they're written (`[playlists]`).
@@ -119,7 +122,7 @@ impl PlaylistStore {
     /// The name is taken or can't be a file name, or the file can't be written.
     pub fn save_new(&self, name: &str, tracks: &[Track]) -> Result<PathBuf, PlaylistError> {
         let name = valid_name(name)?;
-        if self.named(name)? {
+        if self.named(name) {
             return Err(PlaylistError::Exists(name.to_owned()));
         }
         let path = self.settings.dir.join(format!("{name}.m3u8"));
@@ -175,7 +178,7 @@ impl PlaylistStore {
             return Ok(renamed);
         }
         let taken = if parent(path) == self.settings.dir {
-            self.named(name)?
+            self.named(name)
         } else {
             renamed.exists()
         };
@@ -189,15 +192,14 @@ impl PlaylistStore {
         Ok(renamed)
     }
 
-    /// Whether the playlist directory has a playlist called `name`.
-    fn named(&self, name: &str) -> Result<bool, PlaylistError> {
-        Ok(self.directory()?.iter().any(|path| stem(path) == name)
-            || ["m3u8", "m3u"].iter().any(|extension| {
-                self.settings
-                    .dir
-                    .join(format!("{name}.{extension}"))
-                    .exists()
-            }))
+    /// Whether the playlist directory has a playlist file called `name`.
+    fn named(&self, name: &str) -> bool {
+        ["m3u8", "m3u"].iter().any(|extension| {
+            self.settings
+                .dir
+                .join(format!("{name}.{extension}"))
+                .exists()
+        })
     }
 
     fn write(&self, path: &Path, m3u: &M3u) -> Result<(), PlaylistError> {
@@ -216,23 +218,6 @@ impl PlaylistStore {
         }
         self.read.borrow_mut().remove(path);
         Ok(())
-    }
-
-    /// The playlist files in the playlist directory, in natural order by name. None when it
-    /// doesn't exist yet.
-    fn directory(&self) -> io::Result<Vec<PathBuf>> {
-        let listing = match fs::read_dir(&self.settings.dir) {
-            Ok(listing) => listing,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error),
-        };
-        let mut paths: Vec<PathBuf> = listing
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| is_playlist(path) && path.is_file())
-            .collect();
-        paths.sort_by_cached_key(|path| (SortKey::new(&stem(path)), path.clone()));
-        Ok(paths)
     }
 
     /// The playlist at `path`, read again only if it changed.
@@ -311,27 +296,58 @@ impl PlaylistStore {
             .collect())
     }
 
-    fn info(&self, path: PathBuf, external: bool) -> PlaylistInfo {
+    /// The file of `playlist`, a row of the library's `playlists`.
+    fn file(&self, playlist: PlaylistId) -> Result<PathBuf, LibraryError> {
+        let row = self.library.playlist(playlist).map_err(LibraryError::new)?;
+        match row {
+            Some(PlaylistRow {
+                kind,
+                path: Some(path),
+                ..
+            }) if kind == PLAYLIST_FILE => Ok(path),
+            _ => Err(LibraryError::new(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no playlist {playlist}"),
+            ))),
+        }
+    }
+
+    /// The playlist a row of `playlists` lists, with its counts.
+    fn info(&self, row: PlaylistRow) -> PlaylistInfo {
         let mut info = PlaylistInfo {
-            name: stem(&path),
-            path,
-            external,
+            id: row.id,
+            name: row.name.unwrap_or_default(),
+            file: None,
+            elsewhere: false,
             tracks: 0,
             missing: 0,
             duration: Duration::ZERO,
             modified: None,
             problem: None,
         };
+        let path = match row.path {
+            Some(path) if row.kind == PLAYLIST_FILE => path,
+            _ => {
+                info.problem = Some(format!(
+                    "a kind of playlist sap doesn't know ({})",
+                    row.kind
+                ));
+                return info;
+            }
+        };
+        info.name = stem(&path);
+        info.elsewhere = parent(&path) != self.settings.dir;
         let entries = self
-            .parsed(&info.path)
+            .parsed(&path)
             .map_err(|error| match error.kind() {
                 io::ErrorKind::NotFound => "not found".to_owned(),
                 _ => error.to_string(),
             })
             .and_then(|(_, modified)| {
                 info.modified = Some(modified);
-                self.entries(&info.path).map_err(|error| error.to_string())
+                self.file_entries(&path).map_err(|error| error.to_string())
             });
+        info.file = Some(path);
         match entries {
             Ok(entries) => {
                 info.tracks = entries.len();
@@ -342,31 +358,9 @@ impl PlaylistStore {
         }
         info
     }
-}
 
-impl PlaylistRead for PlaylistStore {
-    fn list(&self) -> Result<Vec<PlaylistInfo>, LibraryError> {
-        let own = self.directory().unwrap_or_else(|error| {
-            tracing::warn!(dir = %self.settings.dir.display(), %error, "can't list playlists");
-            Vec::new()
-        });
-        let external = self
-            .library
-            .external_playlists()
-            .map_err(LibraryError::new)?;
-        let mut external: Vec<PathBuf> = external
-            .into_iter()
-            .filter(|path| !own.contains(path))
-            .collect();
-        external.sort_by_cached_key(|path| (SortKey::new(&stem(path)), path.clone()));
-        Ok(own
-            .into_iter()
-            .map(|path| self.info(path, false))
-            .chain(external.into_iter().map(|path| self.info(path, true)))
-            .collect())
-    }
-
-    fn entries(&self, path: &Path) -> Result<Vec<PlaylistEntry>, LibraryError> {
+    /// The entries of the playlist file at `path`.
+    fn file_entries(&self, path: &Path) -> Result<Vec<PlaylistEntry>, LibraryError> {
         self.each(path, |entry, plays| match plays {
             Plays::Library(track) => PlaylistEntry {
                 track: track.id,
@@ -394,9 +388,22 @@ impl PlaylistRead for PlaylistStore {
             },
         })
     }
+}
 
-    fn tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {
-        self.each(path, |entry, plays| match plays {
+impl PlaylistRead for PlaylistStore {
+    fn list(&self) -> Result<Vec<PlaylistInfo>, LibraryError> {
+        let rows = self.library.playlists().map_err(LibraryError::new)?;
+        let mut list: Vec<PlaylistInfo> = rows.into_iter().map(|row| self.info(row)).collect();
+        list.sort_by_cached_key(|info| (SortKey::new(&info.name), info.file.clone(), info.id));
+        Ok(list)
+    }
+
+    fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError> {
+        self.file_entries(&self.file(playlist)?)
+    }
+
+    fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {
+        self.each(&self.file(playlist)?, |entry, plays| match plays {
             Plays::Library(track) => Some(track.clone()),
             Plays::File(path) => Some(self.tags.read(path).unwrap_or_else(|error| {
                 tracing::debug!(path = %path.display(), %error, "playlist entry unreadable");
@@ -440,19 +447,6 @@ fn valid_name(name: &str) -> Result<&str, PlaylistError> {
     } else {
         Ok(trimmed)
     }
-}
-
-/// Whether `path` names a playlist file: `.m3u` or `.m3u8`, not hidden.
-fn is_playlist(path: &Path) -> bool {
-    let hidden = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_none_or(|name| name.starts_with('.'));
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .map(str::to_ascii_lowercase);
-    !hidden && matches!(extension.as_deref(), Some("m3u" | "m3u8"))
 }
 
 /// A playlist's name: its file name without the extension.

@@ -579,19 +579,18 @@ fn remembering_a_filter_writes_its_history_without_a_change() {
 }
 
 #[test]
-fn external_playlists_are_registered_and_forgotten() {
+fn playlists_are_added_once_and_removed() {
     let harness = Harness::new();
     let path = PathBuf::from("/home/u/Downloads/party-mix.m3u");
-    harness.send(LibraryCommand::RegisterPlaylist(path.clone()));
+    harness.send(LibraryCommand::AddPlaylist(path.clone()));
     assert_eq!(harness.until(|_| true), ["changed"]);
     let reader = ReadConn::open(&harness.db, Vec::new()).unwrap();
-    assert_eq!(
-        reader.external_playlists().unwrap(),
-        std::slice::from_ref(&path)
-    );
-    harness.send(LibraryCommand::RegisterPlaylist(path.clone()));
-    harness.send(LibraryCommand::ForgetPlaylist(path));
+    let rows = reader.playlists().unwrap();
+    let paths: Vec<_> = rows.iter().map(|row| row.path.clone()).collect();
+    assert_eq!(paths, [Some(path.clone())]);
+    harness.send(LibraryCommand::AddPlaylist(path));
+    harness.send(LibraryCommand::RemovePlaylist(rows[0].id));
     assert_eq!(harness.until(|_| true), ["changed"]);
     assert_eq!(harness.until(|_| true), ["changed"]);
-    assert_eq!(reader.external_playlists().unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(reader.playlists().unwrap(), []);
 }

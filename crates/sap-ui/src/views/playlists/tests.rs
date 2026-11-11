@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use sap_core::model::TrackId;
+use sap_core::model::{PlaylistId, TrackId};
 
 use super::*;
 use crate::keymap::{Key, KeyChord};
@@ -54,11 +55,17 @@ fn entries(named: &[(&str, &str)], count: usize) -> Vec<PlaylistEntry> {
 }
 
 /// A playlist in the directory called `name`, `minutes` long, changed `age` ago.
+/// The next playlist's id.
+static NEXT_ID: AtomicI64 = AtomicI64::new(1);
+
 fn info(name: &str, tracks: usize, minutes: u64, age: Duration, world: &World) -> PlaylistInfo {
     PlaylistInfo {
-        path: PathBuf::from(format!("/home/u/Music/Playlists/{name}.m3u8")),
+        id: PlaylistId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
+        file: Some(PathBuf::from(format!(
+            "/home/u/Music/Playlists/{name}.m3u8"
+        ))),
         name: name.to_owned(),
-        external: false,
+        elsewhere: false,
         tracks,
         missing: 0,
         duration: Duration::from_secs(minutes * 60),
@@ -70,12 +77,12 @@ fn info(name: &str, tracks: usize, minutes: u64, age: Duration, world: &World) -
 /// The §3.8 mockup's four playlists.
 fn mockup() -> World {
     let mut world = World::new();
-    let mut party = info("party-mix", 17, 63, DAY * 5, &world);
-    party.path = PathBuf::from("/home/u/Downloads/party-mix.m3u");
-    party.external = true;
-    party.missing = 2;
-    let mut party_entries = entries(&[], 17);
-    for gone in &mut party_entries[3..5] {
+    let mut summer = info("summer-mix", 17, 63, DAY * 5, &world);
+    summer.file = Some(PathBuf::from("/home/u/Downloads/summer-mix.m3u"));
+    summer.elsewhere = true;
+    summer.missing = 2;
+    let mut summer_entries = entries(&[], 17);
+    for gone in &mut summer_entries[3..5] {
         gone.missing = true;
     }
     world.playlists.playlists = vec![
@@ -88,7 +95,7 @@ fn mockup() -> World {
             entries(&ROAD_TRIP, 38),
         ),
         (info("Running", 61, 245, DAY * 14, &world), entries(&[], 61)),
-        (party, party_entries),
+        (summer, summer_entries),
     ];
     world
 }
@@ -111,8 +118,8 @@ fn type_in(view: &mut PlaylistsView, world: &World, text: &str) {
     }
 }
 
-fn path(world: &World, index: usize) -> PathBuf {
-    world.playlists.playlists[index].0.path.clone()
+fn id(world: &World, index: usize) -> PlaylistId {
+    world.playlists.playlists[index].0.id
 }
 
 #[test]
@@ -154,8 +161,8 @@ fn snapshot_empty_unreadable_and_not_found() {
     let unreadable = draw(&mut view, &failing, 80, 5);
     let mut gone = World::new();
     let mut lost = info("lost", 0, 0, DAY, &gone);
-    lost.path = PathBuf::from("/media/usb/lost.m3u");
-    lost.external = true;
+    lost.file = Some(PathBuf::from("/media/usb/lost.m3u"));
+    lost.elsewhere = true;
     lost.modified = None;
     lost.problem = Some("not found".to_owned());
     let blank = info("Blank", 0, 0, DAY, &gone);
@@ -175,11 +182,11 @@ fn the_load_keys_ask_for_the_highlighted_playlist() {
     let world = mockup();
     let mut view = PlaylistsView::new(home());
     act(&mut view, &world, Action::Down);
-    let road_trip = path(&world, 1);
+    let road_trip = id(&world, 1);
     assert_eq!(
         act(&mut view, &world, Action::Activate),
         Handled::Intent(Intent::PlayPlaylist {
-            path: road_trip.clone(),
+            playlist: road_trip,
             at: Where::Replace,
             from: None,
         })
@@ -192,7 +199,7 @@ fn the_load_keys_ask_for_the_highlighted_playlist() {
         assert_eq!(
             act(&mut view, &world, action),
             Handled::Intent(Intent::EnqueuePlaylist {
-                path: road_trip.clone(),
+                playlist: road_trip,
                 at
             }),
             "{action:?}"
@@ -233,7 +240,7 @@ fn enter_in_the_preview_plays_from_its_entry() {
     assert_eq!(
         act(&mut view, &world, Action::Activate),
         Handled::Intent(Intent::PlayPlaylist {
-            path: path(&world, 1),
+            playlist: id(&world, 1),
             at: Where::Replace,
             from: Some(2),
         })
@@ -331,10 +338,10 @@ fn quick_find_narrows_the_list_and_the_preview() {
     let mut view = PlaylistsView::new(home());
     act(&mut view, &world, Action::QuickFind);
     assert_eq!(view.context(), KeyContext::QuickFindInput);
-    type_in(&mut view, &world, "party");
+    type_in(&mut view, &world, "summer");
     assert_eq!(
         view.selected().map(|info| info.name.as_str()),
-        Some("party-mix"),
+        Some("summer-mix"),
         "an external playlist is found by its file name"
     );
     // `→` keeps the narrowing and goes into the preview.
@@ -353,7 +360,7 @@ fn quick_find_narrows_the_list_and_the_preview() {
     assert_eq!(
         act(&mut view, &world, Action::Activate),
         Handled::Intent(Intent::PlayPlaylist {
-            path: path(&world, 1),
+            playlist: id(&world, 1),
             at: Where::Replace,
             from: Some(2),
         }),

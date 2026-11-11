@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use super::audio::AudioProperties;
-use super::ids::{AlbumId, ArtistId, SourceId, TrackId};
+use super::ids::{AlbumId, ArtistId, PlaylistId, SourceId, TrackId};
 use super::track::Locator;
 
 /// Which artwork to show.
@@ -136,12 +136,14 @@ pub struct SourceRow {
 /// A row in the Playlists view (DESIGN.md §3.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaylistInfo {
-    /// The playlist file.
-    pub path: PathBuf,
-    /// The name: the file name without its extension.
+    /// Its row in the library.
+    pub id: PlaylistId,
+    /// The name: a file's name without its extension.
     pub name: String,
-    /// Whether it was opened from outside the playlist directory (`↗`).
-    pub external: bool,
+    /// The playlist's file. Every v1 playlist has one; v2's saved filters won't.
+    pub file: Option<PathBuf>,
+    /// Whether its file is outside the playlist directory (`↗`).
+    pub elsewhere: bool,
     /// How many entries it has.
     pub tracks: usize,
     /// How many of them point at a file that isn't there, or at something sap can't play.
@@ -150,7 +152,7 @@ pub struct PlaylistInfo {
     pub duration: Duration,
     /// When the file was last changed.
     pub modified: Option<SystemTime>,
-    /// Why it couldn't be read (`not found` for an external playlist that's gone).
+    /// Why it couldn't be read (`not found` when its file is gone).
     pub problem: Option<String>,
 }
 

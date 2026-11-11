@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use sap_core::model::{SourceId, TrackId};
+use sap_core::model::{PlaylistId, SourceId, TrackId};
 use sap_core::ports::{Browse, TrackSet};
 use sap_core::queue::{EntryId, Move, SortKey};
 
@@ -257,8 +257,8 @@ pub enum Intent {
     },
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
-        /// The playlist file.
-        path: PathBuf,
+        /// The playlist.
+        playlist: PlaylistId,
         /// Where they go.
         at: Where,
     },
@@ -266,8 +266,8 @@ pub enum Intent {
     /// (its index in the playlist) if it's given, or the next after it that could be queued,
     /// else from the first.
     PlayPlaylist {
-        /// The playlist file.
-        path: PathBuf,
+        /// The playlist.
+        playlist: PlaylistId,
         /// Where they go.
         at: Where,
         /// The entry to start with.

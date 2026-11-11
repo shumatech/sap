@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! Playlists mode (DESIGN.md §3.8): the playlist directory's playlists, then those opened from
-//! elsewhere (`↗`), beside a preview of the highlighted one.
+//! Playlists mode (DESIGN.md §3.8): the playlists the library lists, wherever their files are
+//! (`↗` for one outside the playlist directory), beside a preview of the highlighted one.
 //!
 //! ```text
 //! ┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip Classics ───────────────────┐
@@ -36,7 +36,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
-use sap_core::model::{PlaylistEntry, PlaylistInfo};
+use sap_core::model::{PlaylistEntry, PlaylistId, PlaylistInfo};
 use sap_core::text::{
     count_noun, ellipsize_end, ellipsize_path, fmt_count, fmt_relative_time, fmt_total, width,
 };
@@ -78,7 +78,7 @@ enum Focus {
 #[derive(Debug)]
 struct Preview {
     /// The playlist it was read for, and the library version then.
-    read: Option<(PathBuf, u64)>,
+    read: Option<(PlaylistId, u64)>,
     /// The entries, or why they can't be read.
     entries: Result<Vec<PlaylistEntry>, String>,
     /// Each entry as shown and matched: `Baba O'Riley — The Who`.
@@ -120,7 +120,11 @@ impl Preview {
 
     /// Takes `entries`, read for `read`: the cursor stays where it was if it's the same playlist
     /// read again, else goes to the top, quick-find closed.
-    fn set(&mut self, entries: Result<Vec<PlaylistEntry>, String>, read: Option<(PathBuf, u64)>) {
+    fn set(
+        &mut self,
+        entries: Result<Vec<PlaylistEntry>, String>,
+        read: Option<(PlaylistId, u64)>,
+    ) {
         let same = matches!((&self.read, &read), (Some((was, _)), Some((now, _))) if was == now);
         let at = self.selected().unwrap_or(0);
         self.texts = entries
@@ -191,11 +195,11 @@ impl PlaylistsView {
             .and_then(|index| self.infos().get(index))
     }
 
-    /// The highlighted playlist's file, if it can be loaded.
-    fn loadable(&self) -> Option<PathBuf> {
+    /// The highlighted playlist, if it can be loaded.
+    fn loadable(&self) -> Option<PlaylistId> {
         self.selected()
             .filter(|info| info.problem.is_none())
-            .map(|info| info.path.clone())
+            .map(|info| info.id)
     }
 
     /// The playlists, read again if the library changed, the cursor staying on its playlist.
@@ -204,13 +208,13 @@ impl PlaylistsView {
             return;
         }
         self.version = Some(ctx.library_version);
-        let selected = self.selected().map(|info| info.path.clone());
+        let selected = self.selected().map(|info| info.id);
         let at = self.list.cursor();
         self.rows = ctx.playlists.list().map_err(|error| error.to_string());
         self.names = self.infos().iter().map(listed_name).collect();
         let infos = self.infos();
         let cursor = selected
-            .and_then(|path| infos.iter().position(|info| info.path == path))
+            .and_then(|id| infos.iter().position(|info| info.id == id))
             .unwrap_or(at);
         if self.find.is_open() {
             self.find
@@ -227,7 +231,7 @@ impl PlaylistsView {
             self.preview.set(Ok(Vec::new()), None);
             return;
         };
-        let read = (info.path.clone(), ctx.library_version);
+        let read = (info.id, ctx.library_version);
         if self.preview.read.as_ref() == Some(&read) {
             return;
         }
@@ -235,7 +239,7 @@ impl PlaylistsView {
             Some(problem) => Err(problem.clone()),
             None => ctx
                 .playlists
-                .entries(&info.path)
+                .entries(info.id)
                 .map_err(|error| error.to_string()),
         };
         self.preview.set(entries, Some(read));
@@ -267,14 +271,11 @@ impl PlaylistsView {
         if step(&mut self.list, action, len) {
             return Handled::Consumed;
         }
-        let path = self.loadable();
-        let load = |at| {
-            path.clone()
-                .map(|path| Intent::EnqueuePlaylist { path, at })
-        };
+        let playlist = self.loadable();
+        let load = |at| playlist.map(|playlist| Intent::EnqueuePlaylist { playlist, at });
         let intent = match action {
-            Action::Activate => path.clone().map(|path| Intent::PlayPlaylist {
-                path,
+            Action::Activate => playlist.map(|playlist| Intent::PlayPlaylist {
+                playlist,
                 at: Where::Replace,
                 from: None,
             }),
@@ -315,8 +316,8 @@ impl PlaylistsView {
         match action {
             Action::Activate => {
                 let from = self.preview.selected();
-                let intent = self.loadable().map(|path| Intent::PlayPlaylist {
-                    path,
+                let intent = self.loadable().map(|playlist| Intent::PlayPlaylist {
+                    playlist,
                     at: Where::Replace,
                     from,
                 });
@@ -483,15 +484,15 @@ fn render_lines(buf: &mut Buffer, area: Rect, lines: &[(String, StyleKey)], ctx:
     }
 }
 
-/// A playlist's name as listed: an external one's file name, since it's found by its file.
+/// A playlist's name as listed: for a file outside the playlist directory its file name, since
+/// it's known by its file.
 fn listed_name(info: &PlaylistInfo) -> String {
-    if info.external {
-        info.path.file_name().map_or_else(
+    match &info.file {
+        Some(file) if info.elsewhere => file.file_name().map_or_else(
             || info.name.clone(),
             |name| name.to_string_lossy().into_owned(),
-        )
-    } else {
-        info.name.clone()
+        ),
+        _ => info.name.clone(),
     }
 }
 
@@ -597,10 +598,10 @@ impl PlaylistRow<'_> {
             }
             (parts.join(" · "), false)
         };
-        if !info.external {
+        let Some(file) = info.file.as_deref().filter(|_| info.elsewhere) else {
             return (rest, problem);
-        }
-        let folder = tilde(info.path.parent().unwrap_or(Path::new("/")), self.home);
+        };
+        let folder = tilde(file.parent().unwrap_or(Path::new("/")), self.home);
         let fits = room.saturating_sub(width(&rest) + 3).max(FOLDER_MIN_WIDTH);
         (
             format!("{} · {rest}", ellipsize_path(&folder, fits)),
@@ -618,7 +619,7 @@ impl ListRow for PlaylistRow<'_> {
         let theme = context.theme;
         let text = theme.style(StyleKey::Text);
         let mut x = area.x;
-        if self.info.external {
+        if self.info.elsewhere {
             let mark = format!("{} ", context.icons.external);
             put(buf, Rect { height: 1, ..area }, &mark, text);
             x = x.saturating_add(text_width(&mark)).min(area.right());
