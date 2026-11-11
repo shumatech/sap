@@ -736,3 +736,48 @@ fn the_app_follows_scans_and_sends_the_sources_commands() {
         ]
     );
 }
+
+#[test]
+fn sources_are_removed_renamed_and_refusals_are_shown() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    harness.keys("4 d y");
+    assert_eq!(
+        harness.library_commands(),
+        [sap_library::LibraryCommand::RemoveSource(music)]
+    );
+    harness.keys("n ctrl-u M i n e enter");
+    assert_eq!(
+        harness.library_commands(),
+        [sap_library::LibraryCommand::RenameSource(
+            music,
+            "Mine".to_owned()
+        )]
+    );
+
+    harness.event(AppEvent::Library(LibraryEvent::AddRefused {
+        path: "/music/rock".into(),
+        reason: sap_library::service::AddRefusal::Inside {
+            source: music,
+            location: "/music".to_owned(),
+        },
+    }));
+    let screen = harness.snapshot(100, 20);
+    assert!(
+        screen.contains("Can't add /music/rock: it's already covered by /music"),
+        "{screen}"
+    );
+    harness.event(AppEvent::Library(LibraryEvent::AddRefused {
+        path: "/".into(),
+        reason: sap_library::service::AddRefusal::WouldMerge(vec![music]),
+    }));
+    harness.keys("y");
+    assert_eq!(
+        harness.library_commands(),
+        [sap_library::LibraryCommand::AddSource {
+            spec: sap_library::SourceSpec::Folder("/".into()),
+            merge: true,
+        }]
+    );
+}

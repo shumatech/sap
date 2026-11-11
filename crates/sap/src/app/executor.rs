@@ -266,6 +266,10 @@ impl IntentExecutor {
             | Intent::Browse(_)
             | Intent::Rescan { .. }
             | Intent::CancelScan
+            | Intent::AddSource { .. }
+            | Intent::RemoveSource(_)
+            | Intent::RenameSource(..)
+            | Intent::ReorderSources(_)
             | Intent::RememberFilter(_)
             | Intent::Enqueue { .. }
             | Intent::Play { .. } => {
@@ -306,6 +310,20 @@ impl IntentExecutor {
                 self.library.send(LibraryCommand::Rescan { source, mode });
             }
             Intent::CancelScan => self.library.send(LibraryCommand::Cancel),
+            Intent::AddSource { path, merge } => self.library.send(LibraryCommand::AddSource {
+                spec: SourceSpec::Folder(path),
+                merge,
+            }),
+            Intent::RemoveSource(source) => {
+                self.library.send(LibraryCommand::RemoveSource(source));
+            }
+            Intent::RenameSource(source, name) => {
+                self.library
+                    .send(LibraryCommand::RenameSource(source, name));
+            }
+            Intent::ReorderSources(order) => {
+                self.library.send(LibraryCommand::ReorderSources(order));
+            }
             Intent::Enqueue { tracks, at } => {
                 if let Err(error) = self.enqueue(&tracks, at, library, state) {
                     // Toasts arrive with step 39.

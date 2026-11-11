@@ -1,0 +1,126 @@
+---
+source: crates/sap-ui/src/views/sources/tests.rs
+expression: out
+---
+remove
+│┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ ~/Music                                                                                      ┃│
+│┃     Folder · 21┏ Remove source? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓s ago           ┃│
+│┃ NAS Classical  ┃                                                            ┃Edition         ┃│
+│┃     Folder · ⟳ ┃  Remove ~/Downloads/Bandcamp (412 tracks) from sources?    ┃                ┃│
+│┃ Phone copies   ┃  Its tracks leave the library; copies on other sources     ┃                ┃│
+│┃     Folder · 1,┃  take their place. Files on disk are not touched.          ┃hours ago       ┃│
+│┃▸~/Downloads/Ban┃                                                            ┃                ┃│
+│┃     Folder · ! ┃                y remove      n / Esc cancel                ┃oved)           ┃│
+│┃ + Add source…  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛                ┃│
+│┃     Add a music folder                                                                       ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4/5 · listed in priority order ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................................a│
+│a.....cccccccccccabbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccc...........a│
+│a................a............................................................accccccc.........a│
+│a.....ccccccccccca............................................................a................a│
+│a................a............................................................a................a│
+│a.....ccccccccccca............................................................accccccccc.......a│
+│aaaaaaaaaaaaaaaaaa............................................................aaaaaaaaaaaaaaaaaa│
+│a.aaaaaaaaaaaaaaaa............................................................aaaaaaaaaaaaaaaaaa│
+│a................aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa................a│
+│a.....cccccccccccccccccc.......................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+
+rename
+│┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ ~/Music                                                                                      ┃│
+│┃     Folder · 21┏ Rename source ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓s ago           ┃│
+│┃▸NAS Classical  ┃                                                            ┃Edition         ┃│
+│┃     Folder · ⟳ ┃  Name ▏NAS Classical                                       ┃                ┃│
+│┃ Phone copies   ┃  An empty name goes back to the location.                  ┃                ┃│
+│┃     Folder · 1,┃                                                            ┃hours ago       ┃│
+│┃ ~/Downloads/Ban┃                  ⏎ rename      Esc cancel                  ┃                ┃│
+│┃     Folder · ! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛oved)           ┃│
+│┃ + Add source…                                                                                ┃│
+│┃     Add a music folder                                                                       ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/5 · listed in priority order ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................................a│
+│a.....cccccccccccabbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccc...........a│
+│aaaaaaaaaaaaaaaaaa............................................................adddddddaaaaaaaaaa│
+│a.aaaaddddddddddda..bbbbbb....................................................aaaaaaaaaaaaaaaaaa│
+│a................a..cccccccccccccccccccccccccccccccccccccccc..................a................a│
+│a.....ccccccccccca............................................................accccccccc.......a│
+│a................a............................................................a................a│
+│a.....eeeeeeeeeeeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaeeeee...........a│
+│a..............................................................................................a│
+│a.....cccccccccccccccccc.......................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Red
+
+merge
+│┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ ~/Music                                                                                      ┃│
+│┃     Folder · 21┏ Merge sources? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓s ago           ┃│
+│┃▸NAS Classical  ┃                                                            ┃Edition         ┃│
+│┃     Folder · ⟳ ┃  Add ~/Music as a source?                                  ┃                ┃│
+│┃ Phone copies   ┃  It holds 2 sources, which become part of it:              ┃                ┃│
+│┃     Folder · 1,┃  their tracks move over without being read again.          ┃hours ago       ┃│
+│┃ ~/Downloads/Ban┃                                                            ┃                ┃│
+│┃     Folder · ! ┃                y merge      n / Esc cancel                 ┃oved)           ┃│
+│┃ + Add source…  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛                ┃│
+│┃     Add a music folder                                                                       ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/5 · listed in priority order ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................................a│
+│a.....cccccccccccabbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccc...........a│
+│aaaaaaaaaaaaaaaaaa............................................................adddddddaaaaaaaaaa│
+│a.aaaaddddddddddda............................................................aaaaaaaaaaaaaaaaaa│
+│a................a............................................................a................a│
+│a.....ccccccccccca............................................................accccccccc.......a│
+│a................a............................................................a................a│
+│a.....eeeeeeeeeeea............................................................aeeeee...........a│
+│a................aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa................a│
+│a.....cccccccccccccccccc.......................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Red
+
+refused
+│┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ ~/Music                                                                                      ┃│
+│┃     Folder · 210 artists · 526 albums · 6,321 tracks · 177 GB · scanned 2 days ago           ┃│
+│┃▌NAS Classical   /mnt/nas/music/Classical/Labels/Deutsche Grammophon Complete Edition         ┃│
+│┃▌    Folder · ⟳ scanning  1,840 / ~4,800 files  ━━━━━━━━············  38%                     ┃│
+│┃ Phone copies   ~/Phone/Music                                                                 ┃│
+│┃     Folder · 1,204 tracks · 1,150 hidden as lower-quality copies · scanned 3 hours ago       ┃│
+│┃ ~/Downloads/Bandcamp                                                                         ┃│
+│┃     Folder · ! not found — r to retry, d to remove (412 tracks kept until removed)           ┃│
+│┃ + Add source…                                                                                ┃│
+│┃ Can't add ~/Music: it's already a source                                                     ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/5 · listed in priority order ━┛│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................................a│
+│a.....cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...........a│
+│aaddddddddddddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeddddddddda│
+│aaddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeddddddddddeeeeeeeeeeeeddeeeddddddddddddddddddddda│
+│a................ccccccccccccc.................................................................a│
+│a.....cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.......a│
+│a..............................................................................................a│
+│a.....ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff...........a│
+│a..............................................................................................a│
+│a.ffffffffffffffffffffffffffffffffffffffff.....................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed
+f: fg Red

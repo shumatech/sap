@@ -247,6 +247,11 @@ impl Screen {
         self.views.iter().filter_map(|view| view.wake_at()).min()
     }
 
+    /// Gives `mode`'s view `command`.
+    pub fn command(&mut self, mode: ManagerMode, command: ViewCommand) {
+        self.views[mode.index()].command(command);
+    }
+
     /// Lets every view do what's due by `ctx.now`.
     pub fn wake(&mut self, ctx: &ViewCtx<'_>) {
         for view in &mut self.views {

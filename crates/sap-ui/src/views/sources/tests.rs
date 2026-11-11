@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use ratatui::Terminal;
@@ -8,6 +9,7 @@ use ratatui::backend::TestBackend;
 use sap_core::model::SourceId;
 
 use super::*;
+use crate::keymap::KeyChord;
 use crate::snapshot;
 use crate::testing::World;
 
@@ -215,4 +217,134 @@ fn the_tab_bar_says_how_many_tracks_from_how_many_sources() {
     let mut empty = SourcesView::new(places());
     empty.refresh(&World::new().ctx());
     assert_eq!(empty.status(&World::new().ctx()), None);
+}
+
+#[test]
+fn d_asks_before_removing_and_only_y_removes() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Bottom);
+    act(&mut view, &world, Action::Delete);
+    assert_eq!(view.dialog(), None, "+ Add source… isn't a source");
+    act(&mut view, &world, Action::Up);
+    act(&mut view, &world, Action::Delete);
+    assert_eq!(view.dialog(), Some("Remove source?"));
+    assert_eq!(view.context(), KeyContext::Confirm);
+    assert_eq!(act(&mut view, &world, Action::Activate), Handled::Consumed);
+    assert_eq!(view.dialog(), Some("Remove source?"), "⏎ does nothing");
+    act(&mut view, &world, Action::Cancel);
+    assert_eq!(view.dialog(), None);
+    act(&mut view, &world, Action::Delete);
+    assert_eq!(
+        act(&mut view, &world, Action::Confirm),
+        Handled::Intent(Intent::RemoveSource(SourceId(4)))
+    );
+    assert_eq!(view.dialog(), None);
+}
+
+#[test]
+fn n_renames_the_source() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Rename);
+    assert_eq!(view.context(), KeyContext::Prompt);
+    act(&mut view, &world, Action::ClearLine);
+    for c in "Classical".chars() {
+        view.key(KeyChord::char(c), &world.ctx());
+    }
+    assert_eq!(
+        act(&mut view, &world, Action::Submit),
+        Handled::Intent(Intent::RenameSource(SourceId(2), "Classical".to_owned()))
+    );
+    act(&mut view, &world, Action::Rename);
+    act(&mut view, &world, Action::Back);
+    assert_eq!(view.dialog(), None, "Esc cancels");
+}
+
+#[test]
+fn priority_moves_the_source_and_the_cursor_with_it() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    assert_eq!(
+        act(&mut view, &world, Action::MoveUp),
+        Handled::Intent(Intent::ReorderSources([1, 3, 2, 4].map(SourceId).to_vec()))
+    );
+    assert_eq!(view.selected_source(), Some(SourceId(3)));
+    assert_eq!(view.list.cursor(), 1);
+    act(&mut view, &world, Action::MoveUp);
+    assert_eq!(
+        act(&mut view, &world, Action::MoveUp),
+        Handled::Consumed,
+        "already first"
+    );
+    act(&mut view, &world, Action::Bottom);
+    act(&mut view, &world, Action::Up);
+    assert_eq!(
+        act(&mut view, &world, Action::MoveDown),
+        Handled::Consumed,
+        "already last"
+    );
+}
+
+fn refused(merge: Option<usize>) -> ViewCommand {
+    ViewCommand::AddRefused {
+        path: PathBuf::from("/home/u/Music"),
+        reason: "it's already a source".to_owned(),
+        merge,
+    }
+}
+
+#[test]
+fn a_folder_holding_sources_asks_to_merge_them() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    view.command(refused(Some(2)));
+    assert_eq!(view.dialog(), Some("Merge sources?"));
+    assert_eq!(
+        act(&mut view, &world, Action::Confirm),
+        Handled::Intent(Intent::AddSource {
+            path: PathBuf::from("/home/u/Music"),
+            merge: true,
+        })
+    );
+}
+
+#[test]
+fn other_refusals_show_until_the_next_key() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    view.command(refused(None));
+    assert_eq!(
+        view.notice(),
+        Some("Can't add ~/Music: it's already a source")
+    );
+    assert!(draw(&mut view, &world, 96, 12).contains("Can't add ~/Music"));
+    act(&mut view, &world, Action::Down);
+    assert_eq!(view.notice(), None);
+}
+
+#[test]
+fn snapshot_the_dialogs() {
+    let world = mockup();
+    let mut out = String::new();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Bottom);
+    act(&mut view, &world, Action::Up);
+    act(&mut view, &world, Action::Delete);
+    let _ = write!(out, "remove\n{}\n", draw(&mut view, &world, 96, 12));
+    act(&mut view, &world, Action::Cancel);
+    act(&mut view, &world, Action::Top);
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Rename);
+    let _ = write!(out, "rename\n{}\n", draw(&mut view, &world, 96, 12));
+    act(&mut view, &world, Action::Back);
+    view.command(refused(Some(2)));
+    let _ = write!(out, "merge\n{}\n", draw(&mut view, &world, 96, 12));
+    act(&mut view, &world, Action::Cancel);
+    view.command(refused(None));
+    let _ = write!(out, "refused\n{}", draw(&mut view, &world, 96, 12));
+    insta::assert_snapshot!(out);
 }

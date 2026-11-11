@@ -15,7 +15,9 @@
 //! ```
 //!
 //! The rows are read again when [`ViewCtx::library_version`] changes, the cursor staying on its
-//! source. A scan's progress comes from [`ViewCtx::scans`].
+//! source. A scan's progress comes from [`ViewCtx::scans`]. Removing a source asks first,
+//! renaming prompts for the name, and a folder that holds sources asks before merging them; a
+//! source added that the library refused says why at the foot of the pane until the next key.
 
 #[cfg(test)]
 mod tests;
@@ -34,11 +36,14 @@ use sap_core::text::{
 };
 
 use super::picker::{Places, tilde};
-use crate::component::{Component, Handled, Scan, ViewCtx};
+use crate::component::{Component, Handled, Scan, ViewCommand, ViewCtx};
 use crate::intent::{Intent, PickerPurpose, PickerRequest};
-use crate::keymap::{Action, KeyContext};
+use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::theme::StyleKey;
-use crate::widgets::{ListRow, ListState, Pane, PaneFrame, ProgressBar, RichList, RowContext};
+use crate::widgets::{
+    Answer, ConfirmDialog, ListRow, ListState, Pane, PaneFrame, ProgressBar, PromptDialog,
+    RichList, RowContext,
+};
 
 /// How far the second line is indented.
 const INDENT: u16 = 4;
@@ -60,6 +65,26 @@ enum Entry {
     AddMusic(PathBuf),
 }
 
+/// A dialog open over the list.
+#[derive(Debug)]
+enum Dialog {
+    /// Remove this source?
+    Remove {
+        dialog: ConfirmDialog,
+        source: SourceId,
+    },
+    /// This source's new name.
+    Rename {
+        dialog: PromptDialog,
+        source: SourceId,
+    },
+    /// Add this folder, merging the sources in it?
+    Merge {
+        dialog: ConfirmDialog,
+        path: PathBuf,
+    },
+}
+
 /// The Sources view.
 #[derive(Debug)]
 pub struct SourcesView {
@@ -68,6 +93,9 @@ pub struct SourcesView {
     list: ListState,
     /// The library version the rows were read at.
     version: Option<u64>,
+    dialog: Option<Dialog>,
+    /// Why a folder wasn't added, until the next key.
+    notice: Option<String>,
 }
 
 impl SourcesView {
@@ -79,6 +107,135 @@ impl SourcesView {
             rows: Ok(Vec::new()),
             list: ListState::default(),
             version: None,
+            dialog: None,
+            notice: None,
+        }
+    }
+
+    /// The dialog's title, while one is open.
+    #[must_use]
+    pub fn dialog(&self) -> Option<&str> {
+        self.dialog.as_ref().map(|dialog| match dialog {
+            Dialog::Remove { dialog, .. } | Dialog::Merge { dialog, .. } => dialog.title(),
+            Dialog::Rename { dialog, .. } => dialog.title(),
+        })
+    }
+
+    /// The notice at the foot of the pane, if there is one.
+    #[must_use]
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    /// A source as the dialogs name it: its name, or its location with `~`.
+    fn named(&self, row: &SourceRow) -> String {
+        if row.name == row.location {
+            tilde(Path::new(&row.location), &self.places.home)
+        } else {
+            row.name.clone()
+        }
+    }
+
+    fn selected_row(&self) -> Option<SourceRow> {
+        match self.selected()? {
+            Entry::Source(row) => Some(row),
+            _ => None,
+        }
+    }
+
+    /// `d`: asks before removing the highlighted source.
+    fn ask_remove(&mut self) {
+        let Some(row) = self.selected_row() else {
+            return;
+        };
+        let lines = vec![
+            format!(
+                "Remove {} ({}) from sources?",
+                self.named(&row),
+                count_noun(row.track_count, "track", "tracks")
+            ),
+            "Its tracks leave the library; copies on other sources".to_owned(),
+            "take their place. Files on disk are not touched.".to_owned(),
+        ];
+        self.dialog = Some(Dialog::Remove {
+            dialog: ConfirmDialog::new("Remove source?", lines, "remove"),
+            source: row.id,
+        });
+    }
+
+    /// `n`: prompts for the highlighted source's name.
+    fn ask_rename(&mut self) {
+        let Some(row) = self.selected_row() else {
+            return;
+        };
+        self.dialog = Some(Dialog::Rename {
+            dialog: PromptDialog::new(
+                "Rename source",
+                "Name",
+                row.name,
+                "An empty name goes back to the location.",
+                "rename",
+            ),
+            source: row.id,
+        });
+    }
+
+    /// `Alt-↑` `Alt-↓`: the highlighted source one place up or down in priority. The list moves
+    /// at once; the library follows.
+    fn move_source(&mut self, up: bool) -> Option<Intent> {
+        let at = self.list.cursor();
+        let rows = self.rows.as_mut().ok()?;
+        if at >= rows.len() {
+            return None;
+        }
+        let to = if up { at.checked_sub(1)? } else { at + 1 };
+        if to >= rows.len() {
+            return None;
+        }
+        rows.swap(at, to);
+        let order = rows.iter().map(|row| row.id).collect();
+        let len = self.entries().len();
+        self.list.select(to, len);
+        Some(Intent::ReorderSources(order))
+    }
+
+    /// A key while a dialog is open: its answer closes it.
+    fn handle_dialog(&mut self, action: Action) -> Handled {
+        let Some(dialog) = &mut self.dialog else {
+            return Handled::Ignored;
+        };
+        let (answer, intent) = match dialog {
+            Dialog::Remove { dialog, source } => {
+                let answer = dialog.handle(action);
+                (answer, Intent::RemoveSource(*source))
+            }
+            Dialog::Merge { dialog, path } => {
+                let answer = dialog.handle(action);
+                let intent = Intent::AddSource {
+                    path: path.clone(),
+                    merge: true,
+                };
+                (answer, intent)
+            }
+            Dialog::Rename { dialog, source } => {
+                let answer = dialog.handle(action);
+                let name = match &answer {
+                    Answer::Yes(name) => name.clone(),
+                    _ => String::new(),
+                };
+                (answer, Intent::RenameSource(*source, name))
+            }
+        };
+        match answer {
+            Answer::Open => Handled::Consumed,
+            Answer::No => {
+                self.dialog = None;
+                Handled::Consumed
+            }
+            Answer::Yes(_) => {
+                self.dialog = None;
+                Handled::Intent(intent)
+            }
         }
     }
 
@@ -347,11 +504,19 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 
 impl Component for SourcesView {
     fn context(&self) -> KeyContext {
-        KeyContext::Sources
+        match &self.dialog {
+            Some(Dialog::Remove { dialog, .. } | Dialog::Merge { dialog, .. }) => dialog.context(),
+            Some(Dialog::Rename { dialog, .. }) => dialog.context(),
+            None => KeyContext::Sources,
+        }
     }
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(ctx);
+        self.notice = None;
+        if self.dialog.is_some() {
+            return self.handle_dialog(action);
+        }
         let len = self.entries().len();
         let source = self.selected_source();
         let intent = match action {
@@ -394,9 +559,58 @@ impl Component for SourcesView {
                 full: false,
             }),
             Action::CancelScan => Some(Intent::CancelScan),
+            Action::Delete => {
+                self.ask_remove();
+                None
+            }
+            Action::Rename => {
+                self.ask_rename();
+                None
+            }
+            Action::MoveUp => self.move_source(true),
+            Action::MoveDown => self.move_source(false),
             _ => return Handled::Ignored,
         };
         intent.map_or(Handled::Consumed, Handled::Intent)
+    }
+
+    fn key(&mut self, chord: KeyChord, _ctx: &ViewCtx<'_>) -> Handled {
+        match &mut self.dialog {
+            Some(Dialog::Rename { dialog, .. }) => {
+                dialog.key(chord);
+                Handled::Consumed
+            }
+            _ => Handled::Ignored,
+        }
+    }
+
+    fn command(&mut self, command: ViewCommand) {
+        let ViewCommand::AddRefused {
+            path,
+            reason,
+            merge,
+        } = command
+        else {
+            return;
+        };
+        let shown = tilde(&path, &self.places.home);
+        match merge {
+            Some(held) => {
+                let lines = vec![
+                    format!("Add {shown} as a source?"),
+                    format!(
+                        "It holds {}, which become part of it:",
+                        count_noun(held as u64, "source", "sources")
+                    ),
+                    "their tracks move over without being read again.".to_owned(),
+                ];
+                self.dialog = Some(Dialog::Merge {
+                    dialog: ConfirmDialog::new("Merge sources?", lines, "merge"),
+                    path,
+                });
+            }
+            None => self.notice = Some(format!("Can't add {shown}: {reason}")),
+        }
     }
 
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
@@ -445,8 +659,29 @@ impl Component for SourcesView {
                 first_run,
             })
             .collect();
-        let list = RichList::new(&rows, ctx.theme, ctx.icons).focused(true);
-        frame.render_stateful_widget(list, inner, &mut self.list);
+        let mut list_area = inner;
+        if self.notice.is_some() {
+            list_area.height = list_area.height.saturating_sub(1);
+        }
+        let list = RichList::new(&rows, ctx.theme, ctx.icons).focused(self.dialog.is_none());
+        frame.render_stateful_widget(list, list_area, &mut self.list);
+        if let Some(notice) = &self.notice {
+            let room = usize::from(inner.width.saturating_sub(1));
+            frame.buffer_mut().set_stringn(
+                inner.x + 1,
+                inner.bottom() - 1,
+                ellipsize_end(notice, room),
+                room,
+                ctx.theme.style(StyleKey::TextError),
+            );
+        }
+        match &self.dialog {
+            Some(Dialog::Remove { dialog, .. } | Dialog::Merge { dialog, .. }) => {
+                dialog.render(frame, area, ctx);
+            }
+            Some(Dialog::Rename { dialog, .. }) => dialog.render(frame, area, ctx),
+            None => {}
+        }
     }
 
     fn status(&self, _ctx: &ViewCtx<'_>) -> Option<String> {

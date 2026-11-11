@@ -4,6 +4,7 @@
 //! The widgets the views are built from (DESIGN.md §4.4 `widgets`). Each draws with the
 //! [`Theme`](crate::theme::Theme)'s styles.
 
+mod dialog;
 mod help_bar;
 mod overlay;
 mod pane_frame;
@@ -16,6 +17,7 @@ mod tab_bar;
 mod tests;
 mod text_field;
 
+pub use dialog::{Answer, ConfirmDialog, PromptDialog};
 pub use help_bar::{HelpBar, NARROW_ITEMS, NARROW_WIDTH};
 pub use overlay::{OverlayFrame, centered};
 pub use pane_frame::{Borders, Pane, PaneFrame};

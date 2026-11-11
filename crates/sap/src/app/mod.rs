@@ -27,8 +27,8 @@ use sap_core::model::Track;
 use sap_core::ports::{Clock, LibraryRead};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::PlayerStatus;
-use sap_library::service::{EventSink as LibrarySink, LibraryEvent};
-use sap_ui::component::{Scan, UiState, ViewCtx};
+use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
+use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
 use sap_ui::intent::ManagerMode;
 use sap_ui::keymap::{KeyChord, Keymap};
@@ -361,8 +361,21 @@ impl App {
                 }
             }
             LibraryEvent::Failed { error } => tracing::warn!("{error}"),
+            LibraryEvent::AddRefused { path, reason } => {
+                let merge = match &reason {
+                    AddRefusal::WouldMerge(sources) => Some(sources.len()),
+                    _ => None,
+                };
+                self.screen.command(
+                    ManagerMode::Sources,
+                    ViewCommand::AddRefused {
+                        path,
+                        reason: reason.to_string(),
+                        merge,
+                    },
+                );
+            }
             LibraryEvent::SourceAdded { .. }
-            | LibraryEvent::AddRefused { .. }
             | LibraryEvent::SourceRemoved(_)
             | LibraryEvent::Changed => {}
         }

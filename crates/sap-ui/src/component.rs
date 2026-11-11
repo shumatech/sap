@@ -3,6 +3,7 @@
 
 //! The pieces of the screen that take keys and draw themselves (DESIGN.md §4.4 `component`).
 
+use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
 use ratatui::Frame;
@@ -56,6 +57,16 @@ impl Scan {
 pub enum ViewCommand {
     /// The Library: filter by this (Sources' `⏎` on a source).
     Filter(String),
+    /// Sources: the library service didn't add `path`, for `reason`. When it holds `merge`
+    /// sources, adding it again merging them would do.
+    AddRefused {
+        /// The folder.
+        path: PathBuf,
+        /// Why, as a phrase: `it's already a source`.
+        reason: String,
+        /// How many sources it holds, when that's why.
+        merge: Option<usize>,
+    },
 }
 
 /// The UI settings and state the app keeps (preferences and session), read by the screen.

@@ -223,6 +223,19 @@ pub enum Intent {
     },
     /// Stop the scan under way and those waiting.
     CancelScan,
+    /// Add a folder as a source, merging the sources inside it if `merge`.
+    AddSource {
+        /// The folder.
+        path: PathBuf,
+        /// Merge the sources it contains into it.
+        merge: bool,
+    },
+    /// Remove a source and its tracks; its files stay.
+    RemoveSource(SourceId),
+    /// Rename a source; an empty name goes back to its location.
+    RenameSource(SourceId, String),
+    /// Put the sources in this priority order.
+    ReorderSources(Vec<SourceId>),
     /// Save a filter the Library used to its history.
     RememberFilter(String),
     /// Add tracks to the queue, undoably.
