@@ -78,8 +78,8 @@ struct PathPrompt {
 /// One entry of the listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Entry {
-    /// `./`: the directory itself (adding a source).
-    Here,
+    /// `./`: the directory itself, with what picking it does.
+    Here { hint: &'static str },
     /// `../`.
     Parent,
     /// A directory in it.
@@ -92,7 +92,7 @@ impl Entry {
     fn name(&self) -> Option<&str> {
         match self {
             Self::Dir { name, .. } | Self::File { name, .. } => Some(name),
-            Self::Here | Self::Parent => None,
+            Self::Here { .. } | Self::Parent => None,
         }
     }
 }
@@ -156,12 +156,14 @@ impl FilePickerView {
     }
 
     /// Shows `dir`, the cursor on the entry called `select` if it's there, else on the first
-    /// entry other than `../`.
+    /// entry other than `../`: `./` adding a source, the first directory or file opening a
+    /// playlist, so a reflexive `⏎` doesn't add a whole folder's playlists.
     fn go(&mut self, dir: PathBuf, select: Option<&str>) {
         self.dir = dir;
         let (entries, error) = list(&self.dir, self.purpose, self.hidden);
         self.entries = entries;
         self.error = error;
+        let skip_here = self.purpose == PickerPurpose::OpenPlaylist;
         let at = select
             .and_then(|name| {
                 self.entries
@@ -169,9 +171,11 @@ impl FilePickerView {
                     .position(|entry| entry.name() == Some(name))
             })
             .or_else(|| {
-                self.entries
-                    .iter()
-                    .position(|entry| *entry != Entry::Parent)
+                self.entries.iter().position(|entry| match entry {
+                    Entry::Parent => false,
+                    Entry::Here { .. } => !skip_here,
+                    Entry::Dir { .. } | Entry::File { .. } => true,
+                })
             })
             .unwrap_or(0);
         self.list = ListState::default();
@@ -355,7 +359,7 @@ impl FilePickerView {
             return;
         };
         match (entry, self.purpose) {
-            (Entry::Here, _) => self.outcome = Some(PickerOutcome::Picked(self.dir.clone())),
+            (Entry::Here { .. }, _) => self.outcome = Some(PickerOutcome::Picked(self.dir.clone())),
             (Entry::Parent, _) => self.up(),
             (Entry::Dir { path, .. }, PickerPurpose::AddSource) | (Entry::File { path, .. }, _) => {
                 self.outcome = Some(PickerOutcome::Picked(path));
@@ -442,15 +446,18 @@ fn common_prefix<'a>(names: &[&'a str]) -> &'a str {
     &first[..end]
 }
 
-/// `dir`'s entries for `purpose`: `./` (adding a source), `../` (below the root), then the
+/// `dir`'s entries for `purpose`: `./`, `../` (below the root), then the
 /// directories, then the playlist files (opening one), each sorted naturally. Links are
 /// followed; entries that can't be looked at are left out. If the directory can't be read, the
 /// answer says why.
 fn list(dir: &Path, purpose: PickerPurpose, hidden: bool) -> (Vec<Entry>, Option<String>) {
     let mut entries = Vec::new();
-    if purpose == PickerPurpose::AddSource {
-        entries.push(Entry::Here);
-    }
+    entries.push(Entry::Here {
+        hint: match purpose {
+            PickerPurpose::AddSource => "use this directory",
+            PickerPurpose::OpenPlaylist => "add every playlist in it",
+        },
+    });
     if dir.parent().is_some() {
         entries.push(Entry::Parent);
     }
@@ -507,7 +514,7 @@ impl ListRow for Row<'_> {
         let text = context.theme.style(StyleKey::Text);
         let room = usize::from(area.width);
         let line = match self.0 {
-            Entry::Here => "./".to_owned(),
+            Entry::Here { .. } => "./".to_owned(),
             Entry::Parent => "../".to_owned(),
             Entry::Dir { name, .. } => format!("{name}/"),
             Entry::File { name, .. } => name.clone(),
@@ -536,8 +543,9 @@ impl ListRow for Row<'_> {
                 area.width,
             );
         }
-        if *self.0 == Entry::Here && area.width > HINT_COLUMN {
-            let hint = "use this directory";
+        if let Entry::Here { hint } = self.0
+            && area.width > HINT_COLUMN
+        {
             let room = usize::from(area.width - HINT_COLUMN);
             buf.set_stringn(
                 area.x + HINT_COLUMN,

@@ -1,0 +1,27 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: screen
+---
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip Classics ───────────────────────┐│
+│┃ Late Night Ambient                                  ┃│  1  Baba O'Riley — The Who                ││
+│┃     24 tracks · 1h 42m · modified 3 days ago        ┃│  2  Go Your Own Way — Fleetwood Mac       ││
+│┃▌Road Trip Classics                                  ┃│  3  Hotel California — Eagles             ││
+│┃▌    38 tracks · 2h 51m · modified yesterday         ┃│  4  Tom Sawyer — Rush                     ││
+│┃ Running                                             ┃│  5  Kashmir — Led Zeppelin                ││
+│┃ There's already a playlist called Running           ┃│     … 33 more                             ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4 ━┛└─────────────────────────────── 38 tracks ─┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddddddcccccccccccccccccccccccc│
+│a.....................................................ac.cc........................................c│
+│a.....cccccccccccccccccccccccccccccccccccccccc........ac.cc........................................c│
+│aaeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeac.cc........................................c│
+│aaeeeefffffffffffffffffffffffffffffffffffffffeeeeeeeeeac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.ggggggggggggggggggggggggggggggggggggggggg...........ac.....ccccccccc.............................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red

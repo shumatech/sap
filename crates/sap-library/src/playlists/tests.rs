@@ -92,7 +92,7 @@ impl Setup {
     /// Lists the playlist file at `path`, as `LibraryCommand::AddPlaylist` does.
     fn list(&mut self, path: &Path) -> PlaylistId {
         let write = self.library.write();
-        let id = write.add_playlist_file(path, SystemTime::now()).unwrap();
+        let (id, _) = write.add_playlist_file(path, SystemTime::now()).unwrap();
         write.commit().unwrap();
         id
     }

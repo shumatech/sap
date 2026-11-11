@@ -259,3 +259,12 @@ fn paths_that_are_not_utf8_round_trip() {
     assert!(text.contains("file:///music/bj%F6rk.flac"));
     assert_eq!(read(text.as_bytes(), &dir()), playlist);
 }
+
+#[test]
+fn names_that_can_be_files() {
+    assert_eq!(valid_name("  Road Trip "), Some("Road Trip"));
+    assert_eq!(valid_name("AC/DC"), None);
+    assert_eq!(valid_name(".hidden"), None);
+    assert_eq!(valid_name("   "), None);
+    assert_eq!(valid_name("Mix\0"), None);
+}

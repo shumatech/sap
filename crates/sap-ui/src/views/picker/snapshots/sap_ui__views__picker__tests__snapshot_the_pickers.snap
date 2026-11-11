@@ -34,6 +34,7 @@ d: fg Cyan, dim, reversed
 
 open playlist
 │┏ ~/Downloads ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ ./           add every playlist in it                                        ┃│
 │┃ ../                                                                          ┃│
 │┃ Archive/                                                                     ┃│
 │┃ LOUD.M3U                                                                     ┃│
@@ -43,15 +44,14 @@ open playlist
 │┃                                                                              ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ *.m3u, *.m3u8 ━┛│
 │abbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............cccccccccccccccccccccccc........................................a│
 │a..............................................................................a│
 │a..............................................................................a│
 │a..............................................................................a│
 │a..............................................................................a│
-│aaccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccca│
-│a..............................................................................a│
+│aaddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddda│
 │a..............................................................................a│
 │a..............................................................................a│
 │a..............................................................................a│
@@ -59,10 +59,12 @@ open playlist
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan
 b: fg Cyan, bold
-c: fg Cyan, reversed
+c: dim
+d: fg Cyan, reversed
 
 open playlist, minimal borders
 │ ~/Downloads                                                      *.m3u, *.m3u8 │
+│ ./           add every playlist in it                                          │
 │ ../                                                                            │
 │ Archive/                                                                       │
 │ LOUD.M3U                                                                       │
@@ -73,19 +75,19 @@ open playlist, minimal borders
 │                                                                                │
 │                                                                                │
 │                                                                                │
-│                                                                                │
 │.aaaaaaaaaaa....................................................................│
+│..............bbbbbbbbbbbbbbbbbbbbbbbb..........................................│
 │................................................................................│
 │................................................................................│
 │................................................................................│
 │................................................................................│
-│bccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
-│................................................................................│
+│cddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │................................................................................│
 │................................................................................│
 │................................................................................│
 │................................................................................│
 │................................................................................│
 a: fg Cyan, bold
-b: fg Cyan
-c: fg Cyan, reversed
+b: dim
+c: fg Cyan
+d: fg Cyan, reversed

@@ -23,6 +23,13 @@
 //! `⏎` replaces the queue with the playlist and plays it, and `a` `A` `i` add it to the end, the
 //! start, or after the current track. In the preview `⏎` replaces the queue and plays from the
 //! highlighted entry.
+//!
+//! `o` opens a playlist file, or every playlist in a folder, with the picker; once the library
+//! has listed them the cursor goes to the first, and a folder's count shows at the foot of the
+//! list. `n` renames the highlighted playlist's file, checking the name against the playlists
+//! listed from the same folder first. `d` takes the playlist off the list, after asking; its
+//! file stays. A rename that can't be done says why at the foot of the list until the next key. Both lists are read again when
+//! [`ViewCtx::playlists_version`] changes too.
 
 #[cfg(test)]
 mod tests;
@@ -37,25 +44,27 @@ use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use sap_core::model::{PlaylistEntry, PlaylistId, PlaylistInfo};
+use sap_core::playlist::valid_name;
 use sap_core::text::{
     count_noun, ellipsize_end, ellipsize_path, fmt_count, fmt_relative_time, fmt_total, width,
 };
 
 use super::library::PANES_MIN_WIDTH;
 use super::picker::tilde;
-use crate::component::{Component, Handled, ViewCtx};
-use crate::intent::{Intent, Where};
+use crate::component::{Component, Handled, ViewCommand, ViewCtx};
+use crate::intent::{Intent, PickerPurpose, PickerRequest, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::screen::key_label_in;
 use crate::theme::{Icons, StyleKey};
 use crate::widgets::{
-    ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, put_found,
+    Answer, ConfirmDialog, ListRow, ListState, Pane, PaneFrame, PromptDialog, QuickFind, RichList,
+    RowContext, put_found,
 };
 
 /// How far a playlist's second line is indented.
 const INDENT: u16 = 4;
 
-/// The shortest a folder is cut to on an external playlist's second line.
+/// The shortest a folder is cut to on the second line of a playlist outside the directory.
 const FOLDER_MIN_WIDTH: usize = 12;
 
 /// The list's share of the width, beside the preview's.
@@ -74,11 +83,34 @@ enum Focus {
     Preview,
 }
 
+/// The library and playlist versions something was read at.
+type Stamp = (u64, u64);
+
+fn stamp(ctx: &ViewCtx<'_>) -> Stamp {
+    (ctx.library_version, ctx.playlists_version)
+}
+
+/// A dialog open over the view.
+#[derive(Debug)]
+enum Dialog {
+    /// The playlist's new name.
+    Rename {
+        dialog: PromptDialog,
+        playlist: PlaylistId,
+        file: PathBuf,
+    },
+    /// Take this playlist off the list?
+    Remove {
+        dialog: ConfirmDialog,
+        playlist: PlaylistId,
+    },
+}
+
 /// The preview: one playlist's entries, as last read.
 #[derive(Debug)]
 struct Preview {
-    /// The playlist it was read for, and the library version then.
-    read: Option<(PlaylistId, u64)>,
+    /// The playlist it was read for, and the versions then.
+    read: Option<(PlaylistId, Stamp)>,
     /// The entries, or why they can't be read.
     entries: Result<Vec<PlaylistEntry>, String>,
     /// Each entry as shown and matched: `Baba O'Riley — The Who`.
@@ -123,7 +155,7 @@ impl Preview {
     fn set(
         &mut self,
         entries: Result<Vec<PlaylistEntry>, String>,
-        read: Option<(PlaylistId, u64)>,
+        read: Option<(PlaylistId, Stamp)>,
     ) {
         let same = matches!((&self.read, &read), (Some((was, _)), Some((now, _))) if was == now);
         let at = self.selected().unwrap_or(0);
@@ -155,7 +187,7 @@ impl Preview {
 pub struct PlaylistsView {
     home: PathBuf,
     rows: Result<Vec<PlaylistInfo>, String>,
-    /// Each playlist's name as listed and matched: an external one's file name.
+    /// Each playlist's name as listed and matched: the file name, outside the directory.
     names: Vec<String>,
     list: ListState,
     find: QuickFind,
@@ -163,8 +195,13 @@ pub struct PlaylistsView {
     focus: Focus,
     /// Whether the preview pane shows (`v`).
     previewing: bool,
-    /// The library version the rows were read at.
-    version: Option<u64>,
+    /// The versions the rows were read at.
+    version: Option<Stamp>,
+    dialog: Option<Dialog>,
+    /// Why the last key did nothing, until the next.
+    notice: Option<String>,
+    /// A playlist just added, for the cursor to go to once it's listed.
+    added: Option<PlaylistId>,
 }
 
 impl PlaylistsView {
@@ -181,7 +218,25 @@ impl PlaylistsView {
             focus: Focus::List,
             previewing: true,
             version: None,
+            dialog: None,
+            notice: None,
+            added: None,
         }
+    }
+
+    /// The dialog's title, while one is open.
+    #[must_use]
+    pub fn dialog(&self) -> Option<&str> {
+        self.dialog.as_ref().map(|dialog| match dialog {
+            Dialog::Rename { dialog, .. } => dialog.title(),
+            Dialog::Remove { dialog, .. } => dialog.title(),
+        })
+    }
+
+    /// The notice at the foot of the list, if there is one.
+    #[must_use]
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
     }
 
     fn infos(&self) -> &[PlaylistInfo] {
@@ -202,20 +257,24 @@ impl PlaylistsView {
             .map(|info| info.id)
     }
 
-    /// The playlists, read again if the library changed, the cursor staying on its playlist.
+    /// The playlists, read again if the library or the playlists changed, the cursor staying on
+    /// its playlist, or going to the one just opened or renamed.
     fn refresh(&mut self, ctx: &ViewCtx<'_>) {
-        if self.version == Some(ctx.library_version) {
+        if self.version == Some(stamp(ctx)) {
             return;
         }
-        self.version = Some(ctx.library_version);
+        self.version = Some(stamp(ctx));
         let selected = self.selected().map(|info| info.id);
         let at = self.list.cursor();
         self.rows = ctx.playlists.list().map_err(|error| error.to_string());
         self.names = self.infos().iter().map(listed_name).collect();
-        let infos = self.infos();
-        let cursor = selected
-            .and_then(|id| infos.iter().position(|info| info.id == id))
-            .unwrap_or(at);
+        let infos = self.rows.as_deref().unwrap_or_default();
+        let position = |id: PlaylistId| infos.iter().position(|info| info.id == id);
+        let added = self.added.and_then(position);
+        let cursor = added.or_else(|| selected.and_then(position)).unwrap_or(at);
+        if added.is_some() {
+            self.added = None;
+        }
         if self.find.is_open() {
             self.find
                 .rows_changed(&findable(&self.names), &mut self.list, Some(cursor));
@@ -231,7 +290,7 @@ impl PlaylistsView {
             self.preview.set(Ok(Vec::new()), None);
             return;
         };
-        let read = (info.id, ctx.library_version);
+        let read = (info.id, stamp(ctx));
         if self.preview.read.as_ref() == Some(&read) {
             return;
         }
@@ -298,7 +357,120 @@ impl PlaylistsView {
                 self.find.close(&mut self.list);
                 None
             }
+            Action::OpenFile => Some(Intent::OpenPicker(PickerRequest {
+                purpose: PickerPurpose::OpenPlaylist,
+                start: None,
+            })),
+            Action::Rename => {
+                self.ask_rename();
+                None
+            }
+            Action::Delete => {
+                self.ask_remove();
+                None
+            }
             _ => return Handled::Ignored,
+        };
+        intent.map_or(Handled::Consumed, Handled::Intent)
+    }
+
+    /// `n`: prompts for the highlighted playlist's new name.
+    fn ask_rename(&mut self) {
+        let Some(info) = self.selected() else {
+            return;
+        };
+        if let Some(problem) = &info.problem {
+            self.notice = Some(format!("Can't rename {}: {problem}", listed_name(info)));
+            return;
+        }
+        let Some(file) = info.file.clone() else {
+            return;
+        };
+        self.dialog = Some(Dialog::Rename {
+            dialog: PromptDialog::new(
+                "Rename playlist",
+                "Name",
+                info.name.clone(),
+                "Its file is renamed too, keeping its extension.",
+                "rename",
+            ),
+            playlist: info.id,
+            file,
+        });
+    }
+
+    /// The rename to ask for, if `name` can be one for `playlist`'s file at `path`: a file name
+    /// not taken by another playlist listed from the same folder. Otherwise the notice says why.
+    fn rename(&mut self, playlist: PlaylistId, path: &Path, name: &str) -> Option<Intent> {
+        let Some(name) = valid_name(name) else {
+            self.notice = Some(format!("\"{}\" can't be a playlist name", name.trim()));
+            return None;
+        };
+        let extension = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("m3u8");
+        let renamed = path.with_file_name(format!("{name}.{extension}"));
+        if renamed == path {
+            return None;
+        }
+        // Only the case changes: the same file on a case-insensitive file system.
+        let same_file = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(name));
+        let taken = self.infos().iter().any(|info| {
+            info.id != playlist
+                && info.file.as_deref().and_then(Path::parent) == path.parent()
+                && info.name == name
+        });
+        if taken && !same_file {
+            self.notice = Some(format!("There's already a playlist called {name}"));
+            return None;
+        }
+        Some(Intent::RenamePlaylist {
+            playlist,
+            name: name.to_owned(),
+        })
+    }
+
+    /// `d`: asks before taking the highlighted playlist off the list. Its file stays.
+    fn ask_remove(&mut self) {
+        let Some(info) = self.selected() else {
+            return;
+        };
+        let mut lines = vec![format!("Remove {} from the list?", listed_name(info))];
+        if let Some(file) = &info.file {
+            let folder = tilde(file.parent().unwrap_or(Path::new("/")), &self.home);
+            lines.push(format!("Its file stays in {folder}."));
+        }
+        self.dialog = Some(Dialog::Remove {
+            dialog: ConfirmDialog::new("Remove playlist?", lines, "remove"),
+            playlist: info.id,
+        });
+    }
+
+    /// A key while a dialog is open: its answer closes it.
+    fn handle_dialog(&mut self, action: Action) -> Handled {
+        let Some(open) = &mut self.dialog else {
+            return Handled::Ignored;
+        };
+        let answer = match open {
+            Dialog::Rename { dialog, .. } => dialog.handle(action),
+            Dialog::Remove { dialog, .. } => dialog.handle(action),
+        };
+        let text = match answer {
+            Answer::Open => return Handled::Consumed,
+            Answer::No => {
+                self.dialog = None;
+                return Handled::Consumed;
+            }
+            Answer::Yes(text) => text,
+        };
+        let intent = match self.dialog.take() {
+            Some(Dialog::Rename { playlist, file, .. }) => self.rename(playlist, &file, &text),
+            Some(Dialog::Remove { playlist, .. }) => Some(Intent::RemovePlaylist(playlist)),
+            None => None,
         };
         intent.map_or(Handled::Consumed, Handled::Intent)
     }
@@ -350,7 +522,20 @@ impl PlaylistsView {
         format!("{}/{}", self.list.cursor() + 1, self.names.len())
     }
 
-    fn render_list(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+    fn render_list(&mut self, frame: &mut Frame<'_>, mut area: Rect, ctx: &ViewCtx<'_>) {
+        if let Some(notice) = &self.notice
+            && area.height > 0
+        {
+            area.height -= 1;
+            let x = area.x.saturating_add(1).min(area.right());
+            let at = Rect::new(x, area.bottom(), area.right() - x, 1);
+            put(
+                frame.buffer_mut(),
+                at,
+                notice,
+                ctx.theme.style(StyleKey::TextError),
+            );
+        }
         if self.names.is_empty() {
             let save = key_label_in(ctx, KeyContext::Queue, Action::SaveQueue);
             let open = key_label_in(ctx, KeyContext::Playlists, Action::OpenFile);
@@ -378,8 +563,8 @@ impl PlaylistsView {
             .collect();
         let find = &self.find;
         let highlights = |row: usize| find.highlights(rows[row].search_text());
-        let mut list =
-            RichList::new(&rows, ctx.theme, ctx.icons).focused(self.focus == Focus::List);
+        let mut list = RichList::new(&rows, ctx.theme, ctx.icons)
+            .focused(self.focus == Focus::List && self.dialog.is_none());
         if let Some(shown) = find.matches() {
             list = list.view(shown).highlights(&highlights);
         }
@@ -484,6 +669,26 @@ fn render_lines(buf: &mut Buffer, area: Rect, lines: &[(String, StyleKey)], ctx:
     }
 }
 
+/// What the foot of the list says when the playlists found at `from` were added: nothing for one
+/// new playlist, where the cursor goes; else how many there were, and how many were new.
+fn added_notice(from: &str, found: usize, new: usize) -> Option<String> {
+    let listed = found - new.min(found);
+    let playlists = |count: usize| count_noun(count as u64, "playlist", "playlists");
+    match (found, new) {
+        (0, _) => Some(format!("No playlists in {from}")),
+        (1, 1) => None,
+        (1, _) => Some(format!("{from} is already listed")),
+        (_, 0) => Some(format!(
+            "No new playlists in {from} ({listed} already listed)"
+        )),
+        _ if listed == 0 => Some(format!("Added {} from {from}", playlists(new))),
+        _ => Some(format!(
+            "Added {} from {from} ({listed} already listed)",
+            playlists(new)
+        )),
+    }
+}
+
 /// A playlist's name as listed: for a file outside the playlist directory its file name, since
 /// it's known by its file.
 fn listed_name(info: &PlaylistInfo) -> String {
@@ -575,7 +780,7 @@ struct PlaylistRow<'a> {
 }
 
 impl PlaylistRow<'_> {
-    /// The second line, in `room` columns, and whether it's a problem: an external playlist's
+    /// The second line, in `room` columns, and whether it's a problem: an outside playlist's
     /// folder, then its tracks (and how many are missing), length and when it changed.
     fn details(&self, icons: &Icons, room: usize) -> (String, bool) {
         let info = self.info;
@@ -728,6 +933,11 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 
 impl Component for PlaylistsView {
     fn context(&self) -> KeyContext {
+        match &self.dialog {
+            Some(Dialog::Rename { dialog, .. }) => return dialog.context(),
+            Some(Dialog::Remove { dialog, .. }) => return dialog.context(),
+            None => {}
+        }
         match self.focus {
             Focus::List if self.find.is_typing() => KeyContext::QuickFindInput,
             Focus::List => KeyContext::Playlists,
@@ -738,6 +948,10 @@ impl Component for PlaylistsView {
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(ctx);
+        self.notice = None;
+        if self.dialog.is_some() {
+            return self.handle_dialog(action);
+        }
         if self.focus == Focus::Preview {
             self.refresh_preview(ctx);
             if self.preview.entries().is_empty() {
@@ -752,6 +966,10 @@ impl Component for PlaylistsView {
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(ctx);
+        if let Some(Dialog::Rename { dialog, .. }) = &mut self.dialog {
+            dialog.key(chord);
+            return Handled::Consumed;
+        }
         match self.focus {
             Focus::List if self.find.is_typing() => {
                 if bound(chord, ctx, KeyContext::Playlists, Action::FocusRight) {
@@ -846,6 +1064,25 @@ impl Component for PlaylistsView {
         }
         if show_preview && let Some(area) = inner.next() {
             self.render_preview(frame, area, ctx);
+        }
+        match &self.dialog {
+            Some(Dialog::Rename { dialog, .. }) => dialog.render(frame, area, ctx),
+            Some(Dialog::Remove { dialog, .. }) => dialog.render(frame, area, ctx),
+            None => {}
+        }
+    }
+
+    fn command(&mut self, command: ViewCommand) {
+        if let ViewCommand::PlaylistsAdded {
+            from,
+            playlists,
+            new,
+        } = command
+        {
+            self.notice = added_notice(&tilde(&from, &self.home), playlists.len(), new);
+            self.added = playlists.first().copied();
+            // Read again when next drawn: a playlist in the directory is listed at once.
+            self.version = None;
         }
     }
 

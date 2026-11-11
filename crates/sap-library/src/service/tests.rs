@@ -198,6 +198,10 @@ fn describe(event: &LibraryEvent) -> String {
             result: Err(error),
         } => format!("finished {}: {error}", source.0),
         LibraryEvent::Changed => "changed".to_owned(),
+        LibraryEvent::PlaylistsAdded { playlists, new, .. } => {
+            let ids: Vec<i64> = playlists.iter().map(|id| id.0).collect();
+            format!("playlists {ids:?} ({new} new)")
+        }
         LibraryEvent::Failed { error } => format!("failed: {error}"),
     }
 }
@@ -579,18 +583,65 @@ fn remembering_a_filter_writes_its_history_without_a_change() {
 }
 
 #[test]
-fn playlists_are_added_once_and_removed() {
+fn playlists_are_added_from_a_file_or_a_folder_once_and_followed_and_removed() {
     let harness = Harness::new();
-    let path = PathBuf::from("/home/u/Downloads/party-mix.m3u");
-    harness.send(LibraryCommand::AddPlaylist(path.clone()));
-    assert_eq!(harness.until(|_| true), ["changed"]);
+    let dir = harness.music.path().join("Playlists");
+    fs::create_dir_all(dir.join("Old/.hidden")).unwrap();
+    for name in [
+        "b.m3u8",
+        "Old/a.M3U",
+        "Old/.hidden/x.m3u",
+        ".dot.m3u",
+        "notes.txt",
+    ] {
+        fs::write(dir.join(name), "#EXTM3U\n").unwrap();
+    }
     let reader = ReadConn::open(&harness.db, Vec::new()).unwrap();
-    let rows = reader.playlists().unwrap();
-    let paths: Vec<_> = rows.iter().map(|row| row.path.clone()).collect();
-    assert_eq!(paths, [Some(path.clone())]);
-    harness.send(LibraryCommand::AddPlaylist(path));
-    harness.send(LibraryCommand::RemovePlaylist(rows[0].id));
+    let paths = || -> Vec<Option<PathBuf>> {
+        reader
+            .playlists()
+            .unwrap()
+            .into_iter()
+            .map(|row| row.path)
+            .collect()
+    };
+    let is_added = |text: &str| text.starts_with("playlists");
+
+    harness.send(LibraryCommand::AddPlaylists(dir.join("b.m3u8")));
+    assert_eq!(
+        harness.until(is_added),
+        ["changed", "playlists [1] (1 new)"]
+    );
+    harness.send(LibraryCommand::AddPlaylists(dir.clone()));
+    assert_eq!(
+        harness.until(is_added),
+        ["changed", "playlists [1, 2] (1 new)"],
+        "in natural order by path, the one listed skipped"
+    );
+    assert_eq!(
+        paths(),
+        [Some(dir.join("b.m3u8")), Some(dir.join("Old/a.M3U"))],
+        "hidden files and folders, and other files, are left out"
+    );
+    harness.send(LibraryCommand::AddPlaylists(dir.clone()));
+    assert_eq!(
+        harness.until(is_added),
+        ["playlists [1, 2] (0 new)"],
+        "nothing changed"
+    );
+
+    let renamed = dir.join("c.m3u8");
+    harness.send(LibraryCommand::MovePlaylist {
+        playlist: PlaylistId(1),
+        path: renamed.clone(),
+    });
+    assert_eq!(harness.until(|_| true), ["changed"]);
+    assert_eq!(paths(), [Some(renamed), Some(dir.join("Old/a.M3U"))]);
+
+    harness.send(LibraryCommand::RemovePlaylist(PlaylistId(1)));
+    harness.send(LibraryCommand::RemovePlaylist(PlaylistId(2)));
     assert_eq!(harness.until(|_| true), ["changed"]);
     assert_eq!(harness.until(|_| true), ["changed"]);
-    assert_eq!(reader.playlists().unwrap(), []);
+    assert_eq!(paths(), []);
+    assert!(dir.join("b.m3u8").is_file(), "files stay");
 }

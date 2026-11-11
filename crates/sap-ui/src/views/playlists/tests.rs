@@ -386,3 +386,181 @@ fn the_tab_bar_counts_the_playlists() {
     draw(&mut view, &empty, 100, 10);
     assert_eq!(view.status(&empty.ctx()), None);
 }
+
+fn notice(view: &PlaylistsView) -> Option<&str> {
+    view.notice()
+}
+
+#[test]
+fn o_opens_the_picker_and_the_cursor_goes_to_what_was_added() {
+    let mut world = mockup();
+    let mut view = PlaylistsView::new(home());
+    draw(&mut view, &world, 100, 10);
+    assert_eq!(
+        act(&mut view, &world, Action::OpenFile),
+        Handled::Intent(Intent::OpenPicker(PickerRequest {
+            purpose: PickerPurpose::OpenPlaylist,
+            start: None,
+        }))
+    );
+    // The library lists it, then says what it added.
+    let mut new = info("new", 3, 10, DAY, &world);
+    new.file = Some(PathBuf::from("/home/u/Downloads/new.m3u"));
+    new.elsewhere = true;
+    let added = new.id;
+    world.playlists.playlists.push((new, entries(&[], 3)));
+    world.library_version += 1;
+    view.command(ViewCommand::PlaylistsAdded {
+        from: PathBuf::from("/home/u/Downloads/new.m3u"),
+        playlists: vec![added],
+        new: 1,
+    });
+    draw(&mut view, &world, 100, 10);
+    assert_eq!(view.selected().map(|info| info.id), Some(added));
+    assert_eq!(notice(&view), None, "one new playlist needs no notice");
+}
+
+#[test]
+fn opening_a_folder_says_how_many_were_added() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    let mut added = |found: usize, new: usize| {
+        view.command(ViewCommand::PlaylistsAdded {
+            from: PathBuf::from("/home/u/Music"),
+            playlists: (0..found).map(|index| id(&world, index)).collect(),
+            new,
+        });
+        draw(&mut view, &world, 100, 10);
+        (
+            view.notice().map(str::to_owned),
+            view.selected().map(|info| info.id),
+        )
+    };
+    assert_eq!(
+        added(3, 3),
+        (
+            Some("Added 3 playlists from ~/Music".to_owned()),
+            Some(id(&world, 0))
+        )
+    );
+    assert_eq!(
+        added(3, 1).0.as_deref(),
+        Some("Added 1 playlist from ~/Music (2 already listed)")
+    );
+    assert_eq!(
+        added(2, 0).0.as_deref(),
+        Some("No new playlists in ~/Music (2 already listed)")
+    );
+    assert_eq!(added(1, 0).0.as_deref(), Some("~/Music is already listed"));
+    assert_eq!(added(0, 0).0.as_deref(), Some("No playlists in ~/Music"));
+}
+
+#[test]
+fn n_renames_the_playlist_and_the_cursor_follows_it() {
+    let mut world = mockup();
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Rename);
+    assert_eq!(view.dialog(), Some("Rename playlist"));
+    assert_eq!(view.context(), KeyContext::Prompt);
+    let prompt = draw(&mut view, &world, 100, 12);
+    act(&mut view, &world, Action::ClearLine);
+    type_in(&mut view, &world, " Summer ");
+    assert_eq!(
+        act(&mut view, &world, Action::Submit),
+        Handled::Intent(Intent::RenamePlaylist {
+            playlist: id(&world, 1),
+            name: "Summer".to_owned(),
+        })
+    );
+    assert_eq!(view.dialog(), None);
+    // The app renames the file, and the library's row follows it.
+    let (info, _) = &mut world.playlists.playlists[1];
+    info.name = "Summer".to_owned();
+    info.file = Some(PathBuf::from("/home/u/Music/Playlists/Summer.m3u8"));
+    let summer = world.playlists.playlists.remove(1);
+    world.playlists.playlists.insert(2, summer);
+    world.library_version += 1;
+    draw(&mut view, &world, 100, 12);
+    assert_eq!(
+        view.selected().map(|info| info.name.as_str()),
+        Some("Summer"),
+        "the cursor stays on it, by its id"
+    );
+    insta::assert_snapshot!(prompt);
+}
+
+#[test]
+fn a_rename_that_cannot_be_done_says_why() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    let rename_to = |view: &mut PlaylistsView, name: &str| {
+        act(view, &world, Action::Rename);
+        act(view, &world, Action::ClearLine);
+        type_in(view, &world, name);
+        act(view, &world, Action::Submit)
+    };
+    act(&mut view, &world, Action::Down);
+    assert_eq!(rename_to(&mut view, "AC/DC"), Handled::Consumed);
+    assert_eq!(notice(&view), Some("\"AC/DC\" can't be a playlist name"));
+    assert_eq!(rename_to(&mut view, "Running"), Handled::Consumed);
+    assert_eq!(
+        notice(&view),
+        Some("There's already a playlist called Running")
+    );
+    let screen = draw(&mut view, &world, 100, 8);
+    act(&mut view, &world, Action::Down);
+    assert_eq!(notice(&view), None, "until the next key");
+    act(&mut view, &world, Action::Up);
+    assert_eq!(
+        rename_to(&mut view, "Road Trip Classics"),
+        Handled::Consumed,
+        "the same name: nothing to do"
+    );
+    assert_eq!(notice(&view), None);
+    assert_eq!(
+        rename_to(&mut view, "road trip classics"),
+        Handled::Intent(Intent::RenamePlaylist {
+            playlist: id(&world, 1),
+            name: "road trip classics".to_owned(),
+        }),
+        "only the case changes"
+    );
+    act(&mut view, &world, Action::Rename);
+    act(&mut view, &world, Action::Back);
+    assert_eq!(view.dialog(), None, "Esc cancels");
+    insta::assert_snapshot!(screen);
+}
+
+#[test]
+fn a_playlist_that_is_not_found_cannot_be_renamed() {
+    let mut world = World::new();
+    let mut lost = info("lost", 0, 0, DAY, &world);
+    lost.problem = Some("not found".to_owned());
+    world.playlists.playlists = vec![(lost, Vec::new())];
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Rename);
+    assert_eq!(view.dialog(), None);
+    assert_eq!(notice(&view), Some("Can't rename lost: not found"));
+}
+
+#[test]
+fn d_takes_a_playlist_off_the_list_and_only_y_does() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Bottom);
+    act(&mut view, &world, Action::Delete);
+    assert_eq!(view.dialog(), Some("Remove playlist?"));
+    assert_eq!(view.context(), KeyContext::Confirm);
+    let dialog = draw(&mut view, &world, 100, 14);
+    assert_eq!(act(&mut view, &world, Action::Activate), Handled::Consumed);
+    assert_eq!(view.dialog(), Some("Remove playlist?"), "⏎ does nothing");
+    act(&mut view, &world, Action::Cancel);
+    assert_eq!(view.dialog(), None);
+    act(&mut view, &world, Action::Delete);
+    assert_eq!(
+        act(&mut view, &world, Action::Confirm),
+        Handled::Intent(Intent::RemovePlaylist(id(&world, 3)))
+    );
+    insta::assert_snapshot!(dialog);
+}

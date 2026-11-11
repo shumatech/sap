@@ -12,6 +12,7 @@ mod executor;
 mod library;
 mod playback;
 mod player;
+mod playlists;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -24,7 +25,7 @@ use ratatui::Frame;
 use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
 use sap_core::model::Track;
-use sap_core::ports::{Clock, LibraryRead, PlaylistRead};
+use sap_core::ports::{Clock, LibraryRead};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::PlayerStatus;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
@@ -41,6 +42,7 @@ pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, disp
 pub use library::LibraryControl;
 pub use playback::PlaybackController;
 pub use player::Player;
+pub use playlists::Playlists;
 pub use settings::Settings;
 
 /// Something for the app to act on.
@@ -157,6 +159,8 @@ pub struct AppState {
     pub quit: bool,
     /// Goes up each time the library changes (`ViewCtx::library_version`).
     pub library_version: u64,
+    /// Goes up each time a playlist is written or renamed (`ViewCtx::playlists_version`).
+    pub playlists_version: u64,
     /// The scans under way, from the library service's events.
     pub scans: Vec<Scan>,
 }
@@ -169,8 +173,8 @@ pub struct Services {
     pub library: Box<dyn LibraryRead>,
     /// The library service, for changes.
     pub library_control: Arc<dyn LibraryControl>,
-    /// The playlists, read on the UI thread.
-    pub playlists: Box<dyn PlaylistRead>,
+    /// The playlists, read and written on the UI thread.
+    pub playlists: Box<dyn Playlists>,
     /// The time, for the views' waits.
     pub clock: Arc<dyn Clock>,
 }
@@ -185,6 +189,7 @@ macro_rules! view_ctx {
             library: $app.library.as_ref(),
             library_version: $app.state.library_version,
             playlists: $app.playlists.as_ref(),
+            playlists_version: $app.state.playlists_version,
             theme: &$app.theme,
             icons: &$app.icons,
             keymap: &$app.keymap,
@@ -204,7 +209,7 @@ pub struct App {
     executor: IntentExecutor,
     player: Arc<dyn Player>,
     library: Box<dyn LibraryRead>,
-    playlists: Box<dyn PlaylistRead>,
+    playlists: Box<dyn Playlists>,
     clock: Arc<dyn Clock>,
     keymap: Keymap,
     theme: Theme,
@@ -343,7 +348,7 @@ impl App {
     }
 
     /// Keeps [`AppState::scans`] up to date (a scan's name is the source's, read when it
-    /// starts), tells Sources what was added or refused, and has artwork looked up again when
+    /// starts), tells Sources what was added or refused and Playlists what was listed, and has artwork looked up again when
     /// the library's may have changed: after a scan, and when sources are removed or merged,
     /// which also frees their album ids for others.
     fn follow_library(&mut self, event: LibraryEvent) -> Vec<Effect> {
@@ -403,6 +408,18 @@ impl App {
                     },
                 );
             }
+            LibraryEvent::PlaylistsAdded {
+                from,
+                playlists,
+                new,
+            } => self.screen.command(
+                ManagerMode::Playlists,
+                ViewCommand::PlaylistsAdded {
+                    from,
+                    playlists,
+                    new,
+                },
+            ),
             LibraryEvent::Changed => {}
         }
         Vec::new()

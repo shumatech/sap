@@ -255,6 +255,15 @@ pub enum Intent {
         /// The track to start with.
         from: Option<TrackId>,
     },
+    /// Rename a playlist's file, keeping its folder and extension.
+    RenamePlaylist {
+        /// The playlist.
+        playlist: PlaylistId,
+        /// Its new name, without the extension.
+        name: String,
+    },
+    /// Take a playlist off the list. Its file stays.
+    RemovePlaylist(PlaylistId),
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
         /// The playlist.

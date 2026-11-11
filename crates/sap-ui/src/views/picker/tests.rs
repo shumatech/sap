@@ -78,7 +78,7 @@ fn names(picker: &FilePickerView) -> Vec<String> {
         .entries
         .iter()
         .map(|entry| match entry {
-            Entry::Here => "./".to_owned(),
+            Entry::Here { .. } => "./".to_owned(),
             Entry::Parent => "../".to_owned(),
             Entry::Dir { name, .. } => format!("{name}/"),
             Entry::File { name, .. } => name.clone(),
@@ -151,6 +151,7 @@ fn opening_a_playlist_lists_directories_then_playlists() {
     assert_eq!(
         names(&picker),
         [
+            "./",
             "../",
             "Archive/",
             "LOUD.M3U",
@@ -247,6 +248,26 @@ fn enter_picks_a_playlist_and_goes_into_directories() {
     assert_eq!(
         picker.take_outcome(),
         Some(PickerOutcome::Picked(home.path("Downloads/workout.m3u")))
+    );
+}
+
+#[test]
+fn opening_playlists_can_pick_a_whole_folder() {
+    let home = Home::new();
+    let mut picker = home.picker(PickerPurpose::OpenPlaylist, Some("Downloads"));
+    assert_eq!(
+        picker.selected(),
+        Some(&Entry::Dir {
+            name: "Archive".to_owned(),
+            path: home.path("Downloads/Archive"),
+        }),
+        "the cursor starts past ./"
+    );
+    act(&mut picker, &[Action::Top]);
+    act(&mut picker, &[Action::Activate]);
+    assert_eq!(
+        picker.take_outcome(),
+        Some(PickerOutcome::Picked(home.path("Downloads")))
     );
 }
 

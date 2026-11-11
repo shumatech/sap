@@ -21,6 +21,7 @@ use sap_core::model::{PlaylistId, SourceId, SourceRow};
 use sap_core::ports::{CancelToken, LibraryRead as _, SourceError, SourceProvider};
 
 use crate::db::{DbError, LibraryDb, columns};
+use crate::playlists::playlist_files;
 use crate::read::ReadConn;
 use crate::scanner::{ScanError, ScanMode, ScanProgress, ScanReport, Scanner};
 use crate::sources::{self, FOLDER_KIND, Placement, place_folder};
@@ -60,8 +61,17 @@ pub enum LibraryCommand {
     /// Remembers a filter the Library used (`filter_history`). Not a library change: no
     /// [`LibraryEvent::Changed`] follows.
     RememberFilter(String),
-    /// Lists the playlist file at this path, wherever it is (DESIGN.md §3.8).
-    AddPlaylist(PathBuf),
+    /// Lists the playlist file at this path, wherever it is, or every playlist file in this
+    /// folder and its subfolders, skipping those already listed (DESIGN.md §3.8).
+    /// [`LibraryEvent::PlaylistsAdded`] says what was found.
+    AddPlaylists(PathBuf),
+    /// A playlist's file was renamed: its row follows it.
+    MovePlaylist {
+        /// The playlist.
+        playlist: PlaylistId,
+        /// Its file's new path.
+        path: PathBuf,
+    },
     /// Takes a playlist off the list. Its file stays.
     RemovePlaylist(PlaylistId),
     /// Cancels the running scan and those queued. [`LibraryHandle::cancel`] also stops the
@@ -146,6 +156,16 @@ pub enum LibraryEvent {
     },
     /// The library changed: views query it again.
     Changed,
+    /// The playlists found at `from` are listed, after the [`LibraryEvent::Changed`] that lists
+    /// them.
+    PlaylistsAdded {
+        /// The file or folder asked for.
+        from: PathBuf,
+        /// The playlists found there, in natural order by path.
+        playlists: Vec<PlaylistId>,
+        /// How many weren't listed before.
+        new: usize,
+    },
     /// A command couldn't be carried out.
     Failed {
         /// What went wrong.
@@ -442,13 +462,11 @@ impl Worker {
                     self.fail("remember the filter", &error);
                 }
             }
-            LibraryCommand::AddPlaylist(path) => {
-                let add = |write: &crate::WriteConn<'_>| {
-                    write.add_playlist_file(&path, SystemTime::now()).map(drop)
-                };
-                match self.change(add) {
+            LibraryCommand::AddPlaylists(path) => self.add_playlists(path),
+            LibraryCommand::MovePlaylist { playlist, path } => {
+                match self.change(|write| write.move_playlist_file(playlist, &path)) {
                     Ok(()) => self.emit(LibraryEvent::Changed),
-                    Err(error) => self.fail("add the playlist", &error),
+                    Err(error) => self.fail("follow the renamed playlist", &error),
                 }
             }
             LibraryCommand::RemovePlaylist(playlist) => {
@@ -474,6 +492,36 @@ impl Worker {
         let write = self.conn.write()?;
         change(&write)?;
         write.commit()
+    }
+
+    /// Lists the playlist file at `path`, or those under the folder at `path`.
+    fn add_playlists(&mut self, path: PathBuf) {
+        let files = if path.is_dir() {
+            playlist_files(&path)
+        } else {
+            vec![path.clone()]
+        };
+        let now = SystemTime::now();
+        let mut added = Vec::with_capacity(files.len());
+        let add = |write: &crate::WriteConn<'_>| {
+            for file in &files {
+                added.push(write.add_playlist_file(file, now)?);
+            }
+            Ok(())
+        };
+        if let Err(error) = self.change(add) {
+            self.fail("add the playlists", &error);
+            return;
+        }
+        let new = added.iter().filter(|(_, new)| *new).count();
+        if new > 0 {
+            self.emit(LibraryEvent::Changed);
+        }
+        self.emit(LibraryEvent::PlaylistsAdded {
+            from: path,
+            playlists: added.into_iter().map(|(id, _)| id).collect(),
+            new,
+        });
     }
 
     fn sources(&self) -> Result<Vec<SourceRow>, sap_core::ports::LibraryError> {

@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use sap_core::model::SourceId;
+use sap_core::model::{PlaylistId, SourceId};
 use sap_core::ports::{LibraryRead, PlaylistRead};
 use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
@@ -69,6 +69,16 @@ pub enum ViewCommand {
     },
     /// Sources: the library service added this source. The cursor goes to it.
     SourceAdded(SourceId),
+    /// Playlists: the library listed the playlists found at `from` (a file, or a folder and its
+    /// subfolders). The cursor goes to the first.
+    PlaylistsAdded {
+        /// The file or folder opened.
+        from: PathBuf,
+        /// The playlists found there, listed now if they weren't already.
+        playlists: Vec<PlaylistId>,
+        /// How many weren't listed before.
+        new: usize,
+    },
 }
 
 /// The UI settings and state the app keeps (preferences and session), read by the screen.
@@ -109,6 +119,9 @@ pub struct ViewCtx<'a> {
     pub library_version: u64,
     /// The playlists.
     pub playlists: &'a dyn PlaylistRead,
+    /// Goes up each time sap writes or renames a playlist, so the Playlists view reads them
+    /// again.
+    pub playlists_version: u64,
     /// The theme.
     pub theme: &'a Theme,
     /// The icons.

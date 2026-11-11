@@ -1,0 +1,37 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: dialog
+---
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ summer-mix ───────────────────────────────┐│
+│┃ Late Night Ambient                                  ┃│  1  Song 1 — Various                      ││
+│┃     24 tracks · 1h 42m · modified 3 days ago        ┃│  2  Song 2 — Various                      ││
+│┃ Road Trip Classic┏ Remove playlist? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓                  ││
+│┃     38 tracks · 2┃                                                            ┃                  ││
+│┃ Running          ┃  Remove summer-mix.m3u from the list?                      ┃                  ││
+│┃     61 tracks · 4┃  Its file stays in ~/Downloads.                            ┃                  ││
+│┃▸↗ summer-mix.m3u ┃                                                            ┃                  ││
+│┃     ~/Downloads ·┃                y remove      n / Esc cancel                ┃                  ││
+│┃                  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛                  ││
+│┃                                                     ┃│ 10  Song 10 — Various                     ││
+│┃                                                     ┃│ 11  Song 11 — Various                     ││
+│┃                                                     ┃│     … 6 more                              ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4/4 ━┛└─────────────────────────────── 17 tracks ─┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddcccccccccccccccccccccccccccccccc│
+│a.....................................................ac.cc........................................c│
+│a.....cccccccccccccccccccccccccccccccccccccccc........ac.cc........................................c│
+│a..................abbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..................c│
+│a.....ccccccccccccca............................................................a..................c│
+│a..................a............................................................a..................c│
+│a.....ccccccccccccca............................................................a..................c│
+│aaaaaaaaaaaaaaaaaaaa............................................................a..................c│
+│a.aaaaeeeeeeeeeeeeea............................................................a..................c│
+│a..................aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..................c│
+│a.....................................................ac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.....................................................ac.....cccccccc..............................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Cyan, dim

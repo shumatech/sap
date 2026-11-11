@@ -228,6 +228,18 @@ fn path_line(path: &Path, dir: &Path, style: PathStyle) -> String {
     text
 }
 
+/// `name`, trimmed, if it can be a playlist's file name (without its extension): not empty,
+/// not hidden, and without `/` (or, on Windows, the characters it refuses).
+#[must_use]
+pub fn valid_name(name: &str) -> Option<&str> {
+    let trimmed = name.trim();
+    let bad = trimmed.is_empty()
+        || trimmed.starts_with('.')
+        || trimmed.contains(['/', '\0'])
+        || (cfg!(windows) && trimmed.contains(['\\', ':', '*', '?', '"', '<', '>', '|']));
+    (!bad).then_some(trimmed)
+}
+
 /// Line breaks become spaces, so `#EXTINF` titles and URIs stay on their line.
 fn one_line(text: &str) -> String {
     text.replace(['\r', '\n'], " ")

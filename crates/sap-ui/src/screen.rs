@@ -343,10 +343,10 @@ impl Screen {
             .map(|picker| picker.purpose().label());
         let home = self.places.home.clone();
         let shown = self.shown(ctx.ui.mode);
+        // The view first: drawing reads what changed, which its status then counts.
+        shown.render(frame, manager, ctx);
         let status = shown.status(ctx);
         render_tabs(frame, tabs, crumb, status.as_deref(), &home, ctx);
-        let shown = self.shown(ctx.ui.mode);
-        shown.render(frame, manager, ctx);
         let help = arranged.help.then(|| shown.help(ctx));
         render_player(frame, player, arranged.layout, ctx);
         if let Some(help) = help {

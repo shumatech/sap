@@ -1,0 +1,33 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: prompt
+---
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip Classics ───────────────────────┐│
+│┃ Late Night Ambient                                  ┃│  1  Baba O'Riley — The Who                ││
+│┃     24 tracks · 1┏ Rename playlist ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓eetwood Mac       ││
+│┃▸Road Trip Classic┃                                                            ┃agles             ││
+│┃     38 tracks · 2┃  Name ▏Road Trip Classics                                  ┃                  ││
+│┃ Running          ┃  Its file is renamed too, keeping its extension.           ┃in                ││
+│┃     61 tracks · 4┃                                                            ┃Springsteen       ││
+│┃ ↗ summer-mix.m3u ┃                  ⏎ rename      Esc cancel                  ┃— Boston          ││
+│┃     ~/Downloads ·┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ackson Browne     ││
+│┃                                                     ┃│  9  Song 9 — Various                      ││
+│┃                                                     ┃│     … 29 more                             ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4 ━┛└─────────────────────────────── 38 tracks ─┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddddddcccccccccccccccccccccccc│
+│a.....................................................ac.cc........................................c│
+│a.....cccccccccccccabbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..................c│
+│aaaaaaaaaaaaaaaaaaaa............................................................a..................c│
+│a.aaaaeeeeeeeeeeeeea..bbbbbb....................................................a..................c│
+│a..................a..ccccccccccccccccccccccccccccccccccccccccccccccc...........a..................c│
+│a.....ccccccccccccca............................................................a..................c│
+│a..................a............................................................a..................c│
+│a.....cccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..................c│
+│a.....................................................ac.cc........................................c│
+│a.....................................................ac.....ccccccccc.............................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Cyan, dim

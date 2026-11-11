@@ -27,6 +27,7 @@ use sap_ui::widgets::PlayerLayout;
 use super::library::LibraryControl;
 use super::playback::PlaybackController;
 use super::player::Player;
+use super::playlists::Playlists;
 use super::{AppState, Effect};
 use crate::config::Config;
 
@@ -216,7 +217,7 @@ impl IntentExecutor {
         &mut self,
         intent: Intent,
         library: &dyn LibraryRead,
-        playlists: &dyn PlaylistRead,
+        playlists: &dyn Playlists,
         state: &mut AppState,
     ) -> Vec<Effect> {
         match intent {
@@ -291,6 +292,17 @@ impl IntentExecutor {
                 self.play(entry, state);
                 Vec::new()
             }
+            Intent::Picked {
+                purpose: PickerPurpose::OpenPlaylist,
+                ..
+            }
+            | Intent::RenamePlaylist { .. }
+            | Intent::RemovePlaylist(_)
+            | Intent::EnqueuePlaylist { .. }
+            | Intent::PlayPlaylist { .. } => {
+                self.playlist_intent(intent, playlists, state);
+                Vec::new()
+            }
             Intent::Picked { .. }
             | Intent::OpenPicker(_)
             | Intent::Browse(_)
@@ -306,23 +318,27 @@ impl IntentExecutor {
                 self.library_intent(intent, library, state);
                 Vec::new()
             }
-            Intent::EnqueuePlaylist { .. } | Intent::PlayPlaylist { .. } => {
-                self.playlist_intent(&intent, playlists, state);
-                Vec::new()
-            }
         }
     }
 
-    /// The intents that take tracks from a playlist.
-    fn playlist_intent(
-        &mut self,
-        intent: &Intent,
-        playlists: &dyn PlaylistRead,
-        state: &mut AppState,
-    ) {
-        let (playlist, at, play, from) = match *intent {
+    /// The intents for playlists: opening, renaming and removing them, and loading their
+    /// tracks.
+    fn playlist_intent(&mut self, intent: Intent, playlists: &dyn Playlists, state: &mut AppState) {
+        let (playlist, at, play, from) = match intent {
             Intent::EnqueuePlaylist { playlist, at } => (playlist, at, false, None),
             Intent::PlayPlaylist { playlist, at, from } => (playlist, at, true, from),
+            Intent::Picked { path, .. } => {
+                self.library.send(LibraryCommand::AddPlaylists(path));
+                return;
+            }
+            Intent::RenamePlaylist { playlist, name } => {
+                self.rename_playlist(playlist, &name, playlists, state);
+                return;
+            }
+            Intent::RemovePlaylist(playlist) => {
+                self.library.send(LibraryCommand::RemovePlaylist(playlist));
+                return;
+            }
             _ => return,
         };
         match self.enqueue_playlist(playlist, at, playlists, state) {
@@ -344,6 +360,25 @@ impl IntentExecutor {
         }
     }
 
+    /// Renames `playlist`'s file to `name`; its row follows it.
+    fn rename_playlist(
+        &self,
+        playlist: PlaylistId,
+        name: &str,
+        playlists: &dyn Playlists,
+        state: &mut AppState,
+    ) {
+        match playlists.rename(playlist, name) {
+            Ok(path) => {
+                self.library
+                    .send(LibraryCommand::MovePlaylist { playlist, path });
+                state.playlists_version += 1;
+            }
+            // Toasts arrive with step 39.
+            Err(error) => tracing::warn!(%playlist, "can't rename the playlist: {error}"),
+        }
+    }
+
     /// The intents that go to the library, or take tracks from it.
     fn library_intent(&mut self, intent: Intent, library: &dyn LibraryRead, state: &mut AppState) {
         match intent {
@@ -355,13 +390,6 @@ impl IntentExecutor {
                     spec: SourceSpec::Folder(path),
                     merge: false,
                 });
-            }
-            Intent::Picked {
-                purpose: PickerPurpose::OpenPlaylist,
-                path,
-            } => {
-                // Opening playlists arrives with step 37.
-                tracing::info!(path = %path.display(), "a playlist was picked");
             }
             Intent::RememberFilter(query) => {
                 self.library.send(LibraryCommand::RememberFilter(query));

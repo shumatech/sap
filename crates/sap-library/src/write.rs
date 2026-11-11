@@ -348,23 +348,41 @@ impl WriteConn<'_> {
     }
 
     /// Lists the playlist file at `path`, wherever it is. Adding it again changes nothing.
-    /// Returns its id.
+    /// Returns its id, and whether it's new to the list.
     ///
     /// # Errors
     ///
     /// SQLite fails, or `path` isn't UTF-8.
-    pub fn add_playlist_file(&self, path: &Path, at: SystemTime) -> Result<PlaylistId, DbError> {
+    pub fn add_playlist_file(
+        &self,
+        path: &Path,
+        at: SystemTime,
+    ) -> Result<(PlaylistId, bool), DbError> {
         let text = columns::path_text(path)?;
-        self.tx.execute(
+        let inserted = self.tx.execute(
             "INSERT INTO playlists (kind, path, added_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT (path) DO NOTHING",
             params![PLAYLIST_FILE, text, columns::time_ns(at)],
         )?;
-        Ok(PlaylistId(self.tx.query_row(
-            "SELECT id FROM playlists WHERE path = ?1",
-            [text],
-            |row| row.get(0),
-        )?))
+        let id = self
+            .tx
+            .query_row("SELECT id FROM playlists WHERE path = ?1", [text], |row| {
+                row.get(0)
+            })?;
+        Ok((PlaylistId(id), inserted > 0))
+    }
+
+    /// Points the playlist `playlist` at its file's new path, after a rename.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails (another row has that path), or `path` isn't UTF-8.
+    pub fn move_playlist_file(&self, playlist: PlaylistId, path: &Path) -> Result<(), DbError> {
+        self.tx.execute(
+            "UPDATE playlists SET path = ?2 WHERE id = ?1",
+            params![playlist.0, columns::path_text(path)?],
+        )?;
+        Ok(())
     }
 
     /// Takes a playlist off the list. Its file, if it has one, stays.

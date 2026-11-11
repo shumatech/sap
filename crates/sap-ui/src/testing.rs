@@ -522,6 +522,7 @@ pub(crate) struct World {
     pub(crate) library: FakeLibrary,
     pub(crate) library_version: u64,
     pub(crate) playlists: FakePlaylists,
+    pub(crate) playlists_version: u64,
     /// The time views see.
     pub(crate) now: Instant,
     /// The date and time views see.
@@ -542,6 +543,7 @@ impl World {
             library: FakeLibrary::default(),
             library_version: 0,
             playlists: FakePlaylists::default(),
+            playlists_version: 0,
             now: Instant::now(),
             wall: SystemTime::UNIX_EPOCH + Duration::from_hours(500_000),
             scans: Vec::new(),
@@ -605,6 +607,7 @@ impl World {
             library: &self.library,
             library_version: self.library_version,
             playlists: &self.playlists,
+            playlists_version: self.playlists_version,
             theme: &self.theme,
             icons: &self.icons,
             keymap: &self.keymap,

@@ -32,7 +32,7 @@ use sap_core::model::{
 };
 use sap_core::playlist::{self, M3u, M3uEntry, PathStyle, Target};
 use sap_core::ports::{Browse, LibraryError, LibraryRead as _, PlaylistRead, TrackSet};
-use sap_core::text::SortKey;
+use sap_core::text::{SortKey, natural_cmp};
 
 use crate::read::{PLAYLIST_FILE, PlaylistRow, ReadConn};
 use crate::tags::TagReader;
@@ -297,7 +297,11 @@ impl PlaylistStore {
     }
 
     /// The file of `playlist`, a row of the library's `playlists`.
-    fn file(&self, playlist: PlaylistId) -> Result<PathBuf, LibraryError> {
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read, or the playlist isn't listed or has no file.
+    pub fn file(&self, playlist: PlaylistId) -> Result<PathBuf, LibraryError> {
         let row = self.library.playlist(playlist).map_err(LibraryError::new)?;
         match row {
             Some(PlaylistRow {
@@ -437,16 +441,50 @@ fn entry(track: &Track) -> M3uEntry {
 
 /// `name`, trimmed, if it can be a playlist's file name.
 fn valid_name(name: &str) -> Result<&str, PlaylistError> {
-    let trimmed = name.trim();
-    let bad = trimmed.is_empty()
-        || trimmed.starts_with('.')
-        || trimmed.contains(['/', '\0'])
-        || (cfg!(windows) && trimmed.contains(['\\', ':', '*', '?', '"', '<', '>', '|']));
-    if bad {
-        Err(PlaylistError::BadName(name.to_owned()))
-    } else {
-        Ok(trimmed)
+    playlist::valid_name(name).ok_or_else(|| PlaylistError::BadName(name.to_owned()))
+}
+
+/// The playlist files (`.m3u`, `.m3u8`) in `dir` and its subfolders, in natural order by path.
+/// Hidden entries are skipped, and links to folders aren't followed, so a loop can't trap it. A
+/// folder that can't be read is skipped.
+#[must_use]
+pub fn playlist_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let listing = match fs::read_dir(&dir) {
+            Ok(listing) => listing,
+            Err(error) => {
+                tracing::debug!(dir = %dir.display(), %error, "can't look for playlists");
+                continue;
+            }
+        };
+        for entry in listing.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() {
+                pending.push(path);
+            } else if is_playlist(&path) && path.is_file() {
+                found.push(path);
+            }
+        }
     }
+    found.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+    found
+}
+
+/// Whether `path` is named as a playlist file: `.m3u` or `.m3u8`, in any case.
+fn is_playlist(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("m3u") || extension.eq_ignore_ascii_case("m3u8")
+        })
 }
 
 /// A playlist's name: its file name without the extension.

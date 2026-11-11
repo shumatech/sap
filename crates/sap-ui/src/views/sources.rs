@@ -604,7 +604,7 @@ impl Component for SourcesView {
                 self.version = None;
                 return;
             }
-            ViewCommand::Filter(_) => return,
+            ViewCommand::Filter(_) | ViewCommand::PlaylistsAdded { .. } => return,
         };
         let shown = tilde(&path, &self.places.home);
         match merge {
