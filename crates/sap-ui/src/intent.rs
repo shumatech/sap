@@ -255,4 +255,22 @@ pub enum Intent {
         /// The track to start with.
         from: Option<TrackId>,
     },
+    /// Add a playlist's tracks to the queue, undoably.
+    EnqueuePlaylist {
+        /// The playlist file.
+        path: PathBuf,
+        /// Where they go.
+        at: Where,
+    },
+    /// Add a playlist's tracks to the queue, undoably, and play them: from the entry at `from`
+    /// (its index in the playlist) if it's given, or the next after it that could be queued,
+    /// else from the first.
+    PlayPlaylist {
+        /// The playlist file.
+        path: PathBuf,
+        /// Where they go.
+        at: Where,
+        /// The entry to start with.
+        from: Option<usize>,
+    },
 }

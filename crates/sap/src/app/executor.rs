@@ -10,8 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
-use sap_core::model::TrackId;
-use sap_core::ports::{LibraryError, LibraryRead};
+use std::path::Path;
+
+use sap_core::model::{Track, TrackId};
+use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
 use sap_library::scanner::ScanMode;
@@ -169,24 +171,53 @@ impl IntentExecutor {
             return Ok(Vec::new());
         }
         let ids: Vec<Option<TrackId>> = read.iter().map(|track| track.id).collect();
-        let read = read.into_iter().map(Arc::new).collect();
-        let op = match at {
-            Where::End => QueueOp::Append(read),
-            Where::Start => QueueOp::Prepend(read),
-            Where::Next => QueueOp::InsertNext(read),
-            Where::Replace => QueueOp::Replace(read),
-        };
-        let entries = state.queue.apply(op);
-        self.playback.refresh_next(&state.queue, state.ui.repeat);
+        let entries = self.add(read, at, state);
         Ok(entries.into_iter().zip(ids).collect())
     }
 
-    /// Carries out `intent`, reading tracks from `library`, and returns what the terminal has
-    /// to do.
+    /// Adds the playlist at `path`, read from `playlists`, to the queue at `at`. The answer is
+    /// the entries added, each with the index in the playlist of the entry it came from.
+    fn enqueue_playlist(
+        &mut self,
+        path: &Path,
+        at: Where,
+        playlists: &dyn PlaylistRead,
+        state: &mut AppState,
+    ) -> Result<Vec<(usize, EntryId)>, LibraryError> {
+        let (indices, tracks): (Vec<usize>, Vec<Track>) = playlists
+            .tracks(path)?
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, track)| Some((index, track?)))
+            .unzip();
+        if tracks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let entries = self.add(tracks, at, state);
+        Ok(indices.into_iter().zip(entries).collect())
+    }
+
+    /// Adds `tracks` to the queue at `at`, undoably.
+    fn add(&mut self, tracks: Vec<Track>, at: Where, state: &mut AppState) -> Vec<EntryId> {
+        let tracks = tracks.into_iter().map(Arc::new).collect();
+        let op = match at {
+            Where::End => QueueOp::Append(tracks),
+            Where::Start => QueueOp::Prepend(tracks),
+            Where::Next => QueueOp::InsertNext(tracks),
+            Where::Replace => QueueOp::Replace(tracks),
+        };
+        let entries = state.queue.apply(op);
+        self.playback.refresh_next(&state.queue, state.ui.repeat);
+        entries
+    }
+
+    /// Carries out `intent`, reading tracks from `library` and `playlists`, and returns what the
+    /// terminal has to do.
     pub fn execute(
         &mut self,
         intent: Intent,
         library: &dyn LibraryRead,
+        playlists: &dyn PlaylistRead,
         state: &mut AppState,
     ) -> Vec<Effect> {
         match intent {
@@ -275,6 +306,41 @@ impl IntentExecutor {
             | Intent::Play { .. } => {
                 self.library_intent(intent, library, state);
                 Vec::new()
+            }
+            Intent::EnqueuePlaylist { .. } | Intent::PlayPlaylist { .. } => {
+                self.playlist_intent(intent, playlists, state);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The intents that take tracks from a playlist.
+    fn playlist_intent(
+        &mut self,
+        intent: Intent,
+        playlists: &dyn PlaylistRead,
+        state: &mut AppState,
+    ) {
+        let (path, at, play, from) = match intent {
+            Intent::EnqueuePlaylist { path, at } => (path, at, false, None),
+            Intent::PlayPlaylist { path, at, from } => (path, at, true, from),
+            _ => return,
+        };
+        match self.enqueue_playlist(&path, at, playlists, state) {
+            Ok(added) if play => {
+                // The entry asked for, or the next that could be queued.
+                let start = added
+                    .iter()
+                    .find(|&&(index, _)| from.is_some_and(|from| index >= from))
+                    .or_else(|| added.first());
+                if let Some(&(_, entry)) = start {
+                    self.play(entry, state);
+                }
+            }
+            Ok(_) => {}
+            // Toasts arrive with step 39.
+            Err(error) => {
+                tracing::warn!(path = %path.display(), "can't read the playlist: {error}");
             }
         }
     }

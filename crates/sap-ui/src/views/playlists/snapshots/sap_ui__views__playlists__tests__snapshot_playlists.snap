@@ -1,0 +1,85 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: "format!(\"wide\\n{wide}\\nnarrow\\n{narrow}\\nwithout the preview\\n{hidden}\")"
+---
+wide
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip Classics ───────────────────────┐│
+│┃ Late Night Ambient                                  ┃│  1  Baba O'Riley — The Who                ││
+│┃     24 tracks · 1h 42m · modified 3 days ago        ┃│  2  Go Your Own Way — Fleetwood Mac       ││
+│┃▌Road Trip Classics                                  ┃│  3  Hotel California — Eagles             ││
+│┃▌    38 tracks · 2h 51m · modified yesterday         ┃│  4  Tom Sawyer — Rush                     ││
+│┃ Running                                             ┃│  5  Kashmir — Led Zeppelin                ││
+│┃     61 tracks · 4h 05m · modified 2 weeks ago       ┃│  6  Born to Run — Bruce Springsteen       ││
+│┃ ↗ party-mix.m3u                                     ┃│  7  More Than a Feeling — Boston          ││
+│┃     ~/Downloads · 17 tracks (2 missing) · 1h 03m ·… ┃│  8  Running on Empty — Jackson Browne     ││
+│┃                                                     ┃│  9  Song 9 — Various                      ││
+│┃                                                     ┃│ 10  Song 10 — Various                     ││
+│┃                                                     ┃│ 11  Song 11 — Various                     ││
+│┃                                                     ┃│     … 27 more                             ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4 ━┛└─────────────────────────────── 38 tracks ─┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddddddcccccccccccccccccccccccc│
+│a.....................................................ac.cc........................................c│
+│a.....cccccccccccccccccccccccccccccccccccccccc........ac.cc........................................c│
+│aaeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeac.cc........................................c│
+│aaeeeefffffffffffffffffffffffffffffffffffffffeeeeeeeeeac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.....ccccccccccccccccccccccccccccccccccccccccc.......ac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.....ccccccccccccccccccccccccccccccccccccccccccccccc.ac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.....................................................ac.cc........................................c│
+│a.....................................................ac.....ccccccccc.............................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+
+narrow
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Late Night Ambient                             ┃│
+│┃     24 tracks · 1h 42m · modified 3 days ago   ┃│
+│┃▌Road Trip Classics                             ┃│
+│┃▌    38 tracks · 2h 51m · modified yesterday    ┃│
+│┃ Running                                        ┃│
+│┃     61 tracks · 4h 05m · modified 2 weeks ago  ┃│
+│┃ ↗ party-mix.m3u                                ┃│
+│┃     ~/Downloads · 17 tracks (2 missing) · 1h 0…┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4 ━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a................................................a│
+│a.....cccccccccccccccccccccccccccccccccccccccc...a│
+│aaddddddddddddddddddddddddddddddddddddddddddddddda│
+│aaddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeedddda│
+│a................................................a│
+│a.....ccccccccccccccccccccccccccccccccccccccccc..a│
+│a................................................a│
+│a.....ccccccccccccccccccccccccccccccccccccccccccca│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed
+
+without the preview
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Late Night Ambient                                                                               ┃│
+│┃     24 tracks · 1h 42m · modified 3 days ago                                                     ┃│
+│┃▌Road Trip Classics                                                                               ┃│
+│┃▌    38 tracks · 2h 51m · modified yesterday                                                      ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4 ━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..................................................................................................a│
+│a.....cccccccccccccccccccccccccccccccccccccccc.....................................................a│
+│aaddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddda│
+│aaddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeedddddddddddddddddddddddddddddddddddddddddddddddddddddda│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, reversed
+e: fg Cyan, dim, reversed

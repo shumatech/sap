@@ -7,10 +7,12 @@
 
 mod library;
 mod picker;
+mod playlists;
 mod queue;
 mod sources;
 
 pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use picker::{FilePickerView, PickerOutcome, Places, tilde};
+pub use playlists::PlaylistsView;
 pub use queue::{QueueStyle, QueueView};
 pub use sources::SourcesView;

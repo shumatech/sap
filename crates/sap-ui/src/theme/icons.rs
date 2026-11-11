@@ -40,6 +40,8 @@ pub struct Icons {
     pub cursor: &'static str,
     /// Between the parts of a breadcrumb (`Pink Floyd › Wish You Were Here`).
     pub breadcrumb: &'static str,
+    /// A playlist opened from outside the playlist directory.
+    pub external: &'static str,
 }
 
 impl Icons {
@@ -55,6 +57,7 @@ impl Icons {
         missing: "!",
         cursor: "›",
         breadcrumb: "›",
+        external: "↗",
     };
 
     /// The ASCII set.
@@ -69,6 +72,7 @@ impl Icons {
         missing: "!",
         cursor: "*",
         breadcrumb: ">",
+        external: "^",
     };
 
     /// The Nerd Font set: Font Awesome play, pause, stop, repeat and refresh, with the Unicode

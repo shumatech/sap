@@ -1,0 +1,25 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: shown
+---
+│┌ Playlists ──────────────────────────────────────────┐┏ Road Trip Classics ━━━━━━━━━━━━━━━━━━━━━━━┓│
+││ Late Night Ambient                                  │┃▌ 3  Hotel California — Eagles             ┃│
+││     24 tracks · 1h 42m · modified 3 days ago        │┃                                           ┃│
+││▸Road Trip Classics                                  │┃                                           ┃│
+││     38 tracks · 2h 51m · modified yesterday         │┃                                           ┃│
+│└─────────────────────────────────────────────── 2/4 ─┘┗ /eagles ━━━━━━━━━━━━━━━━━━━━━━━━ 1 of 38 ━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddddddcccccccccccccccccccccccc│
+│a.....................................................acceefffffffffffffffffffffggggggfffffffffffffc│
+│a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........ac...........................................c│
+│acccccccccccccccccccccccccccccccccccccccccccccccccccccac...........................................c│
+│a.cccchhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhcccccccccac...........................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaciiiiiiiiiccccccccccccccccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+e: fg Cyan, dim, reversed
+f: fg Cyan, reversed
+g: fg Cyan, underlined, reversed
+h: fg Cyan, dim
+i: fg Yellow, bold

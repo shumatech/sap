@@ -9,7 +9,7 @@ use std::time::{Instant, SystemTime};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use sap_core::model::SourceId;
-use sap_core::ports::LibraryRead;
+use sap_core::ports::{LibraryRead, PlaylistRead};
 use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
 
@@ -105,8 +105,10 @@ pub struct ViewCtx<'a> {
     /// The library.
     pub library: &'a dyn LibraryRead,
     /// Goes up each time the library changes, so views that keep what they read know to read
-    /// it again.
+    /// it again. Playlists are read again then too: the external ones are kept in the library.
     pub library_version: u64,
+    /// The playlists.
+    pub playlists: &'a dyn PlaylistRead,
     /// The theme.
     pub theme: &'a Theme,
     /// The icons.

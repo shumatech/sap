@@ -20,6 +20,7 @@ use crate::config::{self, Binding, Config};
 use crate::harness::AppHarness;
 
 mod library;
+mod playlists;
 
 fn track(title: &str, seconds: u64) -> Track {
     let mut track = Track::untagged(

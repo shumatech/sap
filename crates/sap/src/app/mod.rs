@@ -24,7 +24,7 @@ use ratatui::Frame;
 use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
 use sap_core::model::Track;
-use sap_core::ports::{Clock, LibraryRead};
+use sap_core::ports::{Clock, LibraryRead, PlaylistRead};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::PlayerStatus;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
@@ -35,7 +35,7 @@ use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
-use sap_ui::views::{LibraryView, SourcesView};
+use sap_ui::views::{LibraryView, PlaylistsView, SourcesView};
 
 pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
 pub use library::LibraryControl;
@@ -169,6 +169,8 @@ pub struct Services {
     pub library: Box<dyn LibraryRead>,
     /// The library service, for changes.
     pub library_control: Arc<dyn LibraryControl>,
+    /// The playlists, read on the UI thread.
+    pub playlists: Box<dyn PlaylistRead>,
     /// The time, for the views' waits.
     pub clock: Arc<dyn Clock>,
 }
@@ -182,6 +184,7 @@ macro_rules! view_ctx {
             playing: $app.state.playing.as_ref(),
             library: $app.library.as_ref(),
             library_version: $app.state.library_version,
+            playlists: $app.playlists.as_ref(),
             theme: &$app.theme,
             icons: &$app.icons,
             keymap: &$app.keymap,
@@ -201,6 +204,7 @@ pub struct App {
     executor: IntentExecutor,
     player: Arc<dyn Player>,
     library: Box<dyn LibraryRead>,
+    playlists: Box<dyn PlaylistRead>,
     clock: Arc<dyn Clock>,
     keymap: Keymap,
     theme: Theme,
@@ -236,6 +240,10 @@ impl App {
                 let mut screen = Screen::new();
                 screen.set_view(ManagerMode::Library, Box::new(LibraryView::new(library)));
                 screen.set_view(
+                    ManagerMode::Playlists,
+                    Box::new(PlaylistsView::new(places.home.clone())),
+                );
+                screen.set_view(
                     ManagerMode::Sources,
                     Box::new(SourcesView::new(places.clone())),
                 );
@@ -249,6 +257,7 @@ impl App {
             ),
             player: services.player,
             library: services.library,
+            playlists: services.playlists,
             clock: services.clock,
             keymap,
             theme,
@@ -300,8 +309,12 @@ impl App {
                 let ctx = view_ctx!(self, None);
                 let intent = self.screen.key(chord, &ctx);
                 intent.map_or_else(Vec::new, |intent| {
-                    self.executor
-                        .execute(intent, self.library.as_ref(), &mut self.state)
+                    self.executor.execute(
+                        intent,
+                        self.library.as_ref(),
+                        self.playlists.as_ref(),
+                        &mut self.state,
+                    )
                 })
             }
             AppEvent::Player(event) => {

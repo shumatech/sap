@@ -26,11 +26,13 @@ pub trait PlaylistRead {
     /// The file or the library can't be read.
     fn entries(&self, path: &Path) -> Result<Vec<PlaylistEntry>, LibraryError>;
 
-    /// The tracks to queue for the playlist at `path`, in order: one per entry that's a local
-    /// file, even one that's gone, which is marked missing when it's played (A19).
+    /// The tracks to queue for the playlist at `path`: one per entry, in the order of
+    /// [`entries`](Self::entries), so an entry's index finds its track. A local file is a track
+    /// even when it's gone, and is marked missing when it's played (A19); an entry that isn't a
+    /// local file (a stream) is `None`.
     ///
     /// # Errors
     ///
     /// The file or the library can't be read.
-    fn tracks(&self, path: &Path) -> Result<Vec<Track>, LibraryError>;
+    fn tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError>;
 }

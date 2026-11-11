@@ -1,0 +1,44 @@
+---
+source: crates/sap/src/app/tests/playlists.rs
+expression: "harness.snapshot(100, 16)"
+---
+│ sap   1 Library    2 Queue   [3 Playlists]   4 Sources                                  1 playlist │
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip ────────────────────────────────┐│
+│┃▌Road Trip                                           ┃│ 1  Tom Sawyer — Rush                      ││
+│┃▌    4 tracks (2 missing) · 11:20 · modified 3 days… ┃│ 2  ! Radio                                ││
+│┃                                                     ┃│ 3  YYZ — Rush                             ││
+│┃                                                     ┃│ 4  ! Nobody - Gone                        ││
+│┃                                                     ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/1 ━┛└──────────────────────────────── 4 tracks ─┘│
+│ Tom Sawyer                                                                        ▶  1/3   vol 70% │
+│ Rush  ·  Moving Pictures                                                                           │
+│ Track 1  ·  FLAC                                                                                   │
+│ 0:00                                                                                               │
+│ ↑↓ move  ⏎ play  a append  → preview  o open  n rename  d delete  ? help                           │
+│aaaaa.bbbbbbbbbbb..bbbbbbbbb..ccccccccccccc..bbbbbbbbbbb.................................bbbbbbbbbb.│
+│dcccccccccccdddddddddddddddddddddddddddddddddddddddddddbeeeeeeeeeeebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│ddffffffffffffffffffffffffffffffffffffffffffffffffffffdb.b.........................................b│
+│ddffffgggggggggggggggggggggggggggggggggggggggggggggggfdb.b..h.bbbbb................................b│
+│d.....................................................db.b.........................................b│
+│d.....................................................db.b..h.bbbbbbbbbbbbb........................b│
+│d.....................................................db...........................................b│
+│d.....................................................db...........................................b│
+│d.....................................................db...........................................b│
+│d.....................................................db...........................................b│
+│dddddddddddddddddddddddddddddddddddddddddddddddddddddddbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+│.cccccccccc.........................................................................................│
+│.aaaabbbbb..........................................................................................│
+│.bbbbbbbbbbbbbbbb...................................................................................│
+│.bbbb...............................................................................................│
+│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbbbbb..c.bbbb..c.bbbbbb..c.bbbbbb..c.bbbb...........................│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Cyan
+e: bold, dim
+f: fg Cyan, reversed
+g: fg Cyan, dim, reversed
+h: fg Red

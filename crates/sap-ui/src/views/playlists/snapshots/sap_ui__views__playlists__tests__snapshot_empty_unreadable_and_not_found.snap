@@ -1,0 +1,76 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: "format!(\"no playlists\\n{none}\\nunreadable\\n{unreadable}\\nan empty playlist\\n{empty_playlist}\\n\\\n         not found\\n{not_found}\")"
+---
+no playlists
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃                                                                              ┃│
+│┃  No playlists yet.                                                           ┃│
+│┃  Save the queue with w in Queue, or open one with o.                         ┃│
+│┃                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................a│
+│a..............................................................................a│
+│a..ccccccccccccccccccccccccccccccccccccccccccccccccccc.........................a│
+│a..............................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+
+unreadable
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃                                                                              ┃│
+│┃  Couldn't read the playlists: disk I/O error                                 ┃│
+│┃                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................a│
+│a..ccccccccccccccccccccccccccccccccccccccccccc.................................a│
+│a..............................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Red
+
+an empty playlist
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Blank ───────────────────────────┐│
+│┃▌Blank                                    ┃│                                  ││
+│┃▌    0 tracks · modified yesterday        ┃│  This playlist is empty.         ││
+│┃ ↗ lost.m3u                               ┃│                                  ││
+│┃     /media/usb · ! not found             ┃│                                  ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛└─────────────────────── 0 tracks ─┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacdddddddcccccccccccccccccccccccccccc│
+│aaeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeac..................................c│
+│aaeeeefffffffffffffffffffffffffffffeeeeeeeeac..ccccccccccccccccccccccc.........c│
+│a..........................................ac..................................c│
+│a.....gggggggggggggggggggggggg.............ac..................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+not found
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ lost ────────────────────────────┐│
+│┃ Blank                                    ┃│                                  ││
+│┃     0 tracks · modified yesterday        ┃│  Can't read this playlist: not f…││
+│┃▌↗ lost.m3u                               ┃│                                  ││
+│┃▌    /media/usb · ! not found             ┃│                                  ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/2 ━┛└──────────────────────────────────┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddccccccccccccccccccccccccccccc│
+│a..........................................ac..................................c│
+│a.....ccccccccccccccccccccccccccccc........ac..eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│aafffffffffffffffffffffffffffffffffffffffffac..................................c│
+│aafffffffffffffffffffffffffffffffffffffffffac..................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Red
+f: fg Cyan, reversed

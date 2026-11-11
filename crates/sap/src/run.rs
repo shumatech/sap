@@ -19,9 +19,11 @@ use ratatui::layout::Size;
 use sap_audio::engine::{AudioEngine, EngineOptions};
 use sap_audio::output::{Backend, CpalOutput};
 use sap_core::model::Track;
+use sap_core::playlist::PathStyle;
 use sap_core::ports::SystemClock;
 use sap_core::status::PlayState;
 use sap_library::art::{ArtResolver, ArtSettings};
+use sap_library::playlists::{PlaylistSettings, PlaylistStore};
 use sap_library::sources::FolderSource;
 use sap_library::{LibraryDb, LibraryService, ReadConn, TagReader};
 use sap_ui::graphics::{ArtPainter, ArtworkCache, ArtworkSetting, GraphicsCaps, ProbeOutcome};
@@ -70,8 +72,12 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let paths = &startup.paths;
     LibraryDb::open(&paths.db_file)
         .with_context(|| format!("can't open the library {}", paths.db_file.display()))?;
-    let library = ReadConn::open(&paths.db_file, config.library.ignore_articles.clone())
-        .with_context(|| format!("can't read the library {}", paths.db_file.display()))?;
+    let read = || {
+        ReadConn::open(&paths.db_file, config.library.ignore_articles.clone())
+            .with_context(|| format!("can't read the library {}", paths.db_file.display()))
+    };
+    let library = read()?;
+    let playlists = PlaylistStore::new(read()?, playlist_settings(&config, &paths.playlists_dir));
 
     let bus = EventBus::new();
     let service = LibraryService::spawn(&paths.db_file, bus.library_sink())
@@ -101,6 +107,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
             player,
             library: Box::new(library),
             library_control: Arc::new(service.handle()),
+            playlists: Box::new(playlists),
             clock: Arc::new(SystemClock),
         },
     );
@@ -132,6 +139,18 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     drop(service);
     result?;
     closed.context("can't put the terminal back")
+}
+
+/// Where playlists live and how they're written, from `[playlists]` and the resolved directory.
+fn playlist_settings(config: &Config, dir: &std::path::Path) -> PlaylistSettings {
+    PlaylistSettings {
+        dir: dir.to_owned(),
+        paths: match config.playlists.paths {
+            config::PlaylistPaths::Relative => PathStyle::Relative,
+            config::PlaylistPaths::Absolute => PathStyle::Absolute,
+        },
+        upgrade: config.playlists.upgrade,
+    }
 }
 
 /// The tracks under `paths`, with their tags. Unreadable files are logged and left out.

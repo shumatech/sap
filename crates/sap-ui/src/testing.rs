@@ -4,16 +4,18 @@
 //! What the component and screen tests share: a [`ViewCtx`] and what it borrows, and tracks.
 
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use sap_core::filter::TermKind;
 use sap_core::model::{
     AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, Locator,
-    SourceRow, Track, TrackId, TrackRow,
+    PlaylistEntry, PlaylistInfo, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
+    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, PlaylistRead, Totals,
+    TrackSet,
 };
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
@@ -441,6 +443,74 @@ impl LibraryRead for FakeLibrary {
     }
 }
 
+/// Playlists in memory, for the Playlists view's tests: each listed with its entries. It can be
+/// made to fail, and counts its reads.
+#[derive(Debug, Default)]
+pub(crate) struct FakePlaylists {
+    /// The playlists, in the order listed, with their entries.
+    pub(crate) playlists: Vec<(PlaylistInfo, Vec<PlaylistEntry>)>,
+    /// Every read fails while set.
+    pub(crate) fail: bool,
+    /// How many times the list was read.
+    pub(crate) lists: Cell<usize>,
+    /// How many times a playlist's entries were read.
+    pub(crate) previews: Cell<usize>,
+}
+
+impl FakePlaylists {
+    fn read(&self) -> Result<(), LibraryError> {
+        if self.fail {
+            Err(LibraryError::new(std::io::Error::other("disk I/O error")))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn find(&self, path: &Path) -> Result<&[PlaylistEntry], LibraryError> {
+        self.read()?;
+        self.playlists
+            .iter()
+            .find(|(info, _)| info.path == path)
+            .map(|(_, entries)| entries.as_slice())
+            .ok_or_else(|| LibraryError::new(std::io::Error::other("not found")))
+    }
+}
+
+impl PlaylistRead for FakePlaylists {
+    fn list(&self) -> Result<Vec<PlaylistInfo>, LibraryError> {
+        self.lists.set(self.lists.get() + 1);
+        self.read()?;
+        Ok(self
+            .playlists
+            .iter()
+            .map(|(info, _)| info.clone())
+            .collect())
+    }
+
+    fn entries(&self, path: &Path) -> Result<Vec<PlaylistEntry>, LibraryError> {
+        self.previews.set(self.previews.get() + 1);
+        self.find(path).map(<[PlaylistEntry]>::to_vec)
+    }
+
+    fn tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {
+        Ok(self
+            .find(path)?
+            .iter()
+            .map(|entry| {
+                let mut track = Track::untagged(
+                    Locator::File(PathBuf::from(format!("/music/{}.flac", entry.title))),
+                    flac(),
+                );
+                track.id = entry.track;
+                track.title = Some(entry.title.clone());
+                track.artist.clone_from(&entry.artist);
+                track.duration = entry.duration;
+                Some(track)
+            })
+            .collect())
+    }
+}
+
 /// Everything a [`ViewCtx`] borrows.
 pub(crate) struct World {
     pub(crate) queue: PlayQueue,
@@ -451,6 +521,7 @@ pub(crate) struct World {
     pub(crate) ui: UiState,
     pub(crate) library: FakeLibrary,
     pub(crate) library_version: u64,
+    pub(crate) playlists: FakePlaylists,
     /// The time views see.
     pub(crate) now: Instant,
     /// The date and time views see.
@@ -470,6 +541,7 @@ impl World {
             ui: UiState::default(),
             library: FakeLibrary::default(),
             library_version: 0,
+            playlists: FakePlaylists::default(),
             now: Instant::now(),
             wall: SystemTime::UNIX_EPOCH + Duration::from_hours(500_000),
             scans: Vec::new(),
@@ -532,6 +604,7 @@ impl World {
             playing: self.status.entry.and_then(|id| self.queue.get(id)),
             library: &self.library,
             library_version: self.library_version,
+            playlists: &self.playlists,
             theme: &self.theme,
             icons: &self.icons,
             keymap: &self.keymap,

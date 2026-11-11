@@ -15,8 +15,10 @@ use std::cmp::Reverse;
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
+use ratatui::buffer::Buffer;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
+use sap_core::text::ellipsize_end;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::rich_list::{ListRow, ListState};
@@ -279,6 +281,40 @@ fn haystack<'a>(text: &'a str, buffer: &'a mut Vec<char>) -> Utf32Str<'a> {
             .filter_map(|grapheme| grapheme.chars().next()),
     );
     Utf32Str::Unicode(buffer)
+}
+
+/// Draws `text` at (`x`, `y`) in `style`, cut with an ellipsis at `right`, with quick-find's
+/// matched graphemes at `highlights` (counted from the start of `text`, which starts with the
+/// row's search text) in `matched`. A match past the cut isn't shown, and the ellipsis isn't a
+/// match.
+#[expect(clippy::too_many_arguments, reason = "a cell, a text, and two styles")]
+pub fn put_found(
+    buf: &mut Buffer,
+    x: u16,
+    y: u16,
+    right: u16,
+    text: &str,
+    style: Style,
+    highlights: &[u32],
+    matched: Style,
+) {
+    let room = usize::from(right.saturating_sub(x));
+    if room == 0 || text.is_empty() {
+        return;
+    }
+    if highlights.is_empty() {
+        buf.set_stringn(x, y, ellipsize_end(text, room), room, style);
+        return;
+    }
+    let cut = ellipsize_end(text, room);
+    let shown: Vec<u32> = if cut == text {
+        highlights.to_vec()
+    } else {
+        let kept = u32::try_from(cut.graphemes(true).count().saturating_sub(1)).unwrap_or(u32::MAX);
+        highlights.iter().copied().filter(|&at| at < kept).collect()
+    };
+    let line = highlighted(&cut, &shown, style, matched);
+    buf.set_line(x, y, &line, right.saturating_sub(x));
 }
 
 /// `text` as a line with the graphemes at `highlights` (sorted) in `matched`, patched over

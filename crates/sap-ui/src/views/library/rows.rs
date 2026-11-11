@@ -24,10 +24,9 @@ use ratatui::style::{Modifier, Style};
 use sap_core::model::{AlbumRow, ArtKey, ArtistRow, GenericArt, TrackRow};
 use sap_core::ports::Totals;
 use sap_core::text::{count_noun, ellipsize_end, fmt_duration, fmt_total, width};
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme::StyleKey;
-use crate::widgets::{ListRow, RowContext, highlighted};
+use crate::widgets::{ListRow, RowContext, put_found};
 
 /// How a pane's entries look (`v` cycles them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -376,39 +375,6 @@ impl ListRow for TrackEntry<'_> {
 
 fn text_width(text: &str) -> u16 {
     u16::try_from(width(text)).unwrap_or(u16::MAX)
-}
-
-/// Draws `text` like [`put`], with quick-find's matched graphemes at `highlights` (counted from
-/// the start of `text`, which starts with the row's search text) in `matched`. A match past the
-/// cut isn't shown, and the ellipsis isn't a match.
-#[expect(clippy::too_many_arguments, reason = "a cell, a text, and two styles")]
-fn put_found(
-    buf: &mut Buffer,
-    x: u16,
-    y: u16,
-    right: u16,
-    text: &str,
-    style: Style,
-    highlights: &[u32],
-    matched: Style,
-) {
-    if highlights.is_empty() {
-        put(buf, x, y, right, text, style);
-        return;
-    }
-    let room = usize::from(right.saturating_sub(x));
-    if room == 0 || text.is_empty() {
-        return;
-    }
-    let cut = ellipsize_end(text, room);
-    let shown: Vec<u32> = if cut == text {
-        highlights.to_vec()
-    } else {
-        let kept = u32::try_from(cut.graphemes(true).count().saturating_sub(1)).unwrap_or(u32::MAX);
-        highlights.iter().copied().filter(|&at| at < kept).collect()
-    };
-    let line = highlighted(&cut, &shown, style, matched);
-    buf.set_line(x, y, &line, right.saturating_sub(x));
 }
 
 /// Draws `text` at (`x`, `y`), cut with an ellipsis at `right`.

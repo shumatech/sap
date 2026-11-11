@@ -406,8 +406,8 @@ impl PlaylistRead for PlaylistStore {
         })
     }
 
-    fn tracks(&self, path: &Path) -> Result<Vec<Track>, LibraryError> {
-        let tracks = self.each(path, |entry, plays| match plays {
+    fn tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {
+        self.each(path, |entry, plays| match plays {
             Plays::Library(track) => Some(track.clone()),
             Plays::File(path) => Some(self.tags.read(path).unwrap_or_else(|error| {
                 tracing::debug!(path = %path.display(), %error, "playlist entry unreadable");
@@ -420,8 +420,7 @@ impl PlaylistRead for PlaylistStore {
                 track
             })),
             Plays::Other(_) => None,
-        })?;
-        Ok(tracks.into_iter().flatten().collect())
+        })
     }
 }
 

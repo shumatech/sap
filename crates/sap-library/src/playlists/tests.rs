@@ -197,12 +197,15 @@ fn an_alternate_plays_the_preferred_copy_when_upgrading() {
     let upgrading = setup.relative();
     assert_eq!(upgrading.entries(&path).unwrap()[0].track, Some(best));
     let tracks = upgrading.tracks(&path).unwrap();
-    assert_eq!(tracks[0].locator, Locator::File(lossless));
+    assert_eq!(tracks[0].as_ref().unwrap().locator, Locator::File(lossless));
 
     let as_written = setup.store(false, PathStyle::Relative);
     assert_eq!(as_written.entries(&path).unwrap()[0].track, Some(hidden));
     assert_eq!(
-        as_written.tracks(&path).unwrap()[0].locator,
+        as_written.tracks(&path).unwrap()[0]
+            .as_ref()
+            .unwrap()
+            .locator,
         Locator::File(lossy)
     );
 }
@@ -229,7 +232,8 @@ fn files_outside_the_library_are_read_and_gone_ones_are_kept() {
     assert_eq!((entries[0].track, entries[0].missing), (None, false));
 
     let tracks = store.tracks(&path).unwrap();
-    assert_eq!(tracks.len(), 2, "the stream is left out");
+    assert!(tracks[2].is_none(), "the stream can't be queued");
+    let tracks: Vec<Track> = tracks.into_iter().flatten().collect();
     let read = TagReader::new().read(&outside).unwrap();
     assert_eq!((tracks[0].id, &tracks[0].title), (None, &read.title));
     assert!(tracks[0].title.is_some(), "its tags were read");
@@ -264,7 +268,13 @@ fn saving_writes_extended_m3u_and_reads_back() {
         "#EXTM3U\n#EXTINF:276,Rush - Tom Sawyer\n../../Library/Rush/01 Tom Sawyer.flac\n\
          #EXTINF:259,Rush - Limelight\n../../Library/Rush/03 Limelight.flac\n"
     );
-    let ids: Vec<_> = store.tracks(&path).unwrap().iter().map(|t| t.id).collect();
+    let ids: Vec<_> = store
+        .tracks(&path)
+        .unwrap()
+        .iter()
+        .flatten()
+        .map(|t| t.id)
+        .collect();
     assert_eq!(ids, [Some(tom), Some(limelight)]);
     assert!(
         fs::read_dir(setup.dir()).unwrap().all(|entry| !entry
@@ -320,7 +330,13 @@ fn replace_and_append_keep_the_file_and_its_old_entries_as_asked() {
     assert_eq!(titles, ["old.mp3", "Tom Sawyer"]);
 
     store.replace(&path, &tracks(vec![limelight])).unwrap();
-    let ids: Vec<_> = store.tracks(&path).unwrap().iter().map(|t| t.id).collect();
+    let ids: Vec<_> = store
+        .tracks(&path)
+        .unwrap()
+        .iter()
+        .flatten()
+        .map(|t| t.id)
+        .collect();
     assert_eq!(ids, [Some(limelight)]);
     assert_eq!(names(&store.list().unwrap()), ["Old"], "the same file");
 }

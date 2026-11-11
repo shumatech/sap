@@ -18,12 +18,15 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 use sap_core::model::Track;
+use sap_core::playlist::PathStyle;
 use sap_core::ports::{Clock, ManualClock};
 use sap_core::queue::{EntryId, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_library::LibraryCommand;
 use sap_library::fixture::LibraryFixture;
+use sap_library::playlists::{PlaylistSettings, PlaylistStore};
 use sap_ui::keymap::parse_sequence;
+use tempfile::TempDir;
 
 use crate::app::{
     App, AppEvent, Effect, ExecutorOptions, LibraryControl, Player, Seeds, Services, Settings,
@@ -132,6 +135,8 @@ pub(crate) struct AppHarness {
     library: LibraryFixture,
     library_control: Arc<FakeLibraryControl>,
     clock: Arc<ManualClock>,
+    /// The playlist directory, empty at first.
+    playlists: TempDir,
 }
 
 impl AppHarness {
@@ -153,10 +158,20 @@ impl AppHarness {
             seeds: Seeds::Fixed(SHUFFLE_SEED),
             ..ExecutorOptions::new(config)
         };
+        let playlists = TempDir::new().expect("a temporary playlist directory");
+        let store = PlaylistStore::new(
+            library.reader(),
+            PlaylistSettings {
+                dir: playlists.path().to_owned(),
+                paths: PathStyle::Absolute,
+                upgrade: config.playlists.upgrade,
+            },
+        );
         let services = Services {
             player: Arc::clone(&player) as Arc<dyn Player>,
             library: Box::new(library.reader()),
             library_control: Arc::clone(&library_control) as Arc<dyn LibraryControl>,
+            playlists: Box::new(store),
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
         };
         Self {
@@ -166,7 +181,14 @@ impl AppHarness {
             library,
             library_control,
             clock,
+            playlists,
         }
+    }
+
+    /// The playlist directory the app lists, to put playlists in. The app reads it when the
+    /// Playlists view is first drawn, and again after `LibraryEvent::Changed`.
+    pub(crate) fn playlist_dir(&self) -> &Path {
+        self.playlists.path()
     }
 
     /// The app.

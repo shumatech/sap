@@ -1,0 +1,855 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! Playlists mode (DESIGN.md §3.8): the playlist directory's playlists, then those opened from
+//! elsewhere (`↗`), beside a preview of the highlighted one.
+//!
+//! ```text
+//! ┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip Classics ───────────────────┐
+//! ┃ Late Night Ambient                                  ┃│  1  Baba O'Riley — The Who            │
+//! ┃     24 tracks · 1h 42m · modified 3 days ago        ┃│  2  Go Your Own Way — Fleetwood Mac   │
+//! ┃▌Road Trip Classics                                  ┃│  3  Hotel California — Eagles         │
+//! ┃▌    38 tracks · 2h 51m · modified yesterday         ┃│     … 35 more                         │
+//! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4 ━┛└──────────────────────────── 38 tracks ─┘
+//! ```
+//!
+//! The list is read through [`ViewCtx::playlists`] when it's first needed and again when
+//! [`ViewCtx::library_version`] changes, the cursor staying on its playlist. The preview reads
+//! the highlighted playlist's entries when it's drawn or focused and isn't up to date. Unfocused,
+//! it shows the first entries and how many more there are; `→` focuses it, to move through the
+//! entries and play from one, and `←` goes back (ending its quick-find, its cursor back at the
+//! top). `v` hides it, and `→` shows it again. Below [`PANES_MIN_WIDTH`] only the focused pane shows.
+//!
+//! `⏎` replaces the queue with the playlist and plays it, and `a` `A` `i` add it to the end, the
+//! start, or after the current track. In the preview `⏎` replaces the queue and plays from the
+//! highlighted entry.
+
+#[cfg(test)]
+mod tests;
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Constraint, Rect};
+use ratatui::style::Style;
+use ratatui::text::Line;
+use sap_core::model::{PlaylistEntry, PlaylistInfo};
+use sap_core::text::{
+    count_noun, ellipsize_end, ellipsize_path, fmt_count, fmt_relative_time, fmt_total, width,
+};
+
+use super::library::PANES_MIN_WIDTH;
+use super::picker::tilde;
+use crate::component::{Component, Handled, ViewCtx};
+use crate::intent::{Intent, Where};
+use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::screen::key_label_in;
+use crate::theme::{Icons, StyleKey};
+use crate::widgets::{
+    ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, put_found,
+};
+
+/// How far a playlist's second line is indented.
+const INDENT: u16 = 4;
+
+/// The shortest a folder is cut to on an external playlist's second line.
+const FOLDER_MIN_WIDTH: usize = 12;
+
+/// The list's share of the width, beside the preview's.
+const LIST_SHARE: u16 = 6;
+
+/// The preview's share of the width.
+const PREVIEW_SHARE: u16 = 5;
+
+/// Which pane has focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Focus {
+    /// The playlists.
+    #[default]
+    List,
+    /// The highlighted playlist's entries.
+    Preview,
+}
+
+/// The preview: one playlist's entries, as last read.
+#[derive(Debug)]
+struct Preview {
+    /// The playlist it was read for, and the library version then.
+    read: Option<(PathBuf, u64)>,
+    /// The entries, or why they can't be read.
+    entries: Result<Vec<PlaylistEntry>, String>,
+    /// Each entry as shown and matched: `Baba O'Riley — The Who`.
+    texts: Vec<String>,
+    list: ListState,
+    find: QuickFind,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Self {
+            read: None,
+            entries: Ok(Vec::new()),
+            texts: Vec::new(),
+            list: ListState::default(),
+            find: QuickFind::new(),
+        }
+    }
+}
+
+impl Preview {
+    fn entries(&self) -> &[PlaylistEntry] {
+        self.entries.as_deref().unwrap_or_default()
+    }
+
+    /// Entries shown: the matches while narrowed.
+    fn shown(&self) -> usize {
+        self.find
+            .matches()
+            .map_or_else(|| self.entries().len(), <[usize]>::len)
+    }
+
+    /// The index of the entry under the cursor.
+    fn selected(&self) -> Option<usize> {
+        self.find
+            .row_at(&self.list)
+            .filter(|&index| index < self.entries().len())
+    }
+
+    /// Takes `entries`, read for `read`: the cursor stays where it was if it's the same playlist
+    /// read again, else goes to the top, quick-find closed.
+    fn set(&mut self, entries: Result<Vec<PlaylistEntry>, String>, read: Option<(PathBuf, u64)>) {
+        let same = matches!((&self.read, &read), (Some((was, _)), Some((now, _))) if was == now);
+        let at = self.selected().unwrap_or(0);
+        self.texts = entries
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(text)
+            .collect();
+        self.entries = entries;
+        self.read = read;
+        if !same {
+            self.list = ListState::default();
+            self.find = QuickFind::new();
+            return;
+        }
+        let len = self.texts.len();
+        if self.find.is_open() {
+            self.find
+                .rows_changed(&findable(&self.texts), &mut self.list, Some(at.min(len)));
+        } else {
+            self.list.select(at, len);
+        }
+    }
+}
+
+/// The Playlists view.
+#[derive(Debug)]
+pub struct PlaylistsView {
+    home: PathBuf,
+    rows: Result<Vec<PlaylistInfo>, String>,
+    /// Each playlist's name as listed and matched: an external one's file name.
+    names: Vec<String>,
+    list: ListState,
+    find: QuickFind,
+    preview: Preview,
+    focus: Focus,
+    /// Whether the preview pane shows (`v`).
+    previewing: bool,
+    /// The library version the rows were read at.
+    version: Option<u64>,
+}
+
+impl PlaylistsView {
+    /// The view, showing paths under `home` with `~`.
+    #[must_use]
+    pub fn new(home: PathBuf) -> Self {
+        Self {
+            home,
+            rows: Ok(Vec::new()),
+            names: Vec::new(),
+            list: ListState::default(),
+            find: QuickFind::new(),
+            preview: Preview::default(),
+            focus: Focus::List,
+            previewing: true,
+            version: None,
+        }
+    }
+
+    fn infos(&self) -> &[PlaylistInfo] {
+        self.rows.as_deref().unwrap_or_default()
+    }
+
+    /// The highlighted playlist.
+    fn selected(&self) -> Option<&PlaylistInfo> {
+        self.find
+            .row_at(&self.list)
+            .and_then(|index| self.infos().get(index))
+    }
+
+    /// The highlighted playlist's file, if it can be loaded.
+    fn loadable(&self) -> Option<PathBuf> {
+        self.selected()
+            .filter(|info| info.problem.is_none())
+            .map(|info| info.path.clone())
+    }
+
+    /// The playlists, read again if the library changed, the cursor staying on its playlist.
+    fn refresh(&mut self, ctx: &ViewCtx<'_>) {
+        if self.version == Some(ctx.library_version) {
+            return;
+        }
+        self.version = Some(ctx.library_version);
+        let selected = self.selected().map(|info| info.path.clone());
+        let at = self.list.cursor();
+        self.rows = ctx.playlists.list().map_err(|error| error.to_string());
+        self.names = self.infos().iter().map(listed_name).collect();
+        let infos = self.infos();
+        let cursor = selected
+            .and_then(|path| infos.iter().position(|info| info.path == path))
+            .unwrap_or(at);
+        if self.find.is_open() {
+            self.find
+                .rows_changed(&findable(&self.names), &mut self.list, Some(cursor));
+        } else {
+            self.list.select(cursor, self.names.len());
+        }
+    }
+
+    /// The highlighted playlist's entries, read again if it's another playlist or the library
+    /// changed. A playlist that can't be read shows why.
+    fn refresh_preview(&mut self, ctx: &ViewCtx<'_>) {
+        let Some(info) = self.selected() else {
+            self.preview.set(Ok(Vec::new()), None);
+            return;
+        };
+        let read = (info.path.clone(), ctx.library_version);
+        if self.preview.read.as_ref() == Some(&read) {
+            return;
+        }
+        let entries = match &info.problem {
+            Some(problem) => Err(problem.clone()),
+            None => ctx
+                .playlists
+                .entries(&info.path)
+                .map_err(|error| error.to_string()),
+        };
+        self.preview.set(entries, Some(read));
+    }
+
+    /// `→`: the preview, shown if it was hidden, takes focus if there's anything in it.
+    fn focus_preview(&mut self, ctx: &ViewCtx<'_>) {
+        self.previewing = true;
+        self.refresh_preview(ctx);
+        if !self.preview.entries().is_empty() {
+            self.focus = Focus::Preview;
+        }
+    }
+
+    /// `←`: back to the list, the preview showing the playlist from its start, where its
+    /// cursor is when it's focused again.
+    fn leave_preview(&mut self) {
+        self.focus = Focus::List;
+        self.preview.find = QuickFind::new();
+        self.preview.list = ListState::default();
+    }
+
+    fn handle_list(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        if self.find.is_typing() {
+            let rows = findable(&self.names);
+            return find_action(&mut self.find, &mut self.list, &rows, action);
+        }
+        let len = self.find.matches().map_or(self.names.len(), <[usize]>::len);
+        if step(&mut self.list, action, len) {
+            return Handled::Consumed;
+        }
+        let path = self.loadable();
+        let load = |at| {
+            path.clone()
+                .map(|path| Intent::EnqueuePlaylist { path, at })
+        };
+        let intent = match action {
+            Action::Activate => path.clone().map(|path| Intent::PlayPlaylist {
+                path,
+                at: Where::Replace,
+                from: None,
+            }),
+            Action::Append => load(Where::End),
+            Action::Prepend => load(Where::Start),
+            Action::PlayNext => load(Where::Next),
+            Action::FocusRight => {
+                self.focus_preview(ctx);
+                None
+            }
+            Action::CycleView => {
+                self.previewing = !self.previewing;
+                None
+            }
+            Action::QuickFind => {
+                self.find.open(&findable(&self.names), &mut self.list);
+                None
+            }
+            Action::Back if self.find.is_open() => {
+                self.find.close(&mut self.list);
+                None
+            }
+            _ => return Handled::Ignored,
+        };
+        intent.map_or(Handled::Consumed, Handled::Intent)
+    }
+
+    fn handle_preview(&mut self, action: Action) -> Handled {
+        let preview = &mut self.preview;
+        if preview.find.is_typing() {
+            let rows = findable(&preview.texts);
+            return find_action(&mut preview.find, &mut preview.list, &rows, action);
+        }
+        let shown = preview.shown();
+        if step(&mut preview.list, action, shown) {
+            return Handled::Consumed;
+        }
+        match action {
+            Action::Activate => {
+                let from = self.preview.selected();
+                let intent = self.loadable().map(|path| Intent::PlayPlaylist {
+                    path,
+                    at: Where::Replace,
+                    from,
+                });
+                return intent.map_or(Handled::Consumed, Handled::Intent);
+            }
+            Action::FocusLeft => self.leave_preview(),
+            Action::QuickFind => {
+                let preview = &mut self.preview;
+                preview
+                    .find
+                    .open(&findable(&preview.texts), &mut preview.list);
+            }
+            Action::Back if self.preview.find.is_open() => {
+                let preview = &mut self.preview;
+                preview.find.close(&mut preview.list);
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Consumed
+    }
+
+    /// The list pane's status: `2/4`, or quick-find's count.
+    fn position(&self) -> String {
+        if let Some(count) = self.find.count() {
+            return count;
+        }
+        if self.names.is_empty() {
+            return String::new();
+        }
+        format!("{}/{}", self.list.cursor() + 1, self.names.len())
+    }
+
+    fn render_list(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        if self.names.is_empty() {
+            let save = key_label_in(ctx, KeyContext::Queue, Action::SaveQueue);
+            let open = key_label_in(ctx, KeyContext::Playlists, Action::OpenFile);
+            let lines = [
+                ("No playlists yet.".to_owned(), StyleKey::Text),
+                (
+                    format!("Save the queue with {save} in Queue, or open one with {open}."),
+                    StyleKey::ListSecondary,
+                ),
+            ];
+            render_lines(frame.buffer_mut(), area, &lines, ctx);
+            return;
+        }
+        let home = self.home.as_path();
+        let infos = self.rows.as_deref().unwrap_or_default();
+        let rows: Vec<PlaylistRow<'_>> = infos
+            .iter()
+            .zip(&self.names)
+            .map(|(info, name)| PlaylistRow {
+                info,
+                name,
+                home,
+                wall: ctx.wall,
+            })
+            .collect();
+        let find = &self.find;
+        let highlights = |row: usize| find.highlights(rows[row].search_text());
+        let mut list =
+            RichList::new(&rows, ctx.theme, ctx.icons).focused(self.focus == Focus::List);
+        if let Some(shown) = find.matches() {
+            list = list.view(shown).highlights(&highlights);
+        }
+        frame.render_stateful_widget(list, area, &mut self.list);
+    }
+
+    fn render_preview(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        let preview = &mut self.preview;
+        let entries = match &preview.entries {
+            Ok(entries) => entries,
+            Err(error) => {
+                let lines = [(
+                    format!("Can't read this playlist: {error}"),
+                    StyleKey::TextError,
+                )];
+                render_lines(frame.buffer_mut(), area, &lines, ctx);
+                return;
+            }
+        };
+        if entries.is_empty() {
+            let lines = [(
+                "This playlist is empty.".to_owned(),
+                StyleKey::ListSecondary,
+            )];
+            render_lines(frame.buffer_mut(), area, &lines, ctx);
+            return;
+        }
+        let digits = u16::try_from(entries.len().to_string().len()).unwrap_or(u16::MAX);
+        let rows: Vec<EntryRow<'_>> = entries
+            .iter()
+            .zip(&preview.texts)
+            .enumerate()
+            .map(|(index, (entry, text))| EntryRow {
+                number: index + 1,
+                digits,
+                text,
+                missing: entry.missing,
+            })
+            .collect();
+        if self.focus == Focus::Preview {
+            let find = &preview.find;
+            let highlights = |row: usize| find.highlights(rows[row].search_text());
+            let mut list = RichList::new(&rows, ctx.theme, ctx.icons).focused(true);
+            if let Some(shown) = find.matches() {
+                list = list.view(shown).highlights(&highlights);
+            }
+            frame.render_stateful_widget(list, area, &mut preview.list);
+        } else {
+            render_first(frame.buffer_mut(), area, &rows, digits, ctx);
+        }
+    }
+}
+
+/// The preview while the list has focus: the first entries from the top, the last line saying
+/// how many more there are when they don't all fit.
+fn render_first(
+    buf: &mut Buffer,
+    area: Rect,
+    rows: &[EntryRow<'_>],
+    digits: u16,
+    ctx: &ViewCtx<'_>,
+) {
+    if area.width < 2 || area.height == 0 {
+        return;
+    }
+    let room = usize::from(area.height);
+    let shown = if rows.len() > room {
+        room - 1
+    } else {
+        rows.len()
+    };
+    let context = RowContext {
+        theme: ctx.theme,
+        icons: ctx.icons,
+        highlights: &[],
+        art: None,
+        cut_off: None,
+    };
+    let line = |y: u16| Rect::new(area.x + 1, y, area.width - 1, 1);
+    for (row, y) in rows[..shown].iter().zip(area.y..) {
+        row.render(line(y), buf, &context);
+    }
+    if shown < rows.len() {
+        let more = format!("… {} more", fmt_count((rows.len() - shown) as u64));
+        let at = line(area.bottom() - 1);
+        let x = at.x.saturating_add(digits + 2).min(at.right());
+        let text = Rect {
+            x,
+            width: at.right() - x,
+            ..at
+        };
+        put(buf, text, &more, ctx.theme.style(StyleKey::ListSecondary));
+    }
+}
+
+/// `lines` in `area`, from its second line, indented.
+fn render_lines(buf: &mut Buffer, area: Rect, lines: &[(String, StyleKey)], ctx: &ViewCtx<'_>) {
+    let x = area.x.saturating_add(2).min(area.right());
+    for ((line, style), y) in lines.iter().zip(area.y.saturating_add(1)..area.bottom()) {
+        let at = Rect::new(x, y, area.right() - x, 1);
+        put(buf, at, line, ctx.theme.style(*style));
+    }
+}
+
+/// A playlist's name as listed: an external one's file name, since it's found by its file.
+fn listed_name(info: &PlaylistInfo) -> String {
+    if info.external {
+        info.path.file_name().map_or_else(
+            || info.name.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    } else {
+        info.name.clone()
+    }
+}
+
+/// An entry as the preview shows it: `Baba O'Riley — The Who`.
+fn text(entry: &PlaylistEntry) -> String {
+    match &entry.artist {
+        Some(artist) => format!("{} — {artist}", entry.title),
+        None => entry.title.clone(),
+    }
+}
+
+/// Moves `list`'s cursor for `action` among `len` rows, if it's a move; whether it was.
+fn step(list: &mut ListState, action: Action, len: usize) -> bool {
+    match action {
+        Action::Up => list.up(len),
+        Action::Down => list.down(len),
+        Action::PageUp => list.page_up(),
+        Action::PageDown => list.page_down(len),
+        Action::Top => list.home(),
+        Action::Bottom => list.end(len),
+        _ => return false,
+    }
+    true
+}
+
+/// A key while typing a quick-find query into `find`, narrowing `list` of `rows`.
+fn find_action(
+    find: &mut QuickFind,
+    list: &mut ListState,
+    rows: &[Findable<'_>],
+    action: Action,
+) -> Handled {
+    let shown = find.matches().map_or(rows.len(), <[usize]>::len);
+    match action {
+        Action::Submit => find.keep(),
+        Action::Back => find.close(list),
+        Action::Up => list.up(shown),
+        Action::Down => list.down(shown),
+        Action::ClearLine | Action::DeleteWord => {
+            find.apply(action, rows, list);
+        }
+        _ => return Handled::Ignored,
+    }
+    Handled::Consumed
+}
+
+/// Whether `chord` is bound to `action` in `context`: the pane keys, which keep a quick-find's
+/// narrowing and change pane while typing.
+fn bound(chord: KeyChord, ctx: &ViewCtx<'_>, context: KeyContext, action: Action) -> bool {
+    ctx.keymap
+        .binding(context, action)
+        .is_some_and(|binding| binding.keys.iter().any(|keys| keys[..] == [chord]))
+}
+
+/// A row as quick-find sees it.
+struct Findable<'a>(&'a str);
+
+impl ListRow for Findable<'_> {
+    fn height(&self) -> u16 {
+        1
+    }
+
+    fn render(&self, _: Rect, _: &mut Buffer, _: &RowContext<'_>) {}
+
+    fn search_text(&self) -> &str {
+        self.0
+    }
+}
+
+fn findable(texts: &[String]) -> Vec<Findable<'_>> {
+    texts.iter().map(|text| Findable(text)).collect()
+}
+
+/// A playlist in the list: its name, then what's in it.
+struct PlaylistRow<'a> {
+    info: &'a PlaylistInfo,
+    name: &'a str,
+    home: &'a Path,
+    wall: SystemTime,
+}
+
+impl PlaylistRow<'_> {
+    /// The second line, in `room` columns, and whether it's a problem: an external playlist's
+    /// folder, then its tracks (and how many are missing), length and when it changed.
+    fn details(&self, icons: &Icons, room: usize) -> (String, bool) {
+        let info = self.info;
+        let (rest, problem) = if let Some(problem) = &info.problem {
+            (format!("{} {problem}", icons.missing), true)
+        } else {
+            let mut tracks = count_noun(info.tracks as u64, "track", "tracks");
+            if info.missing > 0 {
+                let _ = write!(tracks, " ({} missing)", fmt_count(info.missing as u64));
+            }
+            let mut parts = vec![tracks];
+            if !info.duration.is_zero() {
+                parts.push(fmt_total(info.duration));
+            }
+            if let Some(modified) = info.modified {
+                parts.push(format!(
+                    "modified {}",
+                    fmt_relative_time(modified, self.wall)
+                ));
+            }
+            (parts.join(" · "), false)
+        };
+        if !info.external {
+            return (rest, problem);
+        }
+        let folder = tilde(info.path.parent().unwrap_or(Path::new("/")), self.home);
+        let fits = room.saturating_sub(width(&rest) + 3).max(FOLDER_MIN_WIDTH);
+        (
+            format!("{} · {rest}", ellipsize_path(&folder, fits)),
+            problem,
+        )
+    }
+}
+
+impl ListRow for PlaylistRow<'_> {
+    fn height(&self) -> u16 {
+        2
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
+        let theme = context.theme;
+        let text = theme.style(StyleKey::Text);
+        let mut x = area.x;
+        if self.info.external {
+            let mark = format!("{} ", context.icons.external);
+            put(buf, Rect { height: 1, ..area }, &mark, text);
+            x = x.saturating_add(text_width(&mark)).min(area.right());
+        }
+        put_found(
+            buf,
+            x,
+            area.y,
+            area.right(),
+            self.name,
+            text,
+            context.highlights,
+            theme.style(StyleKey::ListMatch),
+        );
+        if area.height < 2 {
+            return;
+        }
+        let second = Rect {
+            x: area.x.saturating_add(INDENT).min(area.right()),
+            y: area.y + 1,
+            width: area.width.saturating_sub(INDENT),
+            height: 1,
+        };
+        let (details, problem) = self.details(context.icons, usize::from(second.width));
+        let style = if problem {
+            theme.style(StyleKey::TextError)
+        } else {
+            theme.style(StyleKey::ListSecondary)
+        };
+        put(buf, second, &details, style);
+    }
+
+    fn search_text(&self) -> &str {
+        self.name
+    }
+}
+
+/// An entry in the preview: its number, a mark if its file is missing, and its title and artist.
+struct EntryRow<'a> {
+    number: usize,
+    /// The numbers' width.
+    digits: u16,
+    text: &'a str,
+    missing: bool,
+}
+
+impl ListRow for EntryRow<'_> {
+    fn height(&self) -> u16 {
+        1
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
+        let theme = context.theme;
+        let secondary = theme.style(StyleKey::ListSecondary);
+        let number = format!("{:>width$}", self.number, width = usize::from(self.digits));
+        put(buf, area, &number, secondary);
+        let mut x = area.x.saturating_add(self.digits + 2).min(area.right());
+        let style = if self.missing {
+            let mark = Rect {
+                x,
+                width: area.right() - x,
+                ..area
+            };
+            put(
+                buf,
+                mark,
+                context.icons.missing,
+                theme.style(StyleKey::TextError),
+            );
+            x = x
+                .saturating_add(text_width(context.icons.missing) + 1)
+                .min(area.right());
+            secondary
+        } else {
+            theme.style(StyleKey::Text)
+        };
+        put_found(
+            buf,
+            x,
+            area.y,
+            area.right(),
+            self.text,
+            style,
+            context.highlights,
+            theme.style(StyleKey::ListMatch),
+        );
+    }
+
+    fn search_text(&self) -> &str {
+        self.text
+    }
+}
+
+fn text_width(text: &str) -> u16 {
+    u16::try_from(width(text)).unwrap_or(u16::MAX)
+}
+
+/// Draws `text` on `area`'s first line, cut with an ellipsis.
+fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
+    let room = usize::from(area.width);
+    if room == 0 || area.height == 0 {
+        return;
+    }
+    buf.set_stringn(area.x, area.y, ellipsize_end(text, room), room, style);
+}
+
+impl Component for PlaylistsView {
+    fn context(&self) -> KeyContext {
+        match self.focus {
+            Focus::List if self.find.is_typing() => KeyContext::QuickFindInput,
+            Focus::List => KeyContext::Playlists,
+            Focus::Preview if self.preview.find.is_typing() => KeyContext::QuickFindInput,
+            Focus::Preview => KeyContext::PlaylistPreview,
+        }
+    }
+
+    fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        self.refresh(ctx);
+        if self.focus == Focus::Preview {
+            self.refresh_preview(ctx);
+            if self.preview.entries().is_empty() {
+                self.leave_preview();
+            }
+        }
+        match self.focus {
+            Focus::List => self.handle_list(action, ctx),
+            Focus::Preview => self.handle_preview(action),
+        }
+    }
+
+    fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        self.refresh(ctx);
+        match self.focus {
+            Focus::List if self.find.is_typing() => {
+                if bound(chord, ctx, KeyContext::Playlists, Action::FocusRight) {
+                    self.find.keep();
+                    self.focus_preview(ctx);
+                } else {
+                    let rows = findable(&self.names);
+                    self.find.handle(chord, &rows, &mut self.list);
+                }
+                Handled::Consumed
+            }
+            Focus::Preview if self.preview.find.is_typing() => {
+                if bound(chord, ctx, KeyContext::PlaylistPreview, Action::FocusLeft) {
+                    self.leave_preview();
+                } else {
+                    let preview = &mut self.preview;
+                    let rows = findable(&preview.texts);
+                    preview.find.handle(chord, &rows, &mut preview.list);
+                }
+                Handled::Consumed
+            }
+            Focus::List | Focus::Preview => Handled::Ignored,
+        }
+    }
+
+    fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        self.refresh(ctx);
+        if area.is_empty() {
+            return;
+        }
+        if let Err(error) = &self.rows {
+            let pane_frame = PaneFrame::new(
+                vec![Pane::new("Playlists").focused(true)],
+                ctx.ui.borders,
+                ctx.theme,
+            );
+            frame.render_widget(&pane_frame, area);
+            let lines = [(
+                format!("Couldn't read the playlists: {error}"),
+                StyleKey::TextError,
+            )];
+            render_lines(frame.buffer_mut(), pane_frame.inner(area)[0], &lines, ctx);
+            return;
+        }
+        let narrow = area.width < PANES_MIN_WIDTH;
+        let show_list = !narrow || self.focus == Focus::List;
+        let show_preview = self.previewing
+            && self.selected().is_some()
+            && (!narrow || self.focus == Focus::Preview);
+        if show_preview {
+            self.refresh_preview(ctx);
+        }
+        let position = self.position();
+        let query = self.find.label().unwrap_or_default();
+        let title = self
+            .selected()
+            .map(|info| info.name.clone())
+            .unwrap_or_default();
+        let preview_status =
+            self.preview
+                .find
+                .count()
+                .unwrap_or_else(|| match &self.preview.entries {
+                    Ok(entries) => count_noun(entries.len() as u64, "track", "tracks"),
+                    Err(_) => String::new(),
+                });
+        let preview_query = self.preview.find.label().unwrap_or_default();
+        let mut panes = Vec::new();
+        if show_list {
+            panes.push(
+                Pane::new("Playlists")
+                    .status(Line::from(position))
+                    .query(&query)
+                    .focused(self.focus == Focus::List)
+                    .width(Constraint::Fill(LIST_SHARE)),
+            );
+        }
+        if show_preview {
+            panes.push(
+                Pane::new(&title)
+                    .status(Line::from(preview_status))
+                    .query(&preview_query)
+                    .focused(self.focus == Focus::Preview)
+                    .width(Constraint::Fill(PREVIEW_SHARE)),
+            );
+        }
+        let pane_frame = PaneFrame::new(panes, ctx.ui.borders, ctx.theme);
+        frame.render_widget(&pane_frame, area);
+        let mut inner = pane_frame.inner(area).into_iter();
+        if show_list && let Some(area) = inner.next() {
+            self.render_list(frame, area, ctx);
+        }
+        if show_preview && let Some(area) = inner.next() {
+            self.render_preview(frame, area, ctx);
+        }
+    }
+
+    fn status(&self, _ctx: &ViewCtx<'_>) -> Option<String> {
+        let count = self.names.len();
+        (count > 0).then(|| count_noun(count as u64, "playlist", "playlists"))
+    }
+}
