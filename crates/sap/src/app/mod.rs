@@ -130,6 +130,11 @@ pub enum Effect {
     Redraw,
     /// Suspend to the shell.
     Suspend,
+    /// The library's albums and artists may show other artwork: a scan finished or a source
+    /// went. Look it up again ([`ArtworkCache::refresh_library`]).
+    ///
+    /// [`ArtworkCache::refresh_library`]: sap_ui::graphics::ArtworkCache::refresh_library
+    RefreshArt,
     /// Quit.
     Quit,
 }
@@ -311,10 +316,7 @@ impl App {
                 self.state.library_version += 1;
                 Vec::new()
             }
-            AppEvent::Library(event) => {
-                self.follow_scans(event);
-                Vec::new()
-            }
+            AppEvent::Library(event) => self.follow_library(event),
             AppEvent::Tick => {
                 let ctx = view_ctx!(self, None);
                 self.screen.wake(&ctx);
@@ -327,8 +329,11 @@ impl App {
         effects
     }
 
-    /// Keeps [`AppState::scans`] up to date. A scan's name is the source's, read when it starts.
-    fn follow_scans(&mut self, event: LibraryEvent) {
+    /// Keeps [`AppState::scans`] up to date (a scan's name is the source's, read when it
+    /// starts), tells Sources what was added or refused, and has artwork looked up again when
+    /// the library's may have changed: after a scan, and when sources are removed or merged,
+    /// which also frees their album ids for others.
+    fn follow_library(&mut self, event: LibraryEvent) -> Vec<Effect> {
         let scans = &mut self.state.scans;
         match event {
             LibraryEvent::ScanStarted { source, .. } => {
@@ -359,6 +364,16 @@ impl App {
                     // Toasts arrive with step 39.
                     tracing::warn!(%error, "a scan stopped");
                 }
+                // A stopped scan keeps what it wrote.
+                return vec![Effect::RefreshArt];
+            }
+            LibraryEvent::SourceRemoved(_) => return vec![Effect::RefreshArt],
+            LibraryEvent::SourceAdded { source, merged } => {
+                self.screen
+                    .command(ManagerMode::Sources, ViewCommand::SourceAdded(source));
+                if !merged.is_empty() {
+                    return vec![Effect::RefreshArt];
+                }
             }
             LibraryEvent::Failed { error } => tracing::warn!("{error}"),
             LibraryEvent::AddRefused { path, reason } => {
@@ -375,10 +390,9 @@ impl App {
                     },
                 );
             }
-            LibraryEvent::SourceAdded { .. }
-            | LibraryEvent::SourceRemoved(_)
-            | LibraryEvent::Changed => {}
+            LibraryEvent::Changed => {}
         }
+        Vec::new()
     }
 
     /// Reads the player's status, and remembers the entry being heard.

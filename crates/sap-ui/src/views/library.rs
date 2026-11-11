@@ -1151,7 +1151,7 @@ impl Component for LibraryView {
                 self.filtering = false;
                 self.apply_filter();
             }
-            ViewCommand::AddRefused { .. } => {}
+            ViewCommand::AddRefused { .. } | ViewCommand::SourceAdded(_) => {}
         }
     }
 

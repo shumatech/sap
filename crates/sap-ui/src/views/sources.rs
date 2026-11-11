@@ -15,7 +15,7 @@
 //! ```
 //!
 //! The rows are read again when [`ViewCtx::library_version`] changes, the cursor staying on its
-//! source. A scan's progress comes from [`ViewCtx::scans`]. Removing a source asks first,
+//! source, or going to a source just added. A scan's progress comes from [`ViewCtx::scans`]. Removing a source asks first,
 //! renaming prompts for the name, and a folder that holds sources asks before merging them; a
 //! source added that the library refused says why at the foot of the pane until the next key.
 
@@ -96,6 +96,8 @@ pub struct SourcesView {
     dialog: Option<Dialog>,
     /// Why a folder wasn't added, until the next key.
     notice: Option<String>,
+    /// A source just added, for the cursor to go to once it's listed.
+    added: Option<SourceId>,
 }
 
 impl SourcesView {
@@ -109,6 +111,7 @@ impl SourcesView {
             version: None,
             dialog: None,
             notice: None,
+            added: None,
         }
     }
 
@@ -239,7 +242,8 @@ impl SourcesView {
         }
     }
 
-    /// The sources, read again if the library changed, the cursor staying on its source.
+    /// The sources, read again if the library changed, the cursor staying on its source or
+    /// going to the one just added.
     fn refresh(&mut self, ctx: &ViewCtx<'_>) {
         if self.version == Some(ctx.library_version) {
             return;
@@ -249,13 +253,16 @@ impl SourcesView {
         let at = self.list.cursor();
         self.rows = ctx.library.sources().map_err(|error| error.to_string());
         let entries = self.entries();
-        let cursor = selected
-            .and_then(|id| {
-                entries
-                    .iter()
-                    .position(|entry| matches!(entry, Entry::Source(row) if row.id == id))
-            })
-            .unwrap_or(at);
+        let position = |id: SourceId| {
+            entries
+                .iter()
+                .position(|entry| matches!(entry, Entry::Source(row) if row.id == id))
+        };
+        let added = self.added.and_then(position);
+        if added.is_some() {
+            self.added = None;
+        }
+        let cursor = added.or_else(|| selected.and_then(position)).unwrap_or(at);
         self.list.select(cursor, entries.len());
     }
 
@@ -585,13 +592,19 @@ impl Component for SourcesView {
     }
 
     fn command(&mut self, command: ViewCommand) {
-        let ViewCommand::AddRefused {
-            path,
-            reason,
-            merge,
-        } = command
-        else {
-            return;
+        let (path, reason, merge) = match command {
+            ViewCommand::AddRefused {
+                path,
+                reason,
+                merge,
+            } => (path, reason, merge),
+            ViewCommand::SourceAdded(source) => {
+                self.added = Some(source);
+                // Read again when next drawn, in case the library's change came first.
+                self.version = None;
+                return;
+            }
+            ViewCommand::Filter(_) => return,
         };
         let shown = tilde(&path, &self.places.home);
         match merge {

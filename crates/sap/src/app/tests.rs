@@ -683,6 +683,71 @@ fn picking_a_folder_adds_it_as_a_source() {
 }
 
 #[test]
+fn artwork_is_looked_up_again_when_the_library_changes() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let nas = harness.library().source("NAS", "/nas");
+    let mut effects = |event| {
+        harness.event(AppEvent::Library(event));
+        harness.take_effects()
+    };
+    let refresh = [Effect::RefreshArt];
+    assert_eq!(
+        effects(LibraryEvent::ScanFinished {
+            source: music,
+            result: Ok(sap_library::ScanReport::default()),
+        }),
+        refresh,
+        "a scan may have found new art"
+    );
+    assert_eq!(
+        effects(LibraryEvent::ScanFinished {
+            source: music,
+            result: Err(sap_library::scanner::ScanError::Cancelled),
+        }),
+        refresh,
+        "a stopped scan keeps what it wrote"
+    );
+    assert_eq!(
+        effects(LibraryEvent::SourceRemoved(nas)),
+        refresh,
+        "its album ids can be given to other albums"
+    );
+    assert_eq!(
+        effects(LibraryEvent::SourceAdded {
+            source: music,
+            merged: vec![nas],
+        }),
+        refresh,
+        "art is searched for up to the top of the merged source"
+    );
+    assert_eq!(
+        effects(LibraryEvent::SourceAdded {
+            source: music,
+            merged: Vec::new(),
+        }),
+        [],
+        "its scan's end will do"
+    );
+    assert_eq!(effects(LibraryEvent::Changed), [], "not for every batch");
+}
+
+#[test]
+fn the_sources_cursor_goes_to_a_source_just_added() {
+    let mut harness = AppHarness::new();
+    harness.library().source("Music", "/music");
+    harness.keys("4");
+    let live = harness.library().source("Live", "/live");
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    harness.event(AppEvent::Library(LibraryEvent::SourceAdded {
+        source: live,
+        merged: Vec::new(),
+    }));
+    let screen = harness.snapshot(80, 12);
+    assert!(screen.contains("▌Live"), "{screen}");
+}
+
+#[test]
 fn the_app_follows_scans_and_sends_the_sources_commands() {
     let mut harness = AppHarness::new();
     let music = harness.library().source("Music", "/music");

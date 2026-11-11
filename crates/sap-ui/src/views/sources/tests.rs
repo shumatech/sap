@@ -205,6 +205,42 @@ fn the_cursor_stays_on_its_source_when_the_list_changes() {
 }
 
 #[test]
+fn the_cursor_goes_to_a_source_just_added() {
+    let mut world = mockup();
+    let mut view = SourcesView::new(places());
+    act(&mut view, &world, Action::Down);
+    let added = source(5, "/home/u/Live", "/home/u/Live", 0, 31, &world);
+    // Told before the library's change is seen: the cursor goes there once it's listed.
+    view.command(ViewCommand::SourceAdded(added.id));
+    view.refresh(&world.ctx());
+    assert_eq!(view.selected_source(), Some(SourceId(2)), "not listed yet");
+    world.library.sources.push(added);
+    world.library_version += 1;
+    view.refresh(&world.ctx());
+    assert_eq!(view.selected_source(), Some(SourceId(5)));
+    assert_eq!(view.list.cursor(), 4);
+    // Told after: it's read again.
+    act(&mut view, &world, Action::Up);
+    let merged = source(6, "/home/u", "/home/u", 0, 31, &world);
+    world.library.sources.insert(0, merged);
+    world.library_version += 1;
+    view.refresh(&world.ctx());
+    assert_eq!(
+        view.selected_source(),
+        Some(SourceId(4)),
+        "stays on its source"
+    );
+    view.command(ViewCommand::SourceAdded(SourceId(6)));
+    view.refresh(&world.ctx());
+    assert_eq!(view.selected_source(), Some(SourceId(6)));
+    // Then the cursor's free again.
+    act(&mut view, &world, Action::Down);
+    world.library_version += 1;
+    view.refresh(&world.ctx());
+    assert_eq!(view.selected_source(), Some(SourceId(1)));
+}
+
+#[test]
 fn the_tab_bar_says_how_many_tracks_from_how_many_sources() {
     let world = mockup();
     let mut view = SourcesView::new(places());

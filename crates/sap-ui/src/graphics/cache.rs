@@ -12,6 +12,11 @@
 //! The worker knows artwork by what it shows: the tracks of an album with the same cover, in the
 //! folder or embedded in each, share one decoded image and one encoded result at each size. Only
 //! the bytes are loaded again for each track, to see that they're the same.
+//!
+//! What the library holds can change while sap runs: a scan finds a new cover, or a source is
+//! removed and its album ids are given to other albums. [`ArtworkCache::refresh_library`] has
+//! albums and artists loaded again the next time they're drawn. They keep showing what they
+//! showed until the new result is ready, and an unchanged image isn't decoded or encoded again.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -84,6 +89,8 @@ pub enum Lookup<'a> {
 
 struct Job {
     generation: u64,
+    /// How many times the library's artwork changed, so the worker forgets what it loaded before.
+    library: u64,
     request: ArtRequest,
     encoder: Arc<Encoder>,
 }
@@ -105,6 +112,7 @@ struct Worker {
     /// image sent on one screen isn't on the other.
     encoded: LruCache<(Content, u16, u16), Arc<EncodedArt>>,
     generation: u64,
+    library: u64,
 }
 
 impl Worker {
@@ -115,6 +123,7 @@ impl Worker {
             decoded: LruCache::new(nonzero(DECODED_CAPACITY)),
             encoded: LruCache::new(nonzero(ENCODED_CAPACITY)),
             generation: 0,
+            library: 0,
         }
     }
 
@@ -122,6 +131,10 @@ impl Worker {
         if job.generation != self.generation {
             self.encoded.clear();
             self.generation = job.generation;
+        }
+        if job.library != self.library {
+            self.library = job.library;
+            self.forget_library();
         }
         let ArtRequest { art, cols, rows } = &job.request;
         let content = self.content(art);
@@ -170,6 +183,21 @@ impl Worker {
         content
     }
 
+    /// Forgets what albums and artists showed, so they're loaded again. Their images stay
+    /// decoded and encoded, by content.
+    fn forget_library(&mut self) {
+        let library: Vec<ArtKey> = self
+            .contents
+            .iter()
+            .map(|(art, _)| art)
+            .filter(|art| from_library(art))
+            .cloned()
+            .collect();
+        for art in &library {
+            self.contents.pop(art);
+        }
+    }
+
     fn load(&mut self, art: &ArtKey) -> Content {
         let generic = Content::Generic(generic_kind(art));
         let Ok(Some(bytes)) = self.provider.load(art) else {
@@ -204,6 +232,11 @@ fn generic_kind(art: &ArtKey) -> GenericArt {
     }
 }
 
+/// Whether the library decides what `art` shows, so it can change while sap runs.
+const fn from_library(art: &ArtKey) -> bool {
+    matches!(art, ArtKey::Album(_) | ArtKey::Artist(_))
+}
+
 fn nonzero(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).unwrap_or(NonZeroUsize::MIN)
 }
@@ -230,9 +263,14 @@ pub struct ArtworkCache {
     ready: LruCache<ArtRequest, Arc<EncodedArt>>,
     pending: HashSet<ArtRequest>,
     failed: HashSet<ArtRequest>,
+    /// Ready (or pending) artwork to load again, since the library changed. It's drawn until
+    /// the new result is ready.
+    stale: HashSet<ArtRequest>,
     /// The artwork last drawn by [`ArtPainter::draw_holding`](super::ArtPainter::draw_holding).
     held: RefCell<Option<ArtRequest>>,
     generation: u64,
+    /// How many times the library's artwork changed.
+    library: u64,
     backend: Backend,
 }
 
@@ -285,8 +323,10 @@ impl ArtworkCache {
             ready: LruCache::new(nonzero(DEFAULT_CAPACITY)),
             pending: HashSet::new(),
             failed: HashSet::new(),
+            stale: HashSet::new(),
             held: RefCell::new(None),
             generation: 0,
+            library: 0,
             backend,
         }
     }
@@ -359,14 +399,14 @@ impl ArtworkCache {
             if request.cols == 0 || request.rows == 0 {
                 continue;
             }
-            if self.ready.get(&request).is_some()
-                || self.failed.contains(&request)
-                || !self.pending.insert(request.clone())
-            {
+            let current = self.ready.get(&request).is_some() && !self.stale.contains(&request);
+            if current || self.failed.contains(&request) || !self.pending.insert(request.clone()) {
                 continue;
             }
+            self.stale.remove(&request);
             let job = Job {
                 generation: self.generation,
+                library: self.library,
                 request,
                 encoder: Arc::clone(&encoder),
             };
@@ -405,11 +445,29 @@ impl ArtworkCache {
         changed
     }
 
+    /// The library changed (a scan finished, a source was removed): albums and artists may show
+    /// something else now, and an id may belong to another album. Each is loaded again the next
+    /// time it's drawn, and shows what it showed until then. Work in flight finishes, and is
+    /// loaded again too.
+    pub fn refresh_library(&mut self) {
+        self.library += 1;
+        self.stale = self
+            .ready
+            .iter()
+            .map(|(request, _)| request)
+            .chain(&self.pending)
+            .filter(|request| from_library(&request.art))
+            .cloned()
+            .collect();
+        self.failed.retain(|request| !from_library(&request.art));
+    }
+
     /// Forgets everything, including work in flight.
     pub fn clear(&mut self) {
         self.ready.clear();
         self.pending.clear();
         self.failed.clear();
+        self.stale.clear();
         self.held.replace(None);
         self.generation += 1;
         if let Backend::Thread { current, .. } = &self.backend {
@@ -473,7 +531,7 @@ pub(crate) mod tests {
     use std::time::{Duration, Instant};
 
     use image::{ImageBuffer, ImageFormat, Rgb};
-    use sap_core::model::{AlbumId, ArtistId};
+    use sap_core::model::{AlbumId, ArtistId, Locator};
     use sap_core::ports::ArtError;
 
     use ratatui::buffer::Buffer;
@@ -485,11 +543,12 @@ pub(crate) mod tests {
     use crate::graphics::text_art::TextArt;
 
     /// Albums 1 and 5 are the same red PNG, album 2 is broken, and everything else has no art.
-    /// Counts loads.
+    /// Counts loads. The `gone` keys have no art, as if the library no longer had them.
     #[derive(Default)]
     pub(crate) struct FakeArt {
         pub(crate) loads: AtomicUsize,
         delay: Mutex<Duration>,
+        gone: Mutex<HashSet<ArtKey>>,
     }
 
     pub(crate) const RED: [u8; 3] = [220, 30, 30];
@@ -498,6 +557,9 @@ pub(crate) mod tests {
         fn load(&self, key: &ArtKey) -> Result<Option<Vec<u8>>, ArtError> {
             self.loads.fetch_add(1, Ordering::Relaxed);
             thread::sleep(*self.delay.lock().unwrap());
+            if self.gone.lock().unwrap().contains(key) {
+                return Ok(None);
+            }
             match key {
                 ArtKey::Album(AlbumId(1 | 5)) => {
                     let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(50, 50, Rgb(RED)));
@@ -633,6 +695,76 @@ pub(crate) mod tests {
         }]);
         cache.poll();
         assert_eq!(provider.loads.load(Ordering::Relaxed), 4);
+    }
+
+    /// The cell `request` shows at its top left, which is red for albums 1 and 5.
+    fn corner(cache: &ArtworkCache, request: &ArtRequest) -> [u8; 3] {
+        ready_text(cache, request).cell(0, 0).unwrap().bg
+    }
+
+    #[test]
+    fn library_art_is_loaded_again_when_the_library_changes() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = blocks_cache(Arc::clone(&provider));
+        let [reused, red] = [1, 5].map(|id| request(ArtKey::Album(AlbumId(id))));
+        let file = request(ArtKey::File(Locator::File("/music/a.flac".into())));
+        let drawn = [reused.clone(), red.clone(), file];
+        let loads = || provider.loads.load(Ordering::Relaxed);
+        // Album 1 is gone, say with its source; its id is given to another album later.
+        provider.gone.lock().unwrap().insert(reused.art.clone());
+        cache.update(drawn.clone());
+        cache.poll();
+        assert_ne!(corner(&cache, &reused), RED, "the built-in image");
+        let red_encoding = encoding(&cache, &red);
+        provider.gone.lock().unwrap().clear();
+        cache.update(drawn.clone());
+        assert!(
+            !cache.poll(),
+            "nothing is asked for until the library changes"
+        );
+        assert_eq!(loads(), 3);
+
+        cache.refresh_library();
+        assert_ne!(
+            corner(&cache, &reused),
+            RED,
+            "what was drawn shows until the new result is ready"
+        );
+        cache.update(drawn.clone());
+        assert_eq!(
+            loads(),
+            5,
+            "albums and artists are loaded again; a file isn't"
+        );
+        assert!(cache.poll());
+        assert_eq!(corner(&cache, &reused), RED);
+        assert!(
+            std::ptr::eq(encoding(&cache, &red), red_encoding),
+            "an unchanged image isn't encoded again, so kitty doesn't send it again"
+        );
+        cache.update(drawn);
+        assert_eq!(loads(), 5, "and once is enough");
+    }
+
+    #[test]
+    fn work_in_flight_is_loaded_again_when_the_library_changes() {
+        let provider = Arc::new(FakeArt::default());
+        let mut cache = blocks_cache(Arc::clone(&provider));
+        let album = request(ArtKey::Album(AlbumId(1)));
+        provider.gone.lock().unwrap().insert(album.art.clone());
+        // Asked for, but not taken yet when the library changes.
+        cache.update([album.clone()]);
+        provider.gone.lock().unwrap().clear();
+        cache.refresh_library();
+        assert!(cache.poll());
+        assert_ne!(
+            corner(&cache, &album),
+            RED,
+            "the old result is drawn meanwhile"
+        );
+        cache.update([album.clone()]);
+        assert!(cache.poll());
+        assert_eq!(corner(&cache, &album), RED);
     }
 
     #[test]

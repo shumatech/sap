@@ -67,6 +67,8 @@ pub enum ViewCommand {
         /// How many sources it holds, when that's why.
         merge: Option<usize>,
     },
+    /// Sources: the library service added this source. The cursor goes to it.
+    SourceAdded(SourceId),
 }
 
 /// The UI settings and state the app keeps (preferences and session), read by the screen.

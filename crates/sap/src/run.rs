@@ -300,6 +300,7 @@ fn event_loop(
                     follow_session(app, session);
                 }
                 Effect::Redraw => session.force_redraw(),
+                Effect::RefreshArt => cache.refresh_library(),
                 Effect::Suspend => {
                     let _paused = input.pause();
                     session.suspend(cache)?;
