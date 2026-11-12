@@ -52,6 +52,7 @@ use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::memory::{Pick, ViewMemory};
 use crate::screen::{key_label, key_label_in};
 use crate::theme::StyleKey;
 use crate::widgets::{
@@ -277,6 +278,18 @@ impl<T: Keyed> PaneState<T> {
 
     fn keep(&self) -> Reload<T::Id> {
         Reload::Keep(self.selected().map(Keyed::key))
+    }
+
+    /// The selection to remember: the row under the cursor (the pinned one is
+    /// [`Pick::All`]), or the one it will be on once read. `None` when it will be on the first.
+    fn remembered(&self) -> Option<Pick<T::Id>> {
+        let pick = |id: Option<T::Id>| id.map_or(Pick::All, Pick::Row);
+        match self.reload {
+            Some(Reload::First) => None,
+            Some(Reload::Keep(id)) => Some(pick(id)),
+            Some(Reload::Reveal(id)) => Some(Pick::Row(id)),
+            None => Some(pick(self.selected().map(Keyed::key))),
+        }
     }
 
     /// Asks for the rows to be read again keeping the cursor, unless they already will be.
@@ -1053,7 +1066,63 @@ fn look(style: EntryStyle, inner: Rect, borders: u16, ctx: &ViewCtx<'_>) -> Look
     Look { tall, art }
 }
 
+/// Where a pinned pane's cursor goes to recall `pick`: the row if it's still there, else the
+/// first.
+fn recalled<Id>(pick: Pick<Id>) -> Reload<Id> {
+    match pick {
+        Pick::All => Reload::Keep(None),
+        Pick::Row(id) => Reload::Keep(Some(id)),
+    }
+}
+
 impl Component for LibraryView {
+    fn remember(&self, memory: &mut ViewMemory) {
+        let library = &mut memory.library;
+        library.styles = [self.artists.style, self.albums.style, self.tracks.style].map(Some);
+        library.artist_view = Some(self.artist_view);
+        library.filter = Some(self.filter.value().to_owned()).filter(|text| !text.is_empty());
+        library.focus = Some(self.focus);
+        library.artist = self.artists.remembered();
+        library.album = self.albums.remembered();
+        // The Tracks pane has no pinned entry.
+        library.track = match self.tracks.remembered() {
+            Some(Pick::Row(id)) => Some(id),
+            Some(Pick::All) | None => None,
+        };
+    }
+
+    fn recall(&mut self, memory: &ViewMemory) {
+        let library = &memory.library;
+        let panes = [
+            LibraryPane::Artists,
+            LibraryPane::Albums,
+            LibraryPane::Tracks,
+        ];
+        for (pane, style) in panes.into_iter().zip(library.styles) {
+            if let Some(style) = style {
+                self.set_style(pane, style);
+            }
+        }
+        if let Some(view) = library.artist_view {
+            self.artist_view = view;
+        }
+        if let Some(text) = &library.filter {
+            self.show_filter(text.clone());
+        }
+        if let Some(focus) = library.focus {
+            self.focus = focus;
+        }
+        if let Some(artist) = library.artist {
+            self.artists.reload = Some(recalled(artist));
+        }
+        if let Some(album) = library.album {
+            self.albums.reload = Some(recalled(album));
+        }
+        if let Some(track) = library.track {
+            self.tracks.reload = Some(Reload::Keep(Some(track)));
+        }
+    }
+
     fn context(&self) -> KeyContext {
         if self.filtering {
             return KeyContext::Filter;

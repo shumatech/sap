@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 //! What the app remembers between runs (DESIGN.md §3.17): its state as [`Preferences`] and a
-//! [`Session`] to save, and the same put back at startup.
+//! [`Session`] to save, and the same put back at startup. The views' part goes through the
+//! screen ([`Screen::remember`](sap_ui::screen::Screen::remember)).
+
+mod views;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +26,7 @@ impl App {
     #[must_use]
     pub fn preferences(&self, config: &Config) -> Preferences {
         let state = &self.state;
-        Preferences {
+        let mut preferences = Preferences {
             volume: Some(state.status.volume),
             repeat: match state.ui.repeat {
                 RepeatMode::Off => Repeat::Off,
@@ -33,8 +36,12 @@ impl App {
             layout: Some(config::PlayerLayout::from(state.ui.layout)),
             config: ConfigSeen {
                 layout: Some(config.player.layout),
+                artists: Some(config.library.artists),
             },
-        }
+            ..Preferences::default()
+        };
+        views::save_preferences(&self.screen.remember(), &mut preferences);
+        preferences
     }
 
     /// The session to save, and the queue's tracks.
@@ -43,7 +50,7 @@ impl App {
         let state = &self.state;
         let current = state.queue.current_index();
         let playing = state.queue.current() == state.status.entry;
-        let session = Session {
+        let mut session = Session {
             display: if state.ui.inline {
                 Display::Inline
             } else {
@@ -62,7 +69,10 @@ impl App {
                 Duration::from_millis(u64::try_from(millis).unwrap_or(u64::MAX))
             }),
             playlist_dir: self.screen.playlist_dir().map(ToOwned::to_owned),
+            queue_cursor: state.queue.selection().map(|selection| selection.cursor),
+            ..Session::default()
         };
+        views::save_session(&self.screen.remember(), &mut session);
         let tracks = state
             .queue
             .entries()
@@ -105,13 +115,18 @@ impl App {
             Mode::Sources => ManagerMode::Sources,
         };
         self.screen.set_playlist_dir(session.playlist_dir.clone());
-        // The current entry's place among those that could be read.
-        let current = session.current.and_then(|current| {
-            tracks.get(current)?.as_ref()?;
-            Some(tracks[..current].iter().flatten().count())
-        });
+        // An entry's place among those that could be read.
+        let place = |index: usize| {
+            tracks.get(index)?.as_ref()?;
+            Some(tracks[..index].iter().flatten().count())
+        };
+        let current = session.current.and_then(place);
+        let cursor = session.queue_cursor.and_then(place);
         let tracks: Vec<Arc<Track>> = tracks.into_iter().flatten().map(Arc::new).collect();
         let entries = self.state.queue.apply(QueueOp::Append(tracks));
+        if let Some(cursor) = cursor {
+            self.state.queue.set_cursor(cursor);
+        }
         if let Some(&entry) = current.and_then(|current| entries.get(current)) {
             let at = session.position.unwrap_or_default();
             match resume {
@@ -136,6 +151,12 @@ impl App {
         config: &Config,
     ) {
         self.restore_preferences(&preferences.value, config);
+        let memory = views::recall(
+            &preferences.value,
+            session.as_ref().map(|session| &session.value),
+            config,
+        );
+        self.screen.recall(&memory);
         let mut warnings: Vec<String> = preferences.warning.into_iter().collect();
         if let Some(session) = session {
             warnings.extend(session.warning);

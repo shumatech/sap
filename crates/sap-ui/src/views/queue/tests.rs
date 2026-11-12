@@ -640,3 +640,19 @@ fn an_empty_queue_has_nothing_to_save() {
     assert_eq!(act(&mut view, &world, Action::SaveQueue), Handled::Ignored);
     assert_eq!(view.save_dialog(), None);
 }
+
+#[test]
+fn the_row_style_is_remembered() {
+    let mut view = QueueView::new();
+    view.style = QueueStyle::TwoLine;
+    let mut memory = ViewMemory::default();
+    view.remember(&mut memory);
+    assert_eq!(memory.queue.style, Some(QueueStyle::TwoLine));
+    let mut back = QueueView::new();
+    back.recall(&memory);
+    assert_eq!(back.style(), QueueStyle::TwoLine);
+    // Nothing remembered leaves it as it starts.
+    let mut fresh = QueueView::new();
+    fresh.recall(&ViewMemory::default());
+    assert_eq!(fresh.style(), QueueStyle::OneLine);
+}

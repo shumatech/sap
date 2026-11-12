@@ -54,6 +54,7 @@ use super::picker::tilde;
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::intent::{Intent, PickerPurpose, PickerRequest, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::memory::ViewMemory;
 use crate::screen::key_label_in;
 use crate::theme::{Icons, StyleKey};
 use crate::widgets::{
@@ -202,6 +203,8 @@ pub struct PlaylistsView {
     notice: Option<String>,
     /// A playlist just added, for the cursor to go to once it's listed.
     added: Option<PlaylistId>,
+    /// The playlist the last run left selected, for the first read only.
+    recalled: Option<PlaylistId>,
 }
 
 impl PlaylistsView {
@@ -221,6 +224,7 @@ impl PlaylistsView {
             dialog: None,
             notice: None,
             added: None,
+            recalled: None,
         }
     }
 
@@ -264,7 +268,10 @@ impl PlaylistsView {
             return;
         }
         self.version = Some(stamp(ctx));
-        let selected = self.selected().map(|info| info.id);
+        let selected = self
+            .recalled
+            .take()
+            .or_else(|| self.selected().map(|info| info.id));
         let at = self.list.cursor();
         self.rows = ctx.playlists.list().map_err(|error| error.to_string());
         self.names = self.infos().iter().map(listed_name).collect();
@@ -932,6 +939,23 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 }
 
 impl Component for PlaylistsView {
+    fn remember(&self, memory: &mut ViewMemory) {
+        let playlists = &mut memory.playlists;
+        playlists.preview = Some(self.previewing);
+        // Not read yet this run: what it was recalled to.
+        playlists.playlist = self
+            .recalled
+            .or_else(|| self.selected().map(|info| info.id));
+    }
+
+    fn recall(&mut self, memory: &ViewMemory) {
+        let playlists = &memory.playlists;
+        if let Some(preview) = playlists.preview {
+            self.previewing = preview;
+        }
+        self.recalled = playlists.playlist;
+    }
+
     fn context(&self) -> KeyContext {
         match &self.dialog {
             Some(Dialog::Rename { dialog, .. }) => return dialog.context(),

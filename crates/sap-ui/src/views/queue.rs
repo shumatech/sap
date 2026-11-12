@@ -39,6 +39,7 @@ use self::sort_menu::SortMenu;
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, QueueEdit, QueueSelect};
 use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::memory::ViewMemory;
 use crate::theme::StyleKey;
 use crate::widgets::{Edit, ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext};
 
@@ -270,6 +271,16 @@ impl QueueView {
 }
 
 impl Component for QueueView {
+    fn remember(&self, memory: &mut ViewMemory) {
+        memory.queue.style = Some(self.style);
+    }
+
+    fn recall(&mut self, memory: &ViewMemory) {
+        if let Some(style) = memory.queue.style {
+            self.style = style;
+        }
+    }
+
     fn context(&self) -> KeyContext {
         if let Some(dialog) = &self.save {
             dialog.context()

@@ -16,6 +16,7 @@ use sap_core::status::PlayerStatus;
 use crate::graphics::ArtPainter;
 use crate::intent::{Intent, ManagerMode};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
+use crate::memory::ViewMemory;
 use crate::theme::{Icons, Theme};
 use crate::toast::Toasts;
 use crate::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
@@ -180,4 +181,10 @@ pub trait Component {
     fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
         ctx.keymap.help_bar(self.context(), ctx.ui.keys)
     }
+
+    /// Puts what it remembers between runs in `memory` (its own part).
+    fn remember(&self, _memory: &mut ViewMemory) {}
+
+    /// Takes back what it remembered, at startup.
+    fn recall(&mut self, _memory: &ViewMemory) {}
 }

@@ -384,3 +384,31 @@ fn snapshot_the_dialogs() {
     let _ = write!(out, "refused\n{}", draw(&mut view, &world, 96, 12));
     insta::assert_snapshot!(out);
 }
+
+#[test]
+fn the_source_selected_is_remembered_and_found_again() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    view.refresh(&world.ctx());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    let mut memory = ViewMemory::default();
+    view.remember(&mut memory);
+    assert_eq!(memory.sources.source, Some(SourceId(3)));
+
+    let mut back = SourcesView::new(places());
+    back.recall(&memory);
+    let mut again = ViewMemory::default();
+    back.remember(&mut again);
+    assert_eq!(again, memory, "not read yet: what it was recalled to");
+    back.refresh(&world.ctx());
+    assert_eq!(back.selected_source(), Some(SourceId(3)));
+
+    // One that's gone: the first, and it's forgotten.
+    memory.sources.source = Some(SourceId(99));
+    let mut gone = SourcesView::new(places());
+    gone.recall(&memory);
+    gone.refresh(&world.ctx());
+    assert_eq!(gone.list.cursor(), 0);
+    assert_eq!(gone.recalled, None);
+}

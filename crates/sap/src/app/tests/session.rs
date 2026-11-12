@@ -190,3 +190,61 @@ fn sigterm_quits() {
     assert_eq!(harness.take_effects(), [Effect::Quit]);
     assert!(harness.app().state().quit);
 }
+
+#[test]
+fn the_views_come_back_as_they_were_left() {
+    let (_dir, store) = store();
+    let config = Config::default();
+    let mut harness = library_harness(&config);
+    // Rush, its album, the second track; the Albums pane in text; the queue in two lines.
+    harness.keys("1 down right v right down 2 a v 1");
+    harness.app().save(&store, &config, true);
+    let (saved_session, _) = harness.app().session();
+    let saved_preferences = harness.app().preferences(&config);
+    assert_eq!(
+        saved_session.library.focus,
+        Some(crate::session::Pane::Tracks)
+    );
+    assert_eq!(
+        saved_preferences.styles.albums,
+        Some(crate::session::Style::Text)
+    );
+
+    let mut back = restored(&store, &config, true);
+    let screen = back.snapshot(100, 24);
+    assert!(
+        screen.contains("▌") && screen.contains("Red Barchetta"),
+        "{screen}"
+    );
+    let (session, _) = back.app().session();
+    assert_eq!(session.library, saved_session.library);
+    assert_eq!(back.app().preferences(&config), saved_preferences);
+}
+
+#[test]
+fn track_artists_stick_until_the_config_is_edited() {
+    use crate::config::ArtistsView::{Album, Track};
+    let config = Config::default();
+    let artists = |store: &SessionStore, config: &Config| {
+        restored(store, config, false)
+            .app()
+            .preferences(config)
+            .artists
+    };
+    // `t` sticks.
+    let (_toggled_dir, toggled) = store();
+    let mut harness = library_harness(&config);
+    harness.keys("1 t");
+    harness.app().save(&toggled, &config, true);
+    assert_eq!(artists(&toggled, &config), Some(Track));
+
+    // Never toggled, then `library.artists` edited: the edit wins.
+    let (_untouched_dir, untouched) = store();
+    library_harness(&config)
+        .app()
+        .save(&untouched, &config, true);
+    let mut edited = Config::default();
+    edited.library.artists = Track;
+    assert_eq!(artists(&untouched, &edited), Some(Track));
+    assert_eq!(artists(&untouched, &config), Some(Album));
+}

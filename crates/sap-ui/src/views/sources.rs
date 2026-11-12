@@ -39,6 +39,7 @@ use super::picker::{Places, tilde};
 use crate::component::{Component, Handled, Scan, ViewCommand, ViewCtx};
 use crate::intent::{Intent, PickerPurpose, PickerRequest};
 use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::memory::ViewMemory;
 use crate::theme::StyleKey;
 use crate::widgets::{
     Answer, ConfirmDialog, ListRow, ListState, Pane, PaneFrame, ProgressBar, PromptDialog,
@@ -98,6 +99,8 @@ pub struct SourcesView {
     notice: Option<String>,
     /// A source just added, for the cursor to go to once it's listed.
     added: Option<SourceId>,
+    /// The source the last run left selected, for the first read only.
+    recalled: Option<SourceId>,
 }
 
 impl SourcesView {
@@ -112,6 +115,7 @@ impl SourcesView {
             dialog: None,
             notice: None,
             added: None,
+            recalled: None,
         }
     }
 
@@ -249,7 +253,7 @@ impl SourcesView {
             return;
         }
         self.version = Some(ctx.library_version);
-        let selected = self.selected_source();
+        let selected = self.recalled.take().or_else(|| self.selected_source());
         let at = self.list.cursor();
         self.rows = ctx.library.sources().map_err(|error| error.to_string());
         let entries = self.entries();
@@ -510,6 +514,15 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 }
 
 impl Component for SourcesView {
+    fn remember(&self, memory: &mut ViewMemory) {
+        // Not read yet this run: what it was recalled to.
+        memory.sources.source = self.recalled.or_else(|| self.selected_source());
+    }
+
+    fn recall(&mut self, memory: &ViewMemory) {
+        self.recalled = memory.sources.source;
+    }
+
     fn context(&self) -> KeyContext {
         match &self.dialog {
             Some(Dialog::Remove { dialog, .. } | Dialog::Merge { dialog, .. }) => dialog.context(),

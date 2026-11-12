@@ -564,3 +564,28 @@ fn d_takes_a_playlist_off_the_list_and_only_y_does() {
     );
     insta::assert_snapshot!(dialog);
 }
+
+#[test]
+fn the_playlist_selected_and_the_preview_are_remembered() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    draw(&mut view, &world, 120, 20);
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::CycleView);
+    let mut memory = ViewMemory::default();
+    view.remember(&mut memory);
+    assert_eq!(memory.playlists.preview, Some(false));
+    assert_eq!(memory.playlists.playlist, Some(id(&world, 1)));
+
+    let mut back = PlaylistsView::new(home());
+    back.recall(&memory);
+    draw(&mut back, &world, 120, 20);
+    assert_eq!(back.selected().map(|info| info.id), Some(id(&world, 1)));
+    assert!(!back.previewing);
+
+    memory.playlists.playlist = Some(PlaylistId(999));
+    let mut gone = PlaylistsView::new(home());
+    gone.recall(&memory);
+    draw(&mut gone, &world, 120, 20);
+    assert_eq!(gone.list.cursor(), 0, "gone: the first");
+}

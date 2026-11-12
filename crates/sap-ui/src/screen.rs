@@ -26,6 +26,7 @@ use sap_core::text::ellipsize_end;
 use crate::component::{Component, Handled, UiState, ViewCommand, ViewCtx};
 use crate::intent::{Intent, ManagerMode, PickerPurpose, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
+use crate::memory::ViewMemory;
 use crate::theme::StyleKey;
 use crate::toast::Toast;
 use crate::views::tilde;
@@ -286,6 +287,23 @@ impl Screen {
     #[must_use]
     pub fn wake_at(&self) -> Option<Instant> {
         self.views.iter().filter_map(|view| view.wake_at()).min()
+    }
+
+    /// What every view remembers between runs.
+    #[must_use]
+    pub fn remember(&self) -> ViewMemory {
+        let mut memory = ViewMemory::default();
+        for view in &self.views {
+            view.remember(&mut memory);
+        }
+        memory
+    }
+
+    /// Hands every view what it remembered, at startup.
+    pub fn recall(&mut self, memory: &ViewMemory) {
+        for view in &mut self.views {
+            view.recall(memory);
+        }
     }
 
     /// Gives `mode`'s view `command`.

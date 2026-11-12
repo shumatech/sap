@@ -36,8 +36,17 @@ fn what_is_saved_loads_again() {
         volume: Some(35),
         repeat: Repeat::All,
         layout: Some(PlayerLayout::Expanded),
+        artists: Some(ArtistsView::Track),
+        preview: Some(false),
+        styles: Styles {
+            artists: Some(Style::Text),
+            albums: Some(Style::Artwork),
+            tracks: None,
+            queue: Some(Rows::TwoLine),
+        },
         config: ConfigSeen {
             layout: Some(PlayerLayout::Compact),
+            artists: Some(ArtistsView::Album),
         },
     };
     let session = Session {
@@ -46,6 +55,16 @@ fn what_is_saved_loads_again() {
         current: Some(3),
         position: Some(Duration::from_millis(83_250)),
         playlist_dir: Some("/home/u/Music/Playlists".into()),
+        queue_cursor: Some(5),
+        playlist: Some(7),
+        source: Some(2),
+        library: LibrarySession {
+            filter: Some("genre=rock year>=1970".to_owned()),
+            focus: Some(Pane::Albums),
+            artist: Some(Picked::Row(12)),
+            album: Some(Picked::All(AllEntry::All)),
+            track: Some(101),
+        },
     };
     store.save_preferences(&preferences).unwrap();
     store.save_session(&session).unwrap();
@@ -57,6 +76,16 @@ fn what_is_saved_loads_again() {
     assert!(text.starts_with("# Written by sap"), "{text}");
     assert!(text.contains("position = \"1m 23s 250ms\""), "{text}");
     assert!(text.contains("display = \"inline\""), "{text}");
+    let text = fs::read_to_string(store.session_file()).unwrap();
+    assert!(
+        text.contains("[library]\nfilter = \"genre=rock year>=1970\""),
+        "{text}"
+    );
+    assert!(text.contains("album = \"all\""), "the All entry: {text}");
+    assert!(text.contains("artist = 12"), "{text}");
+    let text = fs::read_to_string(store.preferences_file()).unwrap();
+    assert!(text.contains("[styles]\nartists = \"text\""), "{text}");
+    assert!(text.contains("queue = \"two_line\""), "{text}");
 }
 
 #[test]
@@ -134,7 +163,10 @@ fn a_saved_preference_wins_unless_the_config_was_edited_since() {
     for (saved, seen, config, starts) in cases {
         let preferences = Preferences {
             layout: saved,
-            config: ConfigSeen { layout: seen },
+            config: ConfigSeen {
+                layout: seen,
+                ..ConfigSeen::default()
+            },
             ..Preferences::default()
         };
         assert_eq!(

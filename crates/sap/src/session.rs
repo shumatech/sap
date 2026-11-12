@@ -24,7 +24,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::config::PlayerLayout;
+use crate::config::{ArtistsView, PlayerLayout};
 
 /// The first line of each file.
 const HEADER: &str = "# Written by sap when it exits. Settings go in config.toml.\n";
@@ -68,6 +68,40 @@ pub enum Mode {
     Sources,
 }
 
+/// A Library pane's style (`v`), as saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    /// Artwork and details.
+    Artwork,
+    /// Text only.
+    Text,
+}
+
+/// The Queue's rows (`v`), as saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rows {
+    /// One line a row.
+    OneLine,
+    /// Two.
+    TwoLine,
+}
+
+/// Each pane's style.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Styles {
+    /// The Library's Artists pane.
+    pub artists: Option<Style>,
+    /// Its Albums pane.
+    pub albums: Option<Style>,
+    /// Its Tracks pane.
+    pub tracks: Option<Style>,
+    /// The Queue.
+    pub queue: Option<Rows>,
+}
+
 /// What's kept after every run.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,6 +112,12 @@ pub struct Preferences {
     pub repeat: Repeat,
     /// The player's layout (`Ctrl-P`).
     pub layout: Option<PlayerLayout>,
+    /// What the Artists pane lists (`t`).
+    pub artists: Option<ArtistsView>,
+    /// Whether the Playlists preview shows (`v`).
+    pub preview: Option<bool>,
+    /// Each pane's style (`v`).
+    pub styles: Styles,
     /// The config's values when these were saved, for [`Preferences::layout_for`].
     pub config: ConfigSeen,
 }
@@ -88,6 +128,8 @@ pub struct Preferences {
 pub struct ConfigSeen {
     /// `player.layout`.
     pub layout: Option<PlayerLayout>,
+    /// `library.artists`.
+    pub artists: Option<ArtistsView>,
 }
 
 impl Preferences {
@@ -96,6 +138,13 @@ impl Preferences {
     #[must_use]
     pub fn layout_for(&self, config: PlayerLayout) -> PlayerLayout {
         overlap(self.layout, self.config.layout, config)
+    }
+
+    /// What the Artists pane lists at first, given the config's `library.artists`, by the
+    /// same rule as [`Preferences::layout_for`].
+    #[must_use]
+    pub fn artists_for(&self, config: ArtistsView) -> ArtistsView {
+        overlap(self.artists, self.config.artists, config)
     }
 }
 
@@ -106,6 +155,52 @@ fn overlap<T: Copy + PartialEq>(saved: Option<T>, seen: Option<T>, config: T) ->
         Some(saved) if seen.is_none_or(|seen| seen == config) => saved,
         _ => config,
     }
+}
+
+/// A Library pane, as saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pane {
+    /// Artists.
+    Artists,
+    /// Albums.
+    Albums,
+    /// Tracks.
+    Tracks,
+}
+
+/// A selection in a pane that starts with an *All* entry: a row's id, or `"all"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Picked {
+    /// A row, by its id in the library.
+    Row(i64),
+    /// The *All* entry.
+    All(AllEntry),
+}
+
+/// `"all"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AllEntry {
+    /// `"all"`.
+    #[serde(rename = "all")]
+    All,
+}
+
+/// The Library's part of the session.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibrarySession {
+    /// The filter bar's text.
+    pub filter: Option<String>,
+    /// The focused pane.
+    pub focus: Option<Pane>,
+    /// The Artists pane's selection.
+    pub artist: Option<Picked>,
+    /// The Albums pane's.
+    pub album: Option<Picked>,
+    /// The Tracks pane's, by id.
+    pub track: Option<i64>,
 }
 
 /// What's kept after a run launched without paths.
@@ -123,6 +218,14 @@ pub struct Session {
     pub position: Option<Duration>,
     /// Where the file picker was left, opening a playlist.
     pub playlist_dir: Option<PathBuf>,
+    /// The Queue's cursor, by index.
+    pub queue_cursor: Option<usize>,
+    /// The playlist selected, by id.
+    pub playlist: Option<i64>,
+    /// The source selected, by id.
+    pub source: Option<i64>,
+    /// The Library's selections and filter.
+    pub library: LibrarySession,
 }
 
 /// A file as loaded: what it says, or the defaults and why not.

@@ -1354,3 +1354,84 @@ fn a_pane_key_while_typing_keeps_the_narrowing_and_changes_pane() {
     assert!(view.albums.find.is_open());
     assert_eq!(view.context(), KeyContext::LibraryArtists);
 }
+
+#[test]
+fn what_the_library_remembers_comes_back() {
+    let world = world();
+    let mut view = LibraryView::default();
+    select(
+        &mut view,
+        &world,
+        (
+            "Led Zeppelin",
+            Some("Physical Graffiti"),
+            Some("Custard Pie"),
+        ),
+    );
+    view.set_style(LibraryPane::Albums, EntryStyle::Text);
+    view.focus = LibraryPane::Tracks;
+    view.show_filter("year>=1970".to_owned());
+    let mut memory = ViewMemory::default();
+    view.remember(&mut memory);
+    assert_eq!(memory.library.filter.as_deref(), Some("year>=1970"));
+    assert_eq!(memory.library.focus, Some(LibraryPane::Tracks));
+
+    let mut back = LibraryView::default();
+    back.recall(&memory);
+    draw(&mut back, &world, 100, 20);
+    assert_eq!(artist(&back), Some("Led Zeppelin"));
+    assert_eq!(album(&back), Some("Physical Graffiti"));
+    assert_eq!(track(&back), Some("Custard Pie"));
+    assert_eq!(back.style(LibraryPane::Albums), EntryStyle::Text);
+    assert_eq!(back.style(LibraryPane::Artists), EntryStyle::Artwork);
+    assert_eq!(back.focus(), LibraryPane::Tracks);
+    assert_eq!(back.filter.value(), "year>=1970");
+}
+
+#[test]
+fn the_all_entries_are_remembered_and_what_is_gone_starts_at_the_first() {
+    let world = world();
+    let mut memory = ViewMemory::default();
+    memory.library.artist = Some(Pick::All);
+    memory.library.track = Some(TrackId(9_999));
+    let mut view = LibraryView::default();
+    view.recall(&memory);
+    draw(&mut view, &world, 100, 20);
+    assert_eq!(artist(&view), None, "All artists");
+    assert_eq!(view.artists.list.cursor(), 0);
+
+    memory.library.artist = Some(Pick::Row(ArtistId(9_999)));
+    let mut view = LibraryView::default();
+    view.recall(&memory);
+    draw(&mut view, &world, 100, 20);
+    assert_eq!(artist(&view), Some("Daft Punk"), "gone: the first artist");
+    assert_eq!(
+        track(&view),
+        Some("Give Life Back to Music"),
+        "and the first track"
+    );
+}
+
+#[test]
+fn a_library_not_drawn_since_it_was_recalled_remembers_the_same() {
+    let mut memory = ViewMemory::default();
+    memory.library.artist = Some(Pick::Row(ArtistId(4)));
+    memory.library.album = Some(Pick::All);
+    memory.library.track = Some(TrackId(7));
+    let mut view = LibraryView::default();
+    view.recall(&memory);
+    let mut again = ViewMemory::default();
+    view.remember(&mut again);
+    assert_eq!(
+        (
+            again.library.artist,
+            again.library.album,
+            again.library.track
+        ),
+        (
+            Some(Pick::Row(ArtistId(4))),
+            Some(Pick::All),
+            Some(TrackId(7))
+        )
+    );
+}
