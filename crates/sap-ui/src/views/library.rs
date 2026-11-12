@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Rect};
+use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::Line;
 use sap_core::filter::{self, ParseError};
@@ -53,6 +53,7 @@ use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::memory::{Pick, ViewMemory};
+use crate::mouse::{Mouse, MouseKind};
 use crate::screen::{key_label, key_label_in};
 use crate::theme::StyleKey;
 use crate::widgets::{
@@ -202,7 +203,14 @@ enum Reload<Id> {
 /// Runs `$body` with `$pane` the view's focused [`PaneState`], whichever its rows are.
 macro_rules! focused_pane {
     ($view:expr, $pane:ident => $body:expr) => {
-        match $view.focus {
+        pane_of!($view, $view.focus, $pane => $body)
+    };
+}
+
+/// Runs `$body` with `$pane` the view's [`PaneState`] for `$which`, whichever its rows are.
+macro_rules! pane_of {
+    ($view:expr, $which:expr, $pane:ident => $body:expr) => {
+        match $which {
             LibraryPane::Artists => {
                 let $pane = &mut $view.artists;
                 $body
@@ -348,6 +356,15 @@ impl<T: Keyed> PaneState<T> {
         self.rows().iter().position(|row| row.key() == id)
     }
 
+    /// A click at `at`: the cursor to the row there. Whether there was one, and whether the
+    /// cursor moved.
+    fn click(&mut self, at: Position) -> Option<bool> {
+        let row = self.list.row_at(at)?;
+        let before = self.list.cursor();
+        self.list.select(row, self.shown());
+        Some(self.list.cursor() != before)
+    }
+
     /// Moves the cursor for `action`, if it's a move; whether it did is the answer.
     fn step(&mut self, action: Action) -> Option<bool> {
         let len = self.shown();
@@ -412,6 +429,8 @@ pub struct LibraryView {
     filter: TextField,
     /// Whether the filter bar has focus.
     filtering: bool,
+    /// Where the last draw put the filter bar, for the mouse.
+    filter_area: Rect,
     /// When the filter bar's last edit is due to apply.
     filter_due: Option<Instant>,
     /// Why the filter bar's text doesn't parse; the panes keep the last valid filter.
@@ -443,6 +462,7 @@ impl LibraryView {
             version: None,
             filter: TextField::new(),
             filtering: false,
+            filter_area: Rect::default(),
             filter_due: None,
             filter_error: None,
             history: None,
@@ -1232,8 +1252,65 @@ impl Component for LibraryView {
         }
     }
 
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        let at = mouse.at;
+        let wheel = match mouse.kind {
+            MouseKind::ScrollUp => Some(false),
+            MouseKind::ScrollDown => Some(true),
+            MouseKind::Press | MouseKind::DoubleClick => None,
+            MouseKind::Drag | MouseKind::Release => return Handled::Ignored,
+        };
+        if self.filter_area.contains(at) {
+            if wheel.is_none() && !self.filtering {
+                return self.handle(Action::SwitchFocus, ctx);
+            }
+            return Handled::Consumed;
+        }
+        let panes = [
+            LibraryPane::Artists,
+            LibraryPane::Albums,
+            LibraryPane::Tracks,
+        ];
+        let Some(pane) = panes
+            .into_iter()
+            .find(|&pane| pane_of!(self, pane, list => list.list.contains(at)))
+        else {
+            return Handled::Ignored;
+        };
+        // Leaving the filter bar as `Tab` does, and a quick-find query kept as a pane key
+        // keeps it.
+        let mut handled = Handled::Consumed;
+        if self.filtering {
+            handled = self.handle_filter(Action::SwitchFocus, ctx);
+        }
+        if self.finding().1 {
+            focused_pane!(self, find => find.find.keep());
+        }
+        self.focus = pane;
+        self.refresh(pane, ctx);
+        let moved = match wheel {
+            Some(down) => pane_of!(self, pane, list => list.list.wheel(down, list.shown())),
+            None => match pane_of!(self, pane, list => list.click(at)) {
+                Some(moved) => moved,
+                None => return handled,
+            },
+        };
+        if moved {
+            self.moved_in(pane);
+        }
+        if mouse.kind == MouseKind::DoubleClick {
+            return self.handle(Action::Activate, ctx);
+        }
+        handled
+    }
+
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         self.refresh(LibraryPane::Tracks, ctx);
+        // What isn't drawn this time can't be clicked.
+        self.artists.list.hide();
+        self.albums.list.hide();
+        self.tracks.list.hide();
+        self.filter_area = Rect { height: 1, ..area };
         if area.is_empty() {
             return;
         }

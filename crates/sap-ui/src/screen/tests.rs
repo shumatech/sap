@@ -765,9 +765,10 @@ fn a_click_on_the_position_bar_seeks_where_the_knob_would_be() {
             press(&mut screen, bar.right() - 1),
             Some(middle(width - 1, width))
         );
-        // The times beside it aren't the bar.
-        assert_eq!(press(&mut screen, bar.x - 2), None);
-        assert_eq!(press(&mut screen, bar.right() + 1), None);
+        // The times beside it aren't the bar: they're the rest of the player.
+        let toggle = Some(Intent::Transport(Transport::PlayPause));
+        assert_eq!(press(&mut screen, bar.x - 2), toggle);
+        assert_eq!(press(&mut screen, bar.right() + 1), toggle);
     }
     let mut screen = Screen::new();
     draw(&mut screen, &world, 80, 24);
@@ -858,14 +859,17 @@ fn the_help_overlay_keeps_its_mode_but_the_bar_still_seeks() {
 }
 
 #[test]
-fn without_a_bar_or_full_screen_clicks_do_nothing() {
-    // Nothing playing: no bar.
+fn without_a_bar_or_full_screen_clicks_do_not_seek() {
+    // Nothing playing: no bar, and the player's row is as `Space`.
     let idle = World::new();
     let mut screen = Screen::new();
     draw(&mut screen, &idle, 80, 24);
     assert_eq!(screen.hits.bar, None);
     for x in 0..80 {
-        assert_eq!(click(&mut screen, &idle, MouseKind::Press, x, 21), None);
+        assert_eq!(
+            click(&mut screen, &idle, MouseKind::Press, x, 21),
+            Some(Intent::Transport(Transport::PlayPause))
+        );
     }
     // Too short for the manager: the bar, but no tabs.
     let world = World::playing();
@@ -883,4 +887,163 @@ fn without_a_bar_or_full_screen_clicks_do_nothing() {
         click(&mut screen, &inline, MouseKind::Press, bar.x, bar.y),
         None
     );
+}
+
+/// A view that keeps what the mouse did to it.
+struct MouseRecorder(Rc<RefCell<Vec<Mouse>>>);
+
+impl Component for MouseRecorder {
+    fn context(&self) -> KeyContext {
+        KeyContext::LibraryArtists
+    }
+
+    fn handle(&mut self, _action: Action, _ctx: &ViewCtx<'_>) -> Handled {
+        Handled::Ignored
+    }
+
+    fn mouse(&mut self, mouse: Mouse, _ctx: &ViewCtx<'_>) -> Handled {
+        self.0.borrow_mut().push(mouse);
+        Handled::Consumed
+    }
+
+    fn render(&mut self, _frame: &mut Frame<'_>, _area: Rect, _ctx: &ViewCtx<'_>) {}
+}
+
+fn mouse_recorder(screen: &mut Screen) -> Rc<RefCell<Vec<Mouse>>> {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    screen.set_view(
+        ManagerMode::Library,
+        Box::new(MouseRecorder(Rc::clone(&seen))),
+    );
+    seen
+}
+
+#[test]
+fn a_second_press_soon_on_the_same_cell_is_a_double_click() {
+    let mut world = World::new();
+    let mut screen = Screen::new();
+    let seen = mouse_recorder(&mut screen);
+    draw(&mut screen, &world, 80, 24);
+    let start = world.now;
+    let mut at = |world: &mut World, millis, x| {
+        world.now = start + Duration::from_millis(millis);
+        click(&mut screen, world, MouseKind::Press, x, 5);
+    };
+    at(&mut world, 0, 10);
+    at(&mut world, 300, 10);
+    at(&mut world, 350, 10);
+    at(&mut world, 400, 11);
+    at(&mut world, 1000, 11);
+    at(&mut world, 1401, 11);
+    let kinds: Vec<MouseKind> = seen.borrow().iter().map(|mouse| mouse.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            MouseKind::Press,
+            MouseKind::DoubleClick,
+            MouseKind::Press,
+            MouseKind::Press,
+            MouseKind::Press,
+            MouseKind::Press,
+        ],
+        "a third press starts again; another cell, or too late, is a press"
+    );
+}
+
+#[test]
+fn the_manager_area_gets_presses_and_the_wheel() {
+    let world = World::new();
+    let mut screen = Screen::new();
+    let seen = mouse_recorder(&mut screen);
+    draw(&mut screen, &world, 80, 24);
+    for (kind, x, y) in [
+        (MouseKind::ScrollDown, 10, 5),
+        (MouseKind::ScrollUp, 79, 1),
+        (MouseKind::Drag, 10, 5),
+        (MouseKind::Release, 10, 5),
+        // The tab bar, the player and the help bar.
+        (MouseKind::Press, 2, 0),
+        (MouseKind::ScrollDown, 10, 21),
+        (MouseKind::Press, 10, 23),
+    ] {
+        click(&mut screen, &world, kind, x, y);
+    }
+    let kinds: Vec<MouseKind> = seen.borrow().iter().map(|mouse| mouse.kind).collect();
+    assert_eq!(kinds, [MouseKind::ScrollDown, MouseKind::ScrollUp]);
+}
+
+#[test]
+fn the_help_overlay_and_the_error_view_take_the_mouse_over_the_view() {
+    let world = World::new();
+    let mut screen = Screen::new();
+    let seen = mouse_recorder(&mut screen);
+    draw(&mut screen, &world, 80, 24);
+    press(&mut screen, &world, "?");
+    let first = screen.help_overlay().unwrap().highlighted();
+    click(&mut screen, &world, MouseKind::ScrollDown, 10, 5);
+    assert_ne!(
+        screen.help_overlay().unwrap().highlighted(),
+        first,
+        "the wheel moves it"
+    );
+    click(&mut screen, &world, MouseKind::Press, 10, 5);
+    assert!(screen.help_overlay().is_some());
+    press(&mut screen, &world, "esc !");
+    assert!(screen.shows_errors());
+    for kind in [MouseKind::Press, MouseKind::ScrollDown] {
+        click(&mut screen, &world, kind, 10, 5);
+    }
+    assert!(screen.shows_errors());
+    assert_eq!(*seen.borrow(), Vec::new());
+}
+
+#[test]
+fn a_click_on_the_rest_of_the_player_plays_or_pauses() {
+    let toggle = Some(Intent::Transport(Transport::PlayPause));
+    for layout in [PlayerLayout::Compact, PlayerLayout::Expanded] {
+        let mut world = World::playing();
+        world.ui.layout = layout;
+        let mut screen = Screen::new();
+        draw(&mut screen, &world, 80, 24);
+        let player = screen.hits.player;
+        assert_eq!(player.height, layout.rows(), "{layout:?}");
+        let bar = screen.hits.bar.unwrap();
+        // The title, the artwork's column, the last column.
+        for (x, y) in [(10, player.y), (1, player.bottom() - 1), (79, player.y + 1)] {
+            assert_eq!(
+                click(&mut screen, &world, MouseKind::Press, x, y),
+                toggle,
+                "{layout:?}"
+            );
+        }
+        assert!(matches!(
+            click(&mut screen, &world, MouseKind::Press, bar.x + 3, bar.y),
+            Some(Intent::Transport(Transport::SeekTo(_)))
+        ));
+        // A double click toggles once, and the help bar under the player isn't it.
+        world.now += Duration::from_secs(1);
+        assert_eq!(
+            click(&mut screen, &world, MouseKind::Press, 20, player.y),
+            toggle
+        );
+        assert_eq!(
+            click(&mut screen, &world, MouseKind::Press, 20, player.y),
+            None
+        );
+        assert_eq!(click(&mut screen, &world, MouseKind::Press, 20, 23), None);
+        // A drag from the player doesn't seek, and the wheel does nothing there.
+        assert_eq!(
+            click(&mut screen, &world, MouseKind::Drag, bar.x + 5, bar.y),
+            None
+        );
+        assert_eq!(
+            click(&mut screen, &world, MouseKind::ScrollUp, 20, player.y),
+            None
+        );
+    }
+    // Too short for the manager, the player is still there.
+    let world = World::playing();
+    let mut screen = Screen::new();
+    draw(&mut screen, &world, 80, 6);
+    assert_eq!(click(&mut screen, &world, MouseKind::Press, 30, 1), toggle);
 }

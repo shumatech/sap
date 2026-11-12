@@ -1435,3 +1435,163 @@ fn a_library_not_drawn_since_it_was_recalled_remembers_the_same() {
         )
     );
 }
+
+/// Where `needle` was drawn, its first cell.
+fn find_text(lines: &[String], needle: &str) -> Position {
+    lines
+        .iter()
+        .enumerate()
+        .find_map(|(y, line)| {
+            let at = line.find(needle)?;
+            let x = line[..at].chars().count();
+            Some(Position::new(
+                u16::try_from(x).unwrap(),
+                u16::try_from(y).unwrap(),
+            ))
+        })
+        .unwrap_or_else(|| panic!("{needle} isn't drawn"))
+}
+
+fn mouse(view: &mut LibraryView, world: &World, kind: MouseKind, at: Position) -> Handled {
+    view.mouse(Mouse::new(kind, at.x, at.y), &world.ctx())
+}
+
+#[test]
+fn a_click_focuses_its_pane_and_selects_its_row() {
+    let world = world();
+    let mut view = LibraryView::default();
+    let lines = text(&mut view, &world, 100, 20);
+    let zeppelin = find_text(&lines, "Led Zeppelin");
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, zeppelin),
+        Handled::Consumed
+    );
+    assert_eq!(artist(&view), Some("Led Zeppelin"));
+    // The panes to the right follow, as for a key.
+    let lines = text(&mut view, &world, 100, 20);
+    assert_eq!(album(&view), Some("Led Zeppelin IV"));
+    let graffiti = find_text(&lines, "Physical Graffiti");
+    mouse(&mut view, &world, MouseKind::Press, graffiti);
+    assert_eq!(view.focus(), LibraryPane::Albums);
+    assert_eq!(album(&view), Some("Physical Graffiti"));
+    let lines = text(&mut view, &world, 100, 20);
+    // Anywhere on a row: its second line, and the gutter.
+    let custard = find_text(&lines, "Custard Pie");
+    let kashmir = find_text(&lines, "Kashmir");
+    // `▸ 8  Kashmir`: the gutter.
+    mouse(
+        &mut view,
+        &world,
+        MouseKind::Press,
+        Position::new(kashmir.x - 5, kashmir.y),
+    );
+    assert_eq!(view.focus(), LibraryPane::Tracks);
+    assert_eq!(track(&view), Some("Kashmir"));
+    mouse(&mut view, &world, MouseKind::Press, custard);
+    assert_eq!(track(&view), Some("Custard Pie"));
+    let second_line = Position::new(zeppelin.x, zeppelin.y + 1);
+    mouse(&mut view, &world, MouseKind::Press, second_line);
+    assert_eq!(view.focus(), LibraryPane::Artists);
+    assert_eq!(artist(&view), Some("Led Zeppelin"));
+    // A drag or a release does nothing.
+    let pink = find_text(&text(&mut view, &world, 100, 20), "Pink Floyd");
+    for kind in [MouseKind::Drag, MouseKind::Release] {
+        assert_eq!(mouse(&mut view, &world, kind, pink), Handled::Ignored);
+    }
+    assert_eq!(artist(&view), Some("Led Zeppelin"));
+}
+
+#[test]
+fn a_double_click_is_enter() {
+    let world = world();
+    let mut view = LibraryView::default();
+    let lines = text(&mut view, &world, 100, 20);
+    let at = find_text(&lines, "Give Life Back to Music");
+    let handled = mouse(&mut view, &world, MouseKind::DoubleClick, at);
+    view.focus = LibraryPane::Tracks;
+    assert_eq!(handled, view.handle(Action::Activate, &world.ctx()));
+    assert!(matches!(handled, Handled::Intent(Intent::Play { .. })));
+    // Not on a row: nothing to play.
+    let below = Position::new(at.x, at.y + 6);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::DoubleClick, below),
+        Handled::Consumed
+    );
+}
+
+#[test]
+fn the_wheel_moves_the_cursor_of_the_pane_under_it_without_wrapping() {
+    let world = world();
+    let mut view = LibraryView::default();
+    let lines = text(&mut view, &world, 100, 20);
+    let albums = find_text(&lines, "Random Access Memories");
+    mouse(&mut view, &world, MouseKind::ScrollUp, albums);
+    assert_eq!(view.focus(), LibraryPane::Albums);
+    assert_eq!(album(&view), None, "*All albums*");
+    mouse(&mut view, &world, MouseKind::ScrollUp, albums);
+    assert_eq!(album(&view), None, "no wrapping to the last");
+    mouse(&mut view, &world, MouseKind::ScrollDown, albums);
+    assert_eq!(album(&view), Some("Random Access Memories"));
+    // The tracks follow the album the wheel stops on.
+    text(&mut view, &world, 100, 20);
+    assert_eq!(track(&view), Some("Give Life Back to Music"));
+    let artists = find_text(&lines, "The Who");
+    for _ in 0..10 {
+        mouse(&mut view, &world, MouseKind::ScrollDown, artists);
+    }
+    assert_eq!(view.focus(), LibraryPane::Artists);
+    let last = view.artists.rows().last().unwrap().name.clone();
+    assert_eq!(
+        artist(&view),
+        Some(last.as_str()),
+        "no wrapping to *All artists*"
+    );
+}
+
+#[test]
+fn a_click_on_the_filter_bar_focuses_it_and_one_on_a_pane_leaves_it() {
+    let world = world();
+    let mut view = LibraryView::default();
+    text(&mut view, &world, 100, 20);
+    mouse(&mut view, &world, MouseKind::Press, Position::new(30, 0));
+    assert!(view.is_filtering());
+    type_filter(&mut view, &world, "zeppelin");
+    view.apply_filter();
+    let lines_now = text(&mut view, &world, 100, 20);
+    let at = find_text(&lines_now, "Led Zeppelin IV");
+    mouse(&mut view, &world, MouseKind::Press, at);
+    assert!(!view.is_filtering());
+    assert_eq!(view.focus(), LibraryPane::Albums);
+    assert_eq!(album(&view), Some("Led Zeppelin IV"));
+    // The wheel over the filter bar does nothing.
+    let before = view.focus();
+    mouse(
+        &mut view,
+        &world,
+        MouseKind::ScrollDown,
+        Position::new(30, 0),
+    );
+    assert!(!view.is_filtering());
+    assert_eq!(view.focus(), before);
+}
+
+#[test]
+fn only_what_was_drawn_can_be_clicked() {
+    let world = world();
+    let mut view = LibraryView::default();
+    let wide = text(&mut view, &world, 100, 20);
+    let album_at = find_text(&wide, "Random Access Memories");
+    // Narrow, only the focused pane is drawn: the albums aren't where they were.
+    text(&mut view, &world, 40, 20);
+    mouse(&mut view, &world, MouseKind::Press, album_at);
+    assert_eq!(view.focus(), LibraryPane::Artists);
+    // An empty library draws no panes.
+    let mut empty = World::new();
+    empty.library = FakeLibrary::default();
+    let mut view = LibraryView::default();
+    text(&mut view, &empty, 100, 20);
+    assert_eq!(
+        mouse(&mut view, &empty, MouseKind::Press, album_at),
+        Handled::Ignored
+    );
+}

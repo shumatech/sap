@@ -35,9 +35,11 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{PickerPurpose, PickerRequest};
 use crate::keymap::{Action, Key, KeyChord, KeyContext};
+use crate::mouse::Mouse;
 use crate::theme::StyleKey;
 use crate::widgets::{
-    ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, TextField, highlighted,
+    ListClick, ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, TextField,
+    highlighted,
 };
 
 /// Where the picker's usual places are.
@@ -627,7 +629,24 @@ impl Component for FilePickerView {
         Handled::Consumed
     }
 
+    /// A click selects the entry there, a double click is `⏎`, and the wheel moves the
+    /// cursor. The path prompt takes none of it.
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.prompt.is_some() {
+            return Handled::Consumed;
+        }
+        if self.find.is_typing() && self.list.contains(mouse.at) {
+            self.find.keep();
+        }
+        match self.list.mouse(mouse, self.shown()) {
+            ListClick::Missed => Handled::Ignored,
+            ListClick::Taken => Handled::Consumed,
+            ListClick::Activate => self.handle(Action::Activate, ctx),
+        }
+    }
+
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        self.list.hide();
         let title = self.title();
         let status = match self.purpose {
             PickerPurpose::AddSource => "directories only",

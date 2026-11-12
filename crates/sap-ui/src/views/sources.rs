@@ -40,10 +40,11 @@ use crate::component::{Component, Handled, Scan, ViewCommand, ViewCtx};
 use crate::intent::{Intent, PickerPurpose, PickerRequest};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::memory::ViewMemory;
+use crate::mouse::Mouse;
 use crate::theme::StyleKey;
 use crate::widgets::{
-    Answer, ConfirmDialog, ListRow, ListState, Pane, PaneFrame, ProgressBar, PromptDialog,
-    RichList, RowContext,
+    Answer, ConfirmDialog, ListClick, ListRow, ListState, Pane, PaneFrame, ProgressBar,
+    PromptDialog, RichList, RowContext,
 };
 
 /// How far the second line is indented.
@@ -639,8 +640,27 @@ impl Component for SourcesView {
         }
     }
 
+    /// A click selects the source there and a double click is `⏎`; the wheel moves the
+    /// cursor. A dialog takes none of it.
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.dialog.is_some() {
+            return Handled::Consumed;
+        }
+        self.refresh(ctx);
+        let len = self.entries().len();
+        match self.list.mouse(mouse, len) {
+            ListClick::Missed => Handled::Ignored,
+            ListClick::Taken => {
+                self.notice = None;
+                Handled::Consumed
+            }
+            ListClick::Activate => self.handle(Action::Activate, ctx),
+        }
+    }
+
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         self.refresh(ctx);
+        self.list.hide();
         let entries = self.entries();
         let status = format!(
             "{}/{} · listed in priority order",

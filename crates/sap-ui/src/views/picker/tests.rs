@@ -6,12 +6,14 @@ use std::fs;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Position;
 use tempfile::TempDir;
 
 use super::*;
 use crate::keymap::{Key, KeyChord};
+use crate::mouse::{Mouse, MouseKind};
 use crate::snapshot;
-use crate::testing::World;
+use crate::testing::{World, row_cell};
 use crate::widgets::Borders;
 
 /// A home directory with `~/Music` (six albums' folders, a hidden one and stray files) and
@@ -537,4 +539,52 @@ fn a_folder_key_while_typing_keeps_the_narrowing_and_moves() {
     picker.key(KeyChord::new(Key::Left), &world.ctx());
     assert_eq!(picker.dir(), home.path("Music"), "← goes up");
     assert_eq!(highlighted(&picker), "Pink Floyd/");
+}
+
+#[test]
+fn a_double_click_picks_or_goes_in() {
+    let home = Home::new();
+    let world = World::new();
+    let mut picker = home.picker(PickerPurpose::OpenPlaylist, Some("Downloads"));
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+    let mut draw = |picker: &mut FilePickerView| {
+        terminal
+            .draw(|frame| picker.render(frame, frame.area(), &world.ctx()))
+            .unwrap();
+    };
+    draw(&mut picker);
+    let at = |picker: &FilePickerView, name: &str| {
+        let row = names(picker)
+            .iter()
+            .position(|shown| shown == name)
+            .unwrap();
+        row_cell(&picker.list, row)
+    };
+    let mouse = |kind, at: Position| Mouse::new(kind, at.x, at.y);
+    let party = at(&picker, "party-mix.m3u");
+    assert_eq!(
+        picker.mouse(mouse(MouseKind::Press, party), &world.ctx()),
+        Handled::Consumed
+    );
+    assert_eq!(highlighted(&picker), "party-mix.m3u");
+    picker.mouse(mouse(MouseKind::DoubleClick, party), &world.ctx());
+    assert_eq!(
+        picker.take_outcome(),
+        Some(PickerOutcome::Picked(home.path("Downloads/party-mix.m3u")))
+    );
+    // A directory is gone into.
+    let archive = at(&picker, "Archive/");
+    picker.mouse(mouse(MouseKind::DoubleClick, archive), &world.ctx());
+    assert_eq!(picker.take_outcome(), None);
+    assert_eq!(picker.dir(), home.path("Downloads/Archive"));
+    draw(&mut picker);
+    let top = row_cell(&picker.list, 0);
+    picker.mouse(mouse(MouseKind::ScrollUp, top), &world.ctx());
+    assert_eq!(picker.list.cursor(), 0, "no wrapping");
+    // The path prompt takes no clicks.
+    act(&mut picker, &[Action::GoToPath]);
+    assert_eq!(
+        picker.mouse(mouse(MouseKind::Press, top), &world.ctx()),
+        Handled::Consumed
+    );
 }

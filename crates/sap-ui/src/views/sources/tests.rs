@@ -10,8 +10,9 @@ use sap_core::model::SourceId;
 
 use super::*;
 use crate::keymap::KeyChord;
+use crate::mouse::{Mouse, MouseKind};
 use crate::snapshot;
-use crate::testing::World;
+use crate::testing::{World, row_cell};
 
 const DAY: Duration = Duration::from_hours(24);
 
@@ -411,4 +412,40 @@ fn the_source_selected_is_remembered_and_found_again() {
     gone.refresh(&world.ctx());
     assert_eq!(gone.list.cursor(), 0);
     assert_eq!(gone.recalled, None);
+}
+
+#[test]
+fn a_click_selects_a_source_and_a_double_click_browses_it() {
+    let world = mockup();
+    let mut view = SourcesView::new(places());
+    draw(&mut view, &world, 100, 24);
+    let ctx = world.ctx();
+    let last = view.entries().len() - 1;
+    let add = row_cell(&view.list, last);
+    let click = |kind| Mouse::new(kind, add.x, add.y);
+    assert_eq!(view.mouse(click(MouseKind::Press), &ctx), Handled::Consumed);
+    assert_eq!(view.list.cursor(), last);
+    assert_eq!(
+        view.mouse(click(MouseKind::DoubleClick), &ctx),
+        Handled::Intent(Intent::OpenPicker(PickerRequest {
+            purpose: PickerPurpose::AddSource,
+            start: None,
+        })),
+        "+ Add source…"
+    );
+    assert_eq!(
+        view.mouse(click(MouseKind::ScrollDown), &ctx),
+        Handled::Consumed
+    );
+    assert_eq!(view.list.cursor(), last, "no wrapping");
+    view.mouse(click(MouseKind::ScrollUp), &ctx);
+    assert_eq!(view.list.cursor(), last - 1);
+    // Off the list, and under a dialog.
+    let off = Mouse::new(MouseKind::Press, 50, 0);
+    assert_eq!(view.mouse(off, &ctx), Handled::Ignored);
+    act(&mut view, &world, Action::Top);
+    act(&mut view, &world, Action::Delete);
+    assert!(view.dialog().is_some());
+    assert_eq!(view.mouse(click(MouseKind::Press), &ctx), Handled::Consumed);
+    assert_eq!(view.list.cursor(), 0);
 }

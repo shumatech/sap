@@ -20,10 +20,13 @@ use sap_core::ports::{
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 
+use ratatui::layout::Position;
+
 use crate::component::{Scan, UiState, ViewCtx};
 use crate::keymap::Keymap;
 use crate::theme::{Icons, Theme};
 use crate::toast::Toasts;
+use crate::widgets::ListState;
 
 /// An album of a [`FakeLibrary`].
 #[derive(Debug, Clone)]
@@ -702,4 +705,13 @@ pub(crate) fn queue_tracks() -> Vec<Track> {
         houses(2, "The Song Remains the Same (missing)", 329),
         parsons(1, "Sirius / Eye in the Sky", 385),
     ]
+}
+
+/// A cell of the row at `position` in `list`, as its last draw put it: the first, scanning
+/// down then across. Panics when it wasn't drawn.
+pub(crate) fn row_cell(list: &ListState, position: usize) -> Position {
+    (0..120)
+        .flat_map(|y| (0..240).map(move |x| Position::new(x, y)))
+        .find(|&at| list.row_at(at) == Some(position))
+        .unwrap_or_else(|| panic!("row {position} isn't drawn"))
 }

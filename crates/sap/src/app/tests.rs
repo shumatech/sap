@@ -366,6 +366,45 @@ fn queue_keys_move_the_cursor_and_the_selection() {
     insta::assert_snapshot!(harness.keys("ctrl-down").snapshot(80, 12));
 }
 
+#[test]
+fn clicks_in_the_queue_move_its_cursor_and_a_double_click_plays() {
+    use sap_ui::mouse::{Mouse, MouseKind};
+    let mut harness = AppHarness::new();
+    let tracks = ["Tom Sawyer", "Red Barchetta", "YYZ", "Limelight"];
+    harness.playing(tracks.map(|title| track(title, 200)).to_vec(), secs(10));
+    harness.keys("2");
+    let screen = harness.snapshot(80, 24);
+    let y = screen
+        .lines()
+        .position(|line| line.contains("YYZ"))
+        .unwrap();
+    let y = u16::try_from(y).unwrap();
+    let mouse = |harness: &mut AppHarness, kind, ms: u64| {
+        harness.advance(Duration::from_millis(ms));
+        harness.event(AppEvent::Mouse(Mouse::new(kind, 20, y)));
+    };
+    mouse(&mut harness, MouseKind::Press, 0);
+    let cursor = |harness: &AppHarness| harness.app().state().queue.selection().unwrap().cursor;
+    assert_eq!(cursor(&harness), 2);
+    harness.take_commands();
+    mouse(&mut harness, MouseKind::Press, 100);
+    let yyz = harness.app().state().queue.entries()[2].id;
+    assert_eq!(
+        harness.app().state().queue.current(),
+        Some(yyz),
+        "a double click plays it"
+    );
+    assert!(
+        harness
+            .take_commands()
+            .iter()
+            .any(|command| matches!(command, PlayerCommand::Load { .. })),
+    );
+    harness.snapshot(80, 24);
+    mouse(&mut harness, MouseKind::ScrollUp, 1000);
+    assert_eq!(cursor(&harness), 1);
+}
+
 /// The titles in the queue, in order.
 fn titles(harness: &AppHarness) -> Vec<String> {
     harness

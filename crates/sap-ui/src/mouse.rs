@@ -3,8 +3,13 @@
 
 //! The mouse (DESIGN.md §3.2, A14): the left button and the wheel, in full screen only.
 
+use std::time::Duration;
+
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
+
+/// How soon a second press on the same cell makes a double click.
+pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 /// What the mouse did, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +29,9 @@ pub enum MouseKind {
     Drag,
     /// The left button came up.
     Release,
+    /// A second press on the same cell soon after the first ([`DOUBLE_CLICK`]), in place of
+    /// that press. The screen makes these.
+    DoubleClick,
     /// The wheel turned up a notch.
     ScrollUp,
     /// The wheel turned down a notch.
@@ -38,6 +46,12 @@ impl Mouse {
             kind,
             at: Position { x, y },
         }
+    }
+
+    /// The same, as another kind.
+    #[must_use]
+    pub const fn with_kind(self, kind: MouseKind) -> Self {
+        Self { kind, ..self }
     }
 
     /// The mouse event, or `None` for what sap doesn't use: the other buttons, moving with no

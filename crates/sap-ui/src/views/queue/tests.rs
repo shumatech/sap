@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Position;
 use sap_core::model::{Locator, PlaylistId};
 use sap_core::queue::{QueueOp, SortKey};
 use sap_core::status::PlayState;
@@ -16,8 +17,9 @@ use super::rows::{ALBUM_MIN_WIDTH, TABLE_MIN_WIDTH, YEAR_MIN_WIDTH};
 use super::*;
 use crate::intent::{QueueSort, SaveInto, SaveTo};
 use crate::keymap::LabelStyle;
+use crate::mouse::{Mouse, MouseKind};
 use crate::snapshot;
-use crate::testing::World;
+use crate::testing::{World, row_cell};
 use crate::widgets::Borders;
 
 /// The §3.7 mockup: *On the Run* playing a minute in, *Tom Sawyer* to *YYZ* selected with the
@@ -655,4 +657,121 @@ fn the_row_style_is_remembered() {
     let mut fresh = QueueView::new();
     fresh.recall(&ViewMemory::default());
     assert_eq!(fresh.style(), QueueStyle::OneLine);
+}
+
+fn mouse(view: &mut QueueView, world: &World, kind: MouseKind, at: Position) -> Handled {
+    view.mouse(Mouse::new(kind, at.x, at.y), &world.ctx())
+}
+
+#[test]
+fn a_click_moves_the_queue_cursor_and_a_double_click_plays() {
+    let mut world = mockup();
+    let mut view = QueueView::new();
+    draw(&mut view, &world, 80, 20);
+    let seven = row_cell(&view.list, 7);
+    assert_eq!(mouse(&mut view, &world, MouseKind::Press, seven), to(7));
+    world.queue.set_cursor(7);
+    let entry = world.queue.entries()[7].id;
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::DoubleClick, seven),
+        Handled::Intent(Intent::PlayEntry(entry))
+    );
+    // Off the rows and off the list.
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, Position::new(10, 18)),
+        Handled::Consumed
+    );
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, Position::new(10, 0)),
+        Handled::Ignored
+    );
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Drag, seven),
+        Handled::Ignored
+    );
+}
+
+#[test]
+fn the_wheel_moves_the_queue_cursor_without_wrapping() {
+    let mut world = mockup();
+    let mut view = QueueView::new();
+    draw(&mut view, &world, 80, 20);
+    let at = row_cell(&view.list, 0);
+    // From the cursor, on *YYZ*.
+    assert_eq!(mouse(&mut view, &world, MouseKind::ScrollDown, at), to(7));
+    assert_eq!(mouse(&mut view, &world, MouseKind::ScrollUp, at), to(5));
+    world.queue.set_cursor(0);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::ScrollUp, at),
+        Handled::Consumed
+    );
+    world.queue.set_cursor(11);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::ScrollDown, at),
+        Handled::Consumed
+    );
+}
+
+#[test]
+fn narrowed_a_click_picks_a_match() {
+    let mut world = mockup();
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::QuickFind);
+    let Handled::Intent(Intent::QueueSelect(QueueSelect::To(best))) =
+        type_in(&mut view, &world, "the")
+    else {
+        panic!("no match");
+    };
+    world.queue.set_cursor(best);
+    draw(&mut view, &world, 80, 20);
+    let matches = view.find().matches().unwrap().to_vec();
+    // The list shows only the matches: its third row is the third match.
+    let third = row_cell(&view.list, 2);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, third),
+        to(matches[2])
+    );
+    assert_eq!(view.context(), KeyContext::Queue, "the query is kept");
+    world.queue.set_cursor(matches[2]);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::ScrollDown, third),
+        to(matches[3])
+    );
+    world.queue.set_cursor(matches[3]);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::ScrollDown, third),
+        Handled::Consumed,
+        "the last match"
+    );
+    let first = world.queue.entries()[matches[0]].id;
+    let top = row_cell(&view.list, 0);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::DoubleClick, top),
+        Handled::Intent(Intent::PlayEntry(first))
+    );
+}
+
+#[test]
+fn the_sort_menu_and_dialogs_take_no_clicks() {
+    let world = mockup();
+    let mut view = QueueView::new();
+    draw(&mut view, &world, 80, 20);
+    let at = row_cell(&view.list, 7);
+    act(&mut view, &world, Action::Sort);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, at),
+        Handled::Consumed
+    );
+    assert!(view.menu.is_some());
+}
+
+#[test]
+fn an_empty_queue_has_no_rows_to_click() {
+    let world = World::new();
+    let mut view = QueueView::new();
+    draw(&mut view, &world, 80, 20);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, Position::new(10, 3)),
+        Handled::Ignored
+    );
 }

@@ -13,13 +13,14 @@
 use std::ops::Range;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::StatefulWidget;
 
 use sap_core::model::ArtKey;
 
 use crate::graphics::ArtPainter;
+use crate::mouse::{Mouse, MouseKind};
 use crate::theme::{Icons, StyleKey, Theme};
 
 #[cfg(test)]
@@ -79,13 +80,15 @@ pub trait ListRow {
     }
 }
 
-/// Where a list is: the cursor, the first row scrolled into view, and how many rows the last
-/// draw had room for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Where a list is: the cursor, the first row scrolled into view, how many rows the last draw
+/// had room for, and where it put them, for the mouse.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListState {
     cursor: usize,
     offset: usize,
     page: usize,
+    /// The area the last draw filled, and its rows; nothing once it's no longer shown.
+    drawn: Option<(Rect, Vec<Placed>)>,
 }
 
 impl ListState {
@@ -151,6 +154,83 @@ impl ListState {
     const fn page_size(&self) -> usize {
         if self.page == 0 { 1 } else { self.page }
     }
+
+    /// One row up or down for the mouse's wheel, stopping at the ends rather than wrapping:
+    /// whether it moved.
+    pub const fn wheel(&mut self, down: bool, len: usize) -> bool {
+        if down && self.cursor + 1 < len {
+            self.cursor += 1;
+            true
+        } else if !down && self.cursor > 0 && len > 0 {
+            self.cursor -= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether the last draw put the list at `at`, rows or not.
+    #[must_use]
+    pub fn contains(&self, at: Position) -> bool {
+        self.drawn
+            .as_ref()
+            .is_some_and(|(area, _)| area.contains(at))
+    }
+
+    /// The row the last draw put at `at`, its gutter included.
+    #[must_use]
+    pub fn row_at(&self, at: Position) -> Option<usize> {
+        let (area, rows) = self.drawn.as_ref()?;
+        if !area.contains(at) {
+            return None;
+        }
+        let line = at.y - area.y;
+        rows.iter()
+            .find(|row| (row.y..row.y.saturating_add(row.height)).contains(&line))
+            .map(|row| row.index)
+    }
+
+    /// The mouse on a plain list of `len` rows: a click puts the cursor on the row there, a
+    /// double click too and then asks for `⏎`, and the wheel moves the cursor.
+    pub fn mouse(&mut self, mouse: Mouse, len: usize) -> ListClick {
+        if !self.contains(mouse.at) {
+            return ListClick::Missed;
+        }
+        match mouse.kind {
+            MouseKind::ScrollUp | MouseKind::ScrollDown => {
+                self.wheel(mouse.kind == MouseKind::ScrollDown, len);
+                ListClick::Taken
+            }
+            MouseKind::Press | MouseKind::DoubleClick => match self.row_at(mouse.at) {
+                Some(row) => {
+                    self.select(row, len);
+                    if mouse.kind == MouseKind::DoubleClick {
+                        ListClick::Activate
+                    } else {
+                        ListClick::Taken
+                    }
+                }
+                None => ListClick::Taken,
+            },
+            MouseKind::Drag | MouseKind::Release => ListClick::Missed,
+        }
+    }
+
+    /// The list isn't shown any more: the mouse no longer finds it where it was.
+    pub fn hide(&mut self) {
+        self.drawn = None;
+    }
+}
+
+/// What [`ListState::mouse`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListClick {
+    /// Nothing: it wasn't over the list, or isn't something a list takes.
+    Missed,
+    /// It moved the cursor, or had nothing to move it to.
+    Taken,
+    /// A double click on a row, now under the cursor: `⏎`.
+    Activate,
 }
 
 /// A row placed in the list's area: its index, its top line and its full height (it may run
@@ -367,6 +447,7 @@ impl<T: ListRow> StatefulWidget for RichList<'_, T> {
         let placed = layout(state, self.len(), self.pinned, area.height, |position| {
             rows[self.shown(position)].height()
         });
+        state.drawn = Some((area, placed.clone()));
         if area.width < 2 {
             return;
         }

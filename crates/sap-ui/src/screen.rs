@@ -27,7 +27,7 @@ use crate::component::{Component, Handled, UiState, ViewCommand, ViewCtx};
 use crate::intent::{Intent, ManagerMode, PickerPurpose, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
 use crate::memory::ViewMemory;
-use crate::mouse::{Mouse, MouseKind};
+use crate::mouse::{DOUBLE_CLICK, Mouse, MouseKind};
 use crate::theme::StyleKey;
 use crate::toast::Toast;
 use crate::views::tilde;
@@ -146,6 +146,8 @@ pub struct Screen {
     hits: Hits,
     /// The column a drag along the position bar last sought, while one is under way.
     seeking: Option<u16>,
+    /// Where and when the left button last went down, to tell a double click.
+    last_press: Option<(Position, Instant)>,
 }
 
 /// Where the last frame drew the screen's own clickable parts.
@@ -153,8 +155,12 @@ pub struct Screen {
 struct Hits {
     /// Each mode's tab.
     tabs: Vec<(Rect, ManagerMode)>,
-    /// The player's position bar.
+    /// The player.
+    player: Rect,
+    /// Its position bar.
     bar: Option<Rect>,
+    /// The manager area, when it's shown.
+    manager: Rect,
 }
 
 impl Default for Screen {
@@ -185,6 +191,7 @@ impl Screen {
             manager_shown: true,
             hits: Hits::default(),
             seeking: None,
+            last_press: None,
         }
     }
 
@@ -428,28 +435,37 @@ impl Screen {
         (!self.shows_view(ctx)).then_some(Intent::Show(ctx.ui.mode))
     }
 
-    /// What the mouse did, in full screen: a click on a tab shows its mode, and a click on the
-    /// position bar seeks there, as does dragging along it.
+    /// What the mouse did, in full screen. A click on a tab shows its mode, a click on the
+    /// position bar seeks there, as does dragging along it, and a click anywhere else on the
+    /// player plays or pauses. The rest goes to what has focus
+    /// in the manager area; the help overlay only scrolls.
     pub fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Option<Intent> {
         if ctx.ui.inline {
             return None;
         }
         let at = mouse.at;
+        let mouse = if mouse.kind == MouseKind::Press {
+            self.double_click(mouse, ctx.now)
+        } else {
+            mouse
+        };
         match mouse.kind {
-            MouseKind::Press => {
+            MouseKind::Press | MouseKind::DoubleClick => {
                 self.seeking = None;
                 if let Some(bar) = self.hits.bar.filter(|bar| bar.contains(at)) {
                     self.seeking = Some(at.x);
                     return seek_to(bar, at, ctx);
                 }
                 // The help overlay lists the keys of what's under it, so that stays put.
-                if self.help.is_none()
-                    && let Some(&(_, mode)) =
-                        self.hits.tabs.iter().find(|(tab, _)| tab.contains(at))
-                {
-                    return Some(Intent::Show(mode));
+                if let Some(&(_, mode)) = self.hits.tabs.iter().find(|(tab, _)| tab.contains(at)) {
+                    return self.help.is_none().then_some(Intent::Show(mode));
                 }
-                None
+                // The rest of the player plays and pauses. A double click's second press
+                // doesn't take it back.
+                if self.hits.player.contains(at) {
+                    return (mouse.kind == MouseKind::Press)
+                        .then_some(Intent::Transport(Transport::PlayPause));
+                }
             }
             // Off the bar too: the seek stays at its nearest end.
             MouseKind::Drag => {
@@ -460,13 +476,43 @@ impl Screen {
                     return None;
                 }
                 self.seeking = Some(x);
-                seek_to(bar, at, ctx)
+                return seek_to(bar, at, ctx);
             }
             MouseKind::Release => {
                 self.seeking = None;
-                None
+                return None;
             }
-            MouseKind::ScrollUp | MouseKind::ScrollDown => None,
+            MouseKind::ScrollUp | MouseKind::ScrollDown => {}
+        }
+        if !self.shows_view(ctx) || !self.hits.manager.contains(at) {
+            return None;
+        }
+        if let Some(help) = &mut self.help {
+            let action = match mouse.kind {
+                MouseKind::ScrollUp => Action::Up,
+                MouseKind::ScrollDown => Action::Down,
+                _ => return None,
+            };
+            help.handle(action, ctx);
+            return None;
+        }
+        let mode = ctx.ui.mode;
+        let handled = self.focused(mode).mouse(mouse, ctx);
+        self.finish(handled, mode)
+    }
+
+    /// `mouse`, a press, as a double click when it's on the cell of the last press and soon
+    /// enough after it.
+    fn double_click(&mut self, mouse: Mouse, now: Instant) -> Mouse {
+        let double = self.last_press.is_some_and(|(at, when)| {
+            at == mouse.at && now.saturating_duration_since(when) <= DOUBLE_CLICK
+        });
+        if double {
+            self.last_press = None;
+            mouse.with_kind(MouseKind::DoubleClick)
+        } else {
+            self.last_press = Some((mouse.at, now));
+            mouse
         }
     }
 
@@ -491,7 +537,9 @@ impl Screen {
             };
             self.hits = Hits {
                 tabs: Vec::new(),
+                player,
                 bar: render_player(frame, player, arranged.layout, ctx),
+                manager: Rect::default(),
             };
             // With no tab bar, a toast takes the help bar's row.
             match ctx.toasts.current(ctx.now) {
@@ -532,7 +580,12 @@ impl Screen {
             None => self.focused(ctx.ui.mode).help(ctx),
         });
         let bar = render_player(frame, player, arranged.layout, ctx);
-        self.hits = Hits { tabs, bar };
+        self.hits = Hits {
+            tabs,
+            player,
+            bar,
+            manager,
+        };
         if let Some(help) = help {
             render_help(frame, help_row, &help, ctx);
         }

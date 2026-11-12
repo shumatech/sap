@@ -40,7 +40,7 @@ use std::time::SystemTime;
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Rect};
+use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use sap_core::model::{PlaylistEntry, PlaylistId, PlaylistInfo};
@@ -55,6 +55,7 @@ use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::intent::{Intent, PickerPurpose, PickerRequest, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::memory::ViewMemory;
+use crate::mouse::{Mouse, MouseKind};
 use crate::screen::key_label_in;
 use crate::theme::{Icons, StyleKey};
 use crate::widgets::{
@@ -205,6 +206,8 @@ pub struct PlaylistsView {
     added: Option<PlaylistId>,
     /// The playlist the last run left selected, for the first read only.
     recalled: Option<PlaylistId>,
+    /// Where the last draw put the preview, for the mouse; nothing when it wasn't drawn.
+    preview_area: Rect,
 }
 
 impl PlaylistsView {
@@ -225,6 +228,7 @@ impl PlaylistsView {
             notice: None,
             added: None,
             recalled: None,
+            preview_area: Rect::default(),
         }
     }
 
@@ -326,6 +330,77 @@ impl PlaylistsView {
         self.focus = Focus::List;
         self.preview.find = QuickFind::new();
         self.preview.list = ListState::default();
+    }
+
+    /// The mouse over the list: the list takes focus, a click moves its cursor and a double
+    /// click is `⏎`; `wheel` (down or not) moves the cursor.
+    fn mouse_list(
+        &mut self,
+        at: Position,
+        wheel: Option<bool>,
+        double: bool,
+        ctx: &ViewCtx<'_>,
+    ) -> Handled {
+        if self.focus == Focus::Preview {
+            self.leave_preview();
+        }
+        if self.find.is_typing() {
+            self.find.keep();
+        }
+        let len = self.find.matches().map_or(self.names.len(), <[usize]>::len);
+        if let Some(down) = wheel {
+            self.list.wheel(down, len);
+            return Handled::Consumed;
+        }
+        let Some(row) = self.list.row_at(at) else {
+            return Handled::Consumed;
+        };
+        self.list.select(row, len);
+        if double {
+            return self.handle_list(Action::Activate, ctx);
+        }
+        Handled::Consumed
+    }
+
+    /// The mouse over the preview: it takes focus, as `→` would, with its cursor on the entry
+    /// clicked; a double click is `⏎`, and `wheel` (down or not) moves the cursor.
+    fn mouse_preview(
+        &mut self,
+        at: Position,
+        wheel: Option<bool>,
+        double: bool,
+        ctx: &ViewCtx<'_>,
+    ) -> Handled {
+        let row = if self.focus == Focus::List {
+            if self.find.is_typing() {
+                self.find.keep();
+            }
+            self.focus_preview(ctx);
+            if self.focus == Focus::List {
+                return Handled::Consumed;
+            }
+            // Unfocused, it shows its entries from the top, one a line.
+            Some(usize::from(at.y - self.preview_area.y))
+        } else {
+            if self.preview.find.is_typing() {
+                self.preview.find.keep();
+            }
+            self.preview.list.row_at(at)
+        };
+        let preview = &mut self.preview;
+        let shown = preview.shown();
+        if let Some(down) = wheel {
+            preview.list.wheel(down, shown);
+            return Handled::Consumed;
+        }
+        let Some(row) = row else {
+            return Handled::Consumed;
+        };
+        preview.list.select(row, shown);
+        if double {
+            return self.handle_preview(Action::Activate);
+        }
+        Handled::Consumed
     }
 
     fn handle_list(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
@@ -1019,8 +1094,36 @@ impl Component for PlaylistsView {
         }
     }
 
+    /// The list or the preview under the pointer takes it. A dialog takes none of it.
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.dialog.is_some() {
+            return Handled::Consumed;
+        }
+        let wheel = match mouse.kind {
+            MouseKind::ScrollUp => Some(false),
+            MouseKind::ScrollDown => Some(true),
+            MouseKind::Press | MouseKind::DoubleClick => None,
+            MouseKind::Drag | MouseKind::Release => return Handled::Ignored,
+        };
+        let double = mouse.kind == MouseKind::DoubleClick;
+        let at = mouse.at;
+        self.refresh(ctx);
+        self.notice = None;
+        if self.list.contains(at) {
+            self.mouse_list(at, wheel, double, ctx)
+        } else if self.preview_area.contains(at) {
+            self.mouse_preview(at, wheel, double, ctx)
+        } else {
+            Handled::Ignored
+        }
+    }
+
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         self.refresh(ctx);
+        // What isn't drawn this time can't be clicked.
+        self.list.hide();
+        self.preview.list.hide();
+        self.preview_area = Rect::default();
         if area.is_empty() {
             return;
         }
@@ -1087,6 +1190,7 @@ impl Component for PlaylistsView {
             self.render_list(frame, area, ctx);
         }
         if show_preview && let Some(area) = inner.next() {
+            self.preview_area = area;
             self.render_preview(frame, area, ctx);
         }
         match &self.dialog {

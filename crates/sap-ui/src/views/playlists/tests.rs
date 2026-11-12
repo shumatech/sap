@@ -6,12 +6,14 @@ use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Position;
 use sap_core::model::{PlaylistId, TrackId};
 
 use super::*;
 use crate::keymap::{Key, KeyChord};
+use crate::mouse::{Mouse, MouseKind};
 use crate::snapshot;
-use crate::testing::World;
+use crate::testing::{World, row_cell};
 
 const DAY: Duration = Duration::from_hours(24);
 
@@ -588,4 +590,86 @@ fn the_playlist_selected_and_the_preview_are_remembered() {
     gone.recall(&memory);
     draw(&mut gone, &world, 120, 20);
     assert_eq!(gone.list.cursor(), 0, "gone: the first");
+}
+
+fn mouse(view: &mut PlaylistsView, world: &World, kind: MouseKind, at: Position) -> Handled {
+    view.mouse(Mouse::new(kind, at.x, at.y), &world.ctx())
+}
+
+#[test]
+fn a_click_picks_a_playlist_and_a_double_click_plays_it() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    draw(&mut view, &world, 100, 20);
+    let road_trip = row_cell(&view.list, 1);
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, road_trip),
+        Handled::Consumed
+    );
+    assert_eq!(view.selected().map(|info| info.id), Some(id(&world, 1)));
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::DoubleClick, road_trip),
+        Handled::Intent(Intent::PlayPlaylist {
+            playlist: id(&world, 1),
+            at: Where::Replace,
+            from: None,
+        })
+    );
+    // The wheel stops at the ends.
+    for _ in 0..6 {
+        mouse(&mut view, &world, MouseKind::ScrollDown, road_trip);
+    }
+    assert_eq!(view.selected().map(|info| info.id), Some(id(&world, 3)));
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Drag, road_trip),
+        Handled::Ignored
+    );
+}
+
+#[test]
+fn a_click_in_the_preview_focuses_it_on_that_entry() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    draw(&mut view, &world, 100, 20);
+    // Unfocused, the preview lists the entries from the top: the fourth line is *Tom Sawyer*.
+    let preview = view.preview_area;
+    let tom = Position::new(preview.x + 4, preview.y + 3);
+    mouse(&mut view, &world, MouseKind::Press, tom);
+    assert_eq!(view.context(), KeyContext::PlaylistPreview);
+    assert_eq!(view.preview.selected(), Some(3));
+    draw(&mut view, &world, 100, 20);
+    let kashmir = row_cell(&view.preview.list, 4);
+    mouse(&mut view, &world, MouseKind::Press, kashmir);
+    assert_eq!(view.preview.selected(), Some(4));
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::DoubleClick, kashmir),
+        Handled::Intent(Intent::PlayPlaylist {
+            playlist: id(&world, 1),
+            at: Where::Replace,
+            from: Some(4),
+        })
+    );
+    mouse(&mut view, &world, MouseKind::ScrollUp, kashmir);
+    assert_eq!(view.preview.selected(), Some(3));
+    // Back to the list: it takes focus, and the preview starts at the top again.
+    let list = row_cell(&view.list, 1);
+    mouse(&mut view, &world, MouseKind::Press, list);
+    assert_eq!(view.context(), KeyContext::Playlists);
+    assert_eq!(view.preview.list.cursor(), 0);
+}
+
+#[test]
+fn a_dialog_takes_no_clicks() {
+    let world = mockup();
+    let mut view = PlaylistsView::new(home());
+    draw(&mut view, &world, 100, 20);
+    let at = row_cell(&view.list, 2);
+    act(&mut view, &world, Action::Delete);
+    assert!(view.dialog.is_some());
+    assert_eq!(
+        mouse(&mut view, &world, MouseKind::Press, at),
+        Handled::Consumed
+    );
+    assert_eq!(view.selected().map(|info| info.id), Some(id(&world, 0)));
 }

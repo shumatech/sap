@@ -23,6 +23,7 @@ use sap_core::text::{fmt_relative_time, width, wrap};
 
 use crate::component::{Component, Handled, ViewCtx};
 use crate::keymap::{Action, KeyContext};
+use crate::mouse::{Mouse, MouseKind};
 use crate::screen::key_label_in;
 use crate::theme::StyleKey;
 use crate::widgets::{OverlayFrame, centered};
@@ -125,6 +126,15 @@ impl Component for ErrorsView {
         }
         .min(self.max_scroll());
         Handled::Consumed
+    }
+
+    /// The wheel scrolls it.
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        match mouse.kind {
+            MouseKind::ScrollUp => self.handle(Action::Up, ctx),
+            MouseKind::ScrollDown => self.handle(Action::Down, ctx),
+            _ => Handled::Consumed,
+        }
     }
 
     /// Draws the box floating over `area` (the manager area): inset from its edges, so the panes'

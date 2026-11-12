@@ -5,11 +5,12 @@ use std::fmt::Write as _;
 
 use proptest::prelude::*;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::StatefulWidget;
 
 use super::*;
+use crate::mouse::{Mouse, MouseKind};
 use crate::snapshot;
 
 /// A row of `height` lines: the name, then dim detail lines.
@@ -381,4 +382,61 @@ fn a_selected_row_is_one_shade() {
             }
         }
     }
+}
+
+#[test]
+fn the_mouse_finds_the_rows_where_they_were_drawn() {
+    let theme = Theme::default();
+    let icons = Icons::default();
+    let rows = entries(&[3, 1, 2, 3, 3]);
+    let area = Rect::new(4, 2, 20, 6);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 30, 10));
+    let mut state = ListState::default();
+    state.select(2, rows.len());
+    RichList::new(&rows, &theme, &icons)
+        .focused(true)
+        .render(area, &mut buf, &mut state);
+    // Rows 0 (3 lines), 1 (1), 2 (2): the cursor's row is in view.
+    let at = |x, y| state.row_at(Position::new(x, y));
+    assert_eq!(at(4, 2), Some(0), "the gutter");
+    assert_eq!(at(23, 4), Some(0), "the right edge, the third line");
+    assert_eq!(at(10, 5), Some(1));
+    assert_eq!(at(10, 6), Some(2));
+    assert_eq!(at(10, 7), Some(2));
+    assert_eq!(at(10, 8), None, "below the area");
+    assert_eq!(at(3, 2), None, "left of it");
+    assert!(state.contains(Position::new(10, 7)));
+    let press = |x, y| Mouse::new(MouseKind::Press, x, y);
+    assert_eq!(state.mouse(press(10, 5), rows.len()), ListClick::Taken);
+    assert_eq!(state.cursor(), 1);
+    assert_eq!(
+        state.mouse(Mouse::new(MouseKind::DoubleClick, 10, 2), rows.len()),
+        ListClick::Activate
+    );
+    assert_eq!(state.cursor(), 0);
+    assert_eq!(
+        state.mouse(Mouse::new(MouseKind::ScrollUp, 10, 2), rows.len()),
+        ListClick::Taken
+    );
+    assert_eq!(state.cursor(), 0, "the wheel doesn't wrap");
+    assert_eq!(state.mouse(press(29, 9), rows.len()), ListClick::Missed);
+    assert_eq!(
+        state.mouse(Mouse::new(MouseKind::Drag, 10, 5), rows.len()),
+        ListClick::Missed
+    );
+    state.hide();
+    assert_eq!(state.mouse(press(10, 5), rows.len()), ListClick::Missed);
+}
+
+#[test]
+fn the_wheel_stops_at_the_ends() {
+    let mut state = ListState::default();
+    assert!(!state.wheel(true, 0));
+    assert!(!state.wheel(false, 3));
+    assert!(state.wheel(true, 3));
+    assert!(state.wheel(true, 3));
+    assert!(!state.wheel(true, 3));
+    assert_eq!(state.cursor(), 2);
+    assert!(state.wheel(false, 3));
+    assert_eq!(state.cursor(), 1);
 }

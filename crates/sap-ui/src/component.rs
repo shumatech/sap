@@ -17,6 +17,7 @@ use crate::graphics::ArtPainter;
 use crate::intent::{Intent, ManagerMode};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
 use crate::memory::ViewMemory;
+use crate::mouse::Mouse;
 use crate::theme::{Icons, Theme};
 use crate::toast::Toasts;
 use crate::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
@@ -154,6 +155,12 @@ pub trait Component {
 
     /// A key no binding took: typing, in a text field.
     fn key(&mut self, _chord: KeyChord, _ctx: &ViewCtx<'_>) -> Handled {
+        Handled::Ignored
+    }
+
+    /// What the mouse did over the manager area, where the last draw put things. A view that
+    /// takes it focuses what was clicked and moves its cursor there; a double click is `⏎`.
+    fn mouse(&mut self, _mouse: Mouse, _ctx: &ViewCtx<'_>) -> Handled {
         Handled::Ignored
     }
 

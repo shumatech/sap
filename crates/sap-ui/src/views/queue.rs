@@ -40,6 +40,7 @@ use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, QueueEdit, QueueSelect};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::memory::ViewMemory;
+use crate::mouse::{Mouse, MouseKind};
 use crate::theme::StyleKey;
 use crate::widgets::{Edit, ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext};
 
@@ -118,7 +119,7 @@ impl QueueView {
 
     /// Where `action` puts the cursor, given the list as last drawn.
     fn moved(&self, action: Action, cursor: usize, len: usize) -> Option<usize> {
-        let mut list = self.list;
+        let mut list = self.list.clone();
         list.select(cursor, len);
         match action {
             Action::Up => list.up(len),
@@ -374,9 +375,72 @@ impl Component for QueueView {
         self.after_edit(edit)
     }
 
+    /// A click puts the queue's cursor on the entry (or the match) there, a double click plays
+    /// it, and the wheel moves the cursor. A dialog or the sort menu takes none of it.
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.save.is_some() || self.menu.is_some() {
+            return Handled::Consumed;
+        }
+        let at = mouse.at;
+        if !self.list.contains(at) {
+            return Handled::Ignored;
+        }
+        let queue = ctx.queue;
+        self.follow_queue(queue);
+        let play = |row: usize| {
+            queue.entries().get(row).map_or(Handled::Consumed, |entry| {
+                Handled::Intent(Intent::PlayEntry(entry.id))
+            })
+        };
+        let down = match mouse.kind {
+            MouseKind::ScrollUp => false,
+            MouseKind::ScrollDown => true,
+            MouseKind::Press | MouseKind::DoubleClick => {
+                let Some(position) = self.list.row_at(at) else {
+                    return Handled::Consumed;
+                };
+                if !self.find.is_open() {
+                    return if mouse.kind == MouseKind::DoubleClick {
+                        play(position)
+                    } else {
+                        select(QueueSelect::To(position))
+                    };
+                }
+                // Narrowed, the list's cursor counts the matches.
+                self.find.keep();
+                let shown = self.find.matches().map_or(0, <[usize]>::len);
+                self.list.select(position, shown);
+                return match self.find.row_at(&self.list) {
+                    Some(row) if mouse.kind == MouseKind::DoubleClick => play(row),
+                    _ => self.follow_match(),
+                };
+            }
+            MouseKind::Drag | MouseKind::Release => return Handled::Ignored,
+        };
+        if self.find.is_open() {
+            let shown = self.find.matches().map_or(0, <[usize]>::len);
+            return if self.list.wheel(down, shown) {
+                self.follow_match()
+            } else {
+                Handled::Consumed
+            };
+        }
+        let Some(selection) = queue.selection() else {
+            return Handled::Consumed;
+        };
+        let mut list = self.list.clone();
+        list.select(selection.cursor, queue.len());
+        if list.wheel(down, queue.len()) {
+            select(QueueSelect::To(list.cursor()))
+        } else {
+            Handled::Consumed
+        }
+    }
+
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let queue = ctx.queue;
         self.follow_queue(queue);
+        self.list.hide();
         let title = title(queue, ctx.status);
         let status = self.find.count().map_or_else(|| status(queue), Line::from);
         let query = self.find.label().unwrap_or_default();
