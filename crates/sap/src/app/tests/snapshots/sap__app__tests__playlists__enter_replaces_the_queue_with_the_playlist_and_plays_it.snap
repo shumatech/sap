@@ -17,7 +17,7 @@ expression: "harness.snapshot(100, 16)"
 │ Rush  ·  Moving Pictures                                                                           │
 │ Track 1  ·  FLAC                                                                                   │
 │ 0:00                                                                                               │
-│ ↑↓ move  ⏎ play  a append  → preview  o open  n rename  d remove  ? help                           │
+│ ⏎ play  a append  A prepend  i play next  → preview  o open  n rename  d remove  ? help            │
 │aaaaa.bbbbbbbbbbb..bbbbbbbbb..ccccccccccccc..bbbbbbbbbbb.................................bbbbbbbbbb.│
 │dcccccccccccdddddddddddddddddddddddddddddddddddddddddddbeeeeeeeeeeebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │ddffffffffffffffffffffffffffffffffffffffffffffffffffffdb.b.........................................b│
@@ -33,7 +33,7 @@ expression: "harness.snapshot(100, 16)"
 │.aaaabbbbb..........................................................................................│
 │.bbbbbbbbbbbbbbbb...................................................................................│
 │.bbbb...............................................................................................│
-│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbbbbb..c.bbbb..c.bbbbbb..c.bbbbbb..c.bbbb...........................│
+│.c.bbbb..c.bbbbbb..c.bbbbbbb..c.bbbbbbbbb..c.bbbbbbb..c.bbbb..c.bbbbbb..c.bbbbbb..c.bbbb............│
 a: bold
 b: dim
 c: fg Cyan, bold

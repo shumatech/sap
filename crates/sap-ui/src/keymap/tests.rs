@@ -606,13 +606,22 @@ fn help_bars_show_the_bound_keys() {
     );
     assert_eq!(
         bar(&keymap, KeyContext::LibraryAlbums, short),
-        "↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  v view  \
-         ? help"
+        "⏎ play  a append  A prepend  i play next  Tab filter  / find  c reveal  v view  ? help"
+    );
+    assert_eq!(
+        bar(&keymap, KeyContext::LibraryArtists, short),
+        "⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  c reveal  \
+         v view  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),
-        "↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  w save  u undo  \
+        "⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  i play next  s sort  w save  \
          c reveal  ? help"
+    );
+    assert_eq!(
+        bar(&keymap, KeyContext::Sources, short),
+        "⏎ browse  a add  r rescan  R rescan all  F full rescan  x cancel scan  Alt↑↓ priority  \
+         n rename  d remove  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::QuickFindInput, short),
@@ -620,14 +629,18 @@ fn help_bars_show_the_bound_keys() {
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, LabelStyle::Ascii),
-        "Up Down move  Ctrl-Up Ctrl-Down select  Alt-Up Alt-Down move items  Enter play  \
-         d remove  s sort  w save  u undo  c reveal  ? help"
+        "Enter play  d remove  C clear  u undo  Ctrl-Up Ctrl-Down select  Alt-Up Alt-Down move  \
+         i play next  s sort  w save  c reveal  ? help"
     );
-    // Every item has its keys by default.
+    // Every item has its keys by default, but `t artists` outside the artists pane.
     for &context in KeyContext::ALL {
+        let artists = matches!(
+            context,
+            KeyContext::Library | KeyContext::LibraryAlbums | KeyContext::LibraryTracks
+        );
         assert_eq!(
             keymap.help_bar(context, short).len(),
-            specs_len(context),
+            specs_len(context) - usize::from(artists),
             "{context:?}"
         );
     }
@@ -655,9 +668,10 @@ fn help_bars_follow_overrides() {
     );
     let queue = bar(&keymap, KeyContext::Queue, LabelStyle::Short);
     assert!(queue.contains("S sort"), "{queue}");
+    let picker = bar(&keymap, KeyContext::Picker, LabelStyle::Short);
     assert!(
-        queue.starts_with("↑ j move"),
-        "the first key of each: {queue}"
+        picker.starts_with("↑ j move"),
+        "the first key of each: {picker}"
     );
     let library = bar(&keymap, KeyContext::Library, LabelStyle::Short);
     assert!(!library.contains("append"), "{library}");

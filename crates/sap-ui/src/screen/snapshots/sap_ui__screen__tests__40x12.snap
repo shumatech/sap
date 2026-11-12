@@ -14,7 +14,7 @@ full screen, Compact
 │ Rush  ·  Moving Pictures               │
 │ Track 1  ·  1981  ·  FLAC              │
 │ 1:02 ━━━━━━●····················· 4:36 │
-│ ↑↓ move  ⏎ play  d remove  ? help      │
+│ ⏎ play  d remove  C clear  ? help      │
 │aaaaa.bbb..ccccccccc..bbb..bbb..........│
 │dccccccccccccccccccddddddddddddddddddddd│
 │d..b..bbbbb.......................bbbb.d│
@@ -26,7 +26,7 @@ full screen, Compact
 │.aaaabbbbb..............................│
 │.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
 │.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbb......│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb......│
 a: bold
 b: dim
 c: fg Cyan, bold
@@ -60,7 +60,7 @@ full screen, Expanded
 │ Rush  ·  Moving Pictures               │
 │ Track 1  ·  1981  ·  FLAC              │
 │ 1:02 ━━━━━━●····················· 4:36 │
-│ ↑↓ move  ⏎ play  d remove  ? help      │
+│ ⏎ play  d remove  C clear  ? help      │
 │aaaaa.bbb..ccccccccc..bbb..bbb..........│
 │dccccccccccccccccccddddddddddddddddddddd│
 │d..b..bbbbb.......................bbbb.d│
@@ -72,7 +72,7 @@ full screen, Expanded
 │.aaaabbbbb..............................│
 │.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
 │.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbb......│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb......│
 a: bold
 b: dim
 c: fg Cyan, bold

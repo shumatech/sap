@@ -14,7 +14,7 @@ full screen, over a scan
 │ Rush  ·  Moving Pictures                                                       │
 │ Track 1  ·  1981  ·  FLAC                                                      │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
-│ ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help     │
+│ ⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  ? help│
 │aaaaa.bbbbbbbbbbb..ccc..ccc..ccc...................dddddddddddddddddddddddddddd.│
 │ccccccccc.......................................................................│
 │ebbbbbbbbbeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
@@ -26,7 +26,7 @@ full screen, over a scan
 │.aaaaccccc......................................................................│
 │.ccccccccccccccccccccccccc......................................................│
 │.cccc.eeeeeeeeeeeeeeeacccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
-│.bb.cccc..bb.cccc..b.cccc..b.cccccc..b.ccccccc..b.ccccccccc..b.cccc..b.cccc.....│
+│.b.cccc..b.cccccc..b.ccccccc..b.ccccccccc..bbb.cccccc..b.cccc..b.ccccccc..b.cccc│
 a: bold
 b: fg Cyan, bold
 c: dim

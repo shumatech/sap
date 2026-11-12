@@ -188,26 +188,28 @@ fn help_text(context: KeyContext, width: u16) -> String {
 fn the_help_bar_drops_the_least_important_items_first() {
     let library = KeyContext::LibraryAlbums;
     assert_eq!(
-        help_text(library, 95),
-        " ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  v view  \
-         ? help"
-    );
-    // `v view` (2) goes first, then `c reveal` and `A prepend` (3, the later first).
-    assert_eq!(
         help_text(library, 88),
-        " ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  c reveal  ? help"
+        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  c reveal  v view  ? help"
     );
+    // `v view` (1) goes first, then `c reveal` (2), then `/ find` (4).
     assert_eq!(
         help_text(library, 80),
-        " ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help"
+        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  c reveal  ? help"
     );
     assert_eq!(
         help_text(library, 70),
-        " ↑↓ move  ←→ pane  ⏎ play  a append  i play next  / find  ? help"
+        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  ? help"
+    );
+    assert_eq!(
+        help_text(library, 68),
+        " ⏎ play  a append  A prepend  i play next  Tab filter  ? help"
     );
     // Narrow: the top three and help.
-    assert_eq!(help_text(library, 59), " ↑↓ move  ←→ pane  ⏎ play  ? help");
-    assert_eq!(help_text(library, 20), " ↑↓ move  ? help");
+    assert_eq!(
+        help_text(library, 59),
+        " ⏎ play  a append  Tab filter  ? help"
+    );
+    assert_eq!(help_text(library, 20), " ⏎ play  ? help");
     assert_eq!(help_text(library, 8), " ? help", "help always stays");
     assert_eq!(help_text(library, 4), " ? h", "and is cut off last");
     // A tie drops the later item.

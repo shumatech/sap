@@ -18,7 +18,7 @@ expanded fits (80×16)
 │   🬁▀▂▁🬈🬃🬇🬅▁▂▀🬀     Format  FLAC                                                │
 │      ▇▇▇▇▇▇                                                                    │
 │                    1:02 ━━━━━━━━━━━●····································· 4:36 │
-│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
@@ -34,7 +34,7 @@ expanded fits (80×16)
 │.ggpzABooooBAzpgg...bbbbbbbb....................................................│
 │.gggggCDEEDCggggg...............................................................│
 │.gggggggggggggggg...bbbb.dddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb..ccc.bbbbbb..ccccc.bbbb..c.bbbb..c.bbbb......│
 a: bold
 b: dim
 c: fg Cyan, bold
@@ -81,7 +81,7 @@ expanded drops to compact (80×15)
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush  ·  Moving Pictures                                             │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1  ·  1981  ·  FLAC                                            │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
-│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
@@ -96,7 +96,7 @@ expanded drops to compact (80×15)
 │.ijkllkjm..aaaabbbbb............................................................│
 │.mnopponm..bbbbbbbbbbbbbbbbbbbbbbbbb............................................│
 │.gggqqggg..bbbb.dddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb..ccc.bbbbbb..ccccc.bbbb..c.bbbb..c.bbbb......│
 a: bold
 b: dim
 c: fg Cyan, bold
@@ -126,7 +126,7 @@ the manager fits (80×12)
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush  ·  Moving Pictures                                             │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1  ·  1981  ·  FLAC                                            │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
-│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
@@ -138,7 +138,7 @@ the manager fits (80×12)
 │.ijkllkjm..aaaabbbbb............................................................│
 │.mnopponm..bbbbbbbbbbbbbbbbbbbbbbbbb............................................│
 │.gggqqggg..bbbb.dddddddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb..ccc.bbbbbb..ccccc.bbbb..c.bbbb..c.bbbb......│
 a: bold
 b: dim
 c: fg Cyan, bold
@@ -218,7 +218,7 @@ narrow (59×24)
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush  ·  Moving Pictures                        │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1  ·  1981  ·  FLAC                       │
 │   ▇▇▇▏    1:02 ━━━━━━━━●···························· 4:36 │
-│ ↑↓ move  ⏎ play  d remove  ? help                         │
+│ ⏎ play  d remove  C clear  ? help                         │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb...│
 │dccccccccccccccccccdddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb..........................................bbbb.d│
@@ -242,7 +242,7 @@ narrow (59×24)
 │.ijkllkjm..aaaabbbbb.......................................│
 │.mnopponm..bbbbbbbbbbbbbbbbbbbbbbbbb.......................│
 │.gggqqggg..bbbb.ddddddddabbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..c.bbbb..c.bbbbbb..c.bbbb.........................│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb.........................│
 a: bold
 b: dim
 c: fg Cyan, bold

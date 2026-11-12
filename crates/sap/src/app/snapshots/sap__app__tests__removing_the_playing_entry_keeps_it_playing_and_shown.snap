@@ -13,7 +13,7 @@ expression: "harness.snapshot(80, 12)"
 │ Rush  ·  Moving Pictures                                                       │
 │ FLAC                                                                           │
 │ 0:10 ━━━●································································ 3:20 │
-│ ↑↓ move  ^↑↓ select  Alt↑↓ move items  ⏎ play  d remove  s sort  u undo  ? help│
+│ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
 │dcccccccccccccccccccccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
@@ -25,7 +25,7 @@ expression: "harness.snapshot(80, 12)"
 │.aaaabbbbb......................................................................│
 │.bbbb...........................................................................│
 │.bbbb.dddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
-│.cc.bbbb..ccc.bbbbbb..ccccc.bbbbbbbbbb..c.bbbb..c.bbbbbb..c.bbbb..c.bbbb..c.bbbb│
+│.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb..ccc.bbbbbb..ccccc.bbbb..c.bbbb..c.bbbb......│
 a: bold
 b: dim
 c: fg Cyan, bold

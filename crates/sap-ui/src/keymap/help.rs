@@ -53,59 +53,66 @@ const LIST: &[Spec] = &[
     HELP,
 ];
 
+// A mode's bar leaves out what needs no telling (`↑↓` in a list, `←→` between panes) and what
+// the help overlay has room for. What's left is ranked by how much you'd miss it: the mode's own
+// verbs and what changes the whole list first, conveniences last.
+
 const LIBRARY: &[Spec] = &[
-    item(&[Action::Up, Action::Down], "move", 9),
-    item(&[Action::FocusLeft, Action::FocusRight], "pane", 8),
-    item(&[Action::Activate], "play", 7),
-    item(&[Action::Append], "append", 6),
-    item(&[Action::Prepend], "prepend", 3),
-    item(&[Action::PlayNext], "play next", 5),
+    item(&[Action::Activate], "play", 9),
+    item(&[Action::Append], "append", 8),
+    item(&[Action::Prepend], "prepend", 5),
+    item(&[Action::PlayNext], "play next", 6),
+    item(&[Action::SwitchFocus], "filter", 7),
     item(&[Action::QuickFind], "find", 4),
-    item(&[Action::Reveal], "reveal", 3),
-    item(&[Action::CycleView], "view", 2),
+    // The artists pane only.
+    item(&[Action::ToggleArtists], "artists", 3),
+    item(&[Action::Reveal], "reveal", 2),
+    item(&[Action::CycleView], "view", 1),
     HELP,
 ];
 
 const QUEUE: &[Spec] = &[
-    item(&[Action::Up, Action::Down], "move", 9),
-    item(&[Action::ExtendUp, Action::ExtendDown], "select", 6),
-    item(&[Action::MoveUp, Action::MoveDown], "move items", 5),
-    item(&[Action::Activate], "play", 8),
-    item(&[Action::Delete], "remove", 7),
-    item(&[Action::Sort], "sort", 3),
-    item(&[Action::SaveQueue], "save", 2),
-    item(&[Action::Undo], "undo", 4),
+    item(&[Action::Activate], "play", 9),
+    item(&[Action::Delete], "remove", 8),
+    item(&[Action::ClearQueue], "clear", 7),
+    item(&[Action::Undo], "undo", 6),
+    item(&[Action::ExtendUp, Action::ExtendDown], "select", 5),
+    item(&[Action::MoveUp, Action::MoveDown], "move", 4),
+    item(&[Action::PlayNext], "play next", 1),
+    item(&[Action::Sort], "sort", 2),
+    item(&[Action::SaveQueue], "save", 3),
     item(&[Action::Reveal], "reveal", 1),
     HELP,
 ];
 
 const PLAYLISTS: &[Spec] = &[
-    item(&[Action::Up, Action::Down], "move", 9),
-    item(&[Action::Activate], "play", 8),
-    item(&[Action::Append], "append", 7),
-    item(&[Action::FocusRight], "preview", 5),
-    item(&[Action::OpenFile], "open", 4),
-    item(&[Action::Rename], "rename", 3),
-    item(&[Action::Delete], "remove", 2),
+    item(&[Action::Activate], "play", 9),
+    item(&[Action::Append], "append", 8),
+    item(&[Action::Prepend], "prepend", 2),
+    item(&[Action::PlayNext], "play next", 3),
+    item(&[Action::FocusRight], "preview", 6),
+    item(&[Action::OpenFile], "open", 7),
+    item(&[Action::Rename], "rename", 4),
+    item(&[Action::Delete], "remove", 5),
     HELP,
 ];
 
 const PLAYLIST_PREVIEW: &[Spec] = &[
-    item(&[Action::Up, Action::Down], "move", 9),
-    item(&[Action::Activate], "play from here", 8),
-    item(&[Action::FocusLeft], "playlists", 7),
+    item(&[Action::Activate], "play from here", 9),
+    item(&[Action::FocusLeft], "playlists", 8),
     HELP,
 ];
 
 const SOURCES: &[Spec] = &[
-    item(&[Action::Up, Action::Down], "move", 9),
-    item(&[Action::Activate], "browse", 6),
-    item(&[Action::AddSource], "add", 8),
-    item(&[Action::Rescan], "rescan", 7),
+    item(&[Action::Activate], "browse", 7),
+    item(&[Action::AddSource], "add", 9),
+    item(&[Action::Rescan], "rescan", 8),
+    item(&[Action::RescanAll], "rescan all", 5),
+    item(&[Action::FullRescan], "full rescan", 1),
     item(&[Action::CancelScan], "cancel scan", 4),
     item(&[Action::MoveUp, Action::MoveDown], "priority", 3),
     item(&[Action::Rename], "rename", 2),
-    item(&[Action::Delete], "remove", 5),
+    item(&[Action::Delete], "remove", 6),
     HELP,
 ];
 
