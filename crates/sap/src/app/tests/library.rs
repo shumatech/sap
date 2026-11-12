@@ -168,3 +168,16 @@ fn quick_find_in_a_pane_then_add_what_it_found() {
     harness.keys("right a");
     assert_eq!(titles(&harness), ["Tom Sawyer", "Red Barchetta", "YYZ"]);
 }
+
+#[test]
+fn a_command_run_from_the_help_overlay_acts_on_the_pane_under_it() {
+    let mut harness = library_harness(&Config::default());
+    harness.keys("down ?");
+    let screen = harness.snapshot(100, 24);
+    assert!(screen.contains("Keys · Artists"), "{screen}");
+    harness.keys("e n d space o f space t h e space q u e u e enter");
+    assert_eq!(titles(&harness), ["Tom Sawyer", "Red Barchetta", "YYZ"]);
+    assert!(told(&harness).is_empty(), "added, not played");
+    let screen = harness.snapshot(100, 24);
+    assert!(!screen.contains("Keys · Artists"), "closed: {screen}");
+}

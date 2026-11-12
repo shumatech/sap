@@ -71,7 +71,11 @@ fn global_keys_become_intents_in_both_display_modes() {
                     "{key} in {mode:?}, inline {inline}"
                 );
             }
-            assert_eq!(press(&mut screen, &world, "? f5 f6"), [], "not global");
+            assert_eq!(press(&mut screen, &world, "f5 f6"), [], "not global");
+            // `?` opens the help overlay, in full screen.
+            let full = (inline).then_some(Intent::Show(mode));
+            assert_eq!(press(&mut screen, &world, "?"), Vec::from_iter(full));
+            assert!(screen.help_overlay().is_some());
         }
     }
 }
@@ -663,4 +667,43 @@ fn bang_inline_goes_full_screen_to_show_the_errors() {
         shown.contains("Nothing has gone wrong since sap started."),
         "{shown}"
     );
+}
+
+#[test]
+fn enter_in_the_help_overlay_runs_the_command_on_the_view_under_it() {
+    let mut world = World::new();
+    world.ui.mode = ManagerMode::Queue;
+    let (actions, typed) = with_recorder(Recorder::new(KeyContext::Queue), &world, |screen| {
+        let _ = render(screen, &world, 80, 16);
+        assert_eq!(press(screen, &world, "?"), []);
+        assert_eq!(screen.context(&world.ctx()), KeyContext::HelpOverlay);
+        let shown = render(screen, &world, 80, 16);
+        assert!(shown.contains("Keys · Queue"), "{shown}");
+        assert!(shown.contains("⏎ run"), "the help bar: {shown}");
+        // Typing goes to the search, not the view.
+        assert_eq!(press(screen, &world, "s e l e c t space a l l enter"), []);
+        assert!(screen.help_overlay().is_none(), "it closes to run it");
+        assert_eq!(screen.context(&world.ctx()), KeyContext::Queue);
+    });
+    // The view is offered `?` first, as every key; then the command.
+    assert_eq!(actions, [Action::Help, Action::SelectAll]);
+    assert_eq!(typed, []);
+}
+
+#[test]
+fn a_global_command_from_the_help_overlay_is_an_intent() {
+    let world = World::new();
+    let mut screen = Screen::new();
+    let _ = render(&mut screen, &world, 80, 16);
+    assert_eq!(
+        press(&mut screen, &world, "? m u t e enter"),
+        [Intent::Transport(Transport::Mute)]
+    );
+    // Esc closes it without running anything; global chords still work while it's open.
+    assert_eq!(
+        press(&mut screen, &world, "? ctrl-r"),
+        [Intent::Transport(Transport::CycleRepeat)]
+    );
+    assert_eq!(press(&mut screen, &world, "esc"), []);
+    assert!(screen.help_overlay().is_none());
 }

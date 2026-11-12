@@ -30,7 +30,8 @@ use crate::theme::StyleKey;
 use crate::toast::Toast;
 use crate::views::tilde;
 use crate::views::{
-    ErrorsView, FilePickerView, LibraryView, PickerOutcome, Places, QueueView, SourcesView,
+    ErrorsView, FilePickerView, HelpOutcome, HelpOverlay, LibraryView, PickerOutcome, Places,
+    QueueView, SourcesView,
 };
 use crate::widgets::{
     HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar, TabStatus,
@@ -134,6 +135,8 @@ pub struct Screen {
     playlist_dir: Option<PathBuf>,
     /// The error view, open over whatever mode is shown.
     errors: Option<ErrorsView>,
+    /// The help overlay, over everything else.
+    help: Option<HelpOverlay>,
     pending: Vec<KeyChord>,
     /// Whether the last frame showed the manager: keys go to the view only when it's seen.
     manager_shown: bool,
@@ -162,6 +165,7 @@ impl Screen {
             places: Places::default(),
             playlist_dir: None,
             errors: None,
+            help: None,
             pending: Vec::new(),
             manager_shown: true,
         }
@@ -199,6 +203,12 @@ impl Screen {
             .as_ref()
             .filter(|(over, _)| *over == mode)
             .map(|(_, picker)| picker)
+    }
+
+    /// The help overlay, if it's open.
+    #[must_use]
+    pub const fn help_overlay(&self) -> Option<&HelpOverlay> {
+        self.help.as_ref()
     }
 
     /// Whether the error view is open.
@@ -251,14 +261,20 @@ impl Screen {
     /// shown (inline, or a full screen too short for the manager).
     #[must_use]
     pub fn context(&self, ctx: &ViewCtx<'_>) -> KeyContext {
-        if self.shows_view(ctx) {
-            match (&self.errors, self.picker(ctx.ui.mode)) {
-                (Some(errors), _) => errors.context(),
-                (None, Some(picker)) => picker.context(),
-                (None, None) => self.views[ctx.ui.mode.index()].context(),
-            }
-        } else {
-            KeyContext::Global
+        match &self.help {
+            _ if !self.shows_view(ctx) => KeyContext::Global,
+            Some(help) => help.context(),
+            None => self.view_context(ctx.ui.mode),
+        }
+    }
+
+    /// Where keys go in `mode` with no help overlay, once the view is shown: the error view, the
+    /// picker, or the mode's view.
+    fn view_context(&self, mode: ManagerMode) -> KeyContext {
+        match (&self.errors, self.picker(mode)) {
+            (Some(errors), _) => errors.context(),
+            (None, Some(picker)) => picker.context(),
+            (None, None) => self.views[mode.index()].context(),
         }
     }
 
@@ -290,26 +306,59 @@ impl Screen {
         !self.pending.is_empty()
     }
 
-    /// A key press: the focused view gets it first, then it's a global key.
+    /// A key press: the help overlay gets it if it's open; else the focused view gets it first,
+    /// then it's a global key.
     pub fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Option<Intent> {
         let context = self.context(ctx);
         let lookup = ctx.keymap.lookup(context, &mut self.pending, chord);
+        if self.shows_view(ctx)
+            && let Some(help) = &mut self.help
+        {
+            let handled = match lookup {
+                Lookup::Pending => return None,
+                Lookup::Action(action) => help.handle(action, ctx),
+                Lookup::Unbound => help.key(chord, ctx),
+            };
+            match help.take_outcome() {
+                Some(HelpOutcome::Closed) => self.help = None,
+                Some(HelpOutcome::Run(action)) => {
+                    self.help = None;
+                    return self.act(action, ctx);
+                }
+                None => {}
+            }
+            // What the overlay doesn't use is a global key (`Ctrl-R`, say).
+            return match (handled, lookup) {
+                (Handled::Ignored, Lookup::Action(action)) => self.global(action, ctx),
+                _ => None,
+            };
+        }
+        match lookup {
+            Lookup::Action(action) => self.act(action, ctx),
+            Lookup::Unbound if self.shows_view(ctx) => {
+                let mode = ctx.ui.mode;
+                let handled = self.focused(mode).key(chord, ctx);
+                self.finish(handled, mode)
+            }
+            Lookup::Pending | Lookup::Unbound => None,
+        }
+    }
+
+    /// Runs `action` on what has focus, as if its key were pressed: a global action when it
+    /// doesn't take it, or when no view is shown.
+    fn act(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Option<Intent> {
+        if !self.shows_view(ctx) {
+            return self.global(action, ctx);
+        }
         let mode = ctx.ui.mode;
-        let view = if self.shows_view(ctx) {
-            Some(self.focused(mode))
-        } else {
-            None
-        };
-        let handled = match (lookup, view) {
-            (Lookup::Pending, _) => return None,
-            (Lookup::Action(action), Some(view)) => match view.handle(action, ctx) {
-                Handled::Ignored => return self.global(action, ctx),
-                handled => handled,
-            },
-            (Lookup::Action(action), None) => return self.global(action, ctx),
-            (Lookup::Unbound, Some(view)) => view.key(chord, ctx),
-            (Lookup::Unbound, None) => Handled::Ignored,
-        };
+        match self.focused(mode).handle(action, ctx) {
+            Handled::Ignored => self.global(action, ctx),
+            handled => self.finish(handled, mode),
+        }
+    }
+
+    /// After what has focus took a key: closes what it closed, and passes on its intent.
+    fn finish(&mut self, handled: Handled, mode: ManagerMode) -> Option<Intent> {
         if self.errors.as_ref().is_some_and(ErrorsView::is_closed) {
             self.errors = None;
         }
@@ -330,12 +379,17 @@ impl Screen {
         }
     }
 
-    /// A global action, or the screen's own: `!` opens the error view, in full screen.
+    /// A global action, or the screen's own: `?` opens the help overlay and `!` the error view,
+    /// in full screen.
     fn global(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Option<Intent> {
-        if action != Action::ShowErrors {
-            return global(action);
+        match action {
+            Action::Help => {
+                let under = self.view_context(ctx.ui.mode);
+                self.help = Some(HelpOverlay::new(under, ctx));
+            }
+            Action::ShowErrors => self.errors = Some(ErrorsView::new()),
+            _ => return global(action),
         }
-        self.errors = Some(ErrorsView::new());
         // Inline, it's seen once the screen is full.
         (!self.shows_view(ctx)).then_some(Intent::Show(ctx.ui.mode))
     }
@@ -391,7 +445,13 @@ impl Screen {
         if let Some(errors) = &mut self.errors {
             errors.render(frame, manager, ctx);
         }
-        let help = arranged.help.then(|| self.focused(ctx.ui.mode).help(ctx));
+        if let Some(overlay) = &mut self.help {
+            overlay.render(frame, manager, ctx);
+        }
+        let help = arranged.help.then(|| match &self.help {
+            Some(overlay) => overlay.help(ctx),
+            None => self.focused(ctx.ui.mode).help(ctx),
+        });
         render_player(frame, player, arranged.layout, ctx);
         if let Some(help) = help {
             render_help(frame, help_row, &help, ctx);
@@ -424,8 +484,7 @@ fn global(action: Action) -> Option<Intent> {
         Action::Redraw => Some(Intent::Redraw),
         Action::Suspend => Some(Intent::Suspend),
         Action::Quit => Some(Intent::Quit),
-        // The help overlay arrives with step 39c; the error view is the screen's own, and the
-        // rest belong to views.
+        // The help overlay and the error view are the screen's own; the rest belong to views.
         _ => None,
     }
 }

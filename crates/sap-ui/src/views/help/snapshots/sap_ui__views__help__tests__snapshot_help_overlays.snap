@@ -1,0 +1,100 @@
+---
+source: crates/sap-ui/src/views/help/tests.rs
+expression: out
+---
+the queue's keys, then the lists' and the global ones
+│                                                                                │
+│    ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃ Search ▏                                                  47 matches ┃    │
+│    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
+│    ┃  Queue                                                               ┃    │
+│    ┃▌   ⏎           Play the entry                                        ┃    │
+│    ┃    Ctrl-↑      Extend the selection up                               ┃    │
+│    ┃    Ctrl-↓      Extend the selection down                             ┃    │
+│    ┃    Ctrl-A      Select all                                            ┃    │
+│    ┃    Alt-↑ K     Move the selection up                                 ┃    │
+│    ┃    Alt-↓ J     Move the selection down                               ┃    │
+│    ┃    Alt-Home T  Move the selection to the top                         ┃    │
+│    ┃    Alt-End B   Move the selection to the bottom                      ┃    │
+│    ┃    i           Move the selection to play next                       ┃    │
+│    ┃                                                                      ┃    │
+│    ┃  ↑↓ choose   ⏎ run   Esc close                                ↓ more ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                                                │
+│................................................................................│
+│....abbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a...........................................................cccccccccc.a....│
+│....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
+│....a..ddddd...............................................................a....│
+│....aeeeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea....│
+│....a....bbbbbb............................................................a....│
+│....a....bbbbbb............................................................a....│
+│....a....bbbbbb............................................................a....│
+│....a....bbbbbbb...........................................................a....│
+│....a....bbbbbbb...........................................................a....│
+│....a....bbbbbbbbbb........................................................a....│
+│....a....bbbbbbbbb.........................................................a....│
+│....a....b.................................................................a....│
+│....a......................................................................a....│
+│....a..ccccccccccccccccccccccccccccc................................cccccc.a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│................................................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold
+e: fg Cyan, reversed
+f: fg Cyan, bold, reversed
+searching
+│                                                                                │
+│    ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃ Search ▏sel                                               11 matches ┃    │
+│    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
+│    ┃  Queue                                                               ┃    │
+│    ┃▌   Ctrl-↑      Extend the selection up                               ┃    │
+│    ┃    Ctrl-↓      Extend the selection down                             ┃    │
+│    ┃    Ctrl-A      Select all                                            ┃    │
+│    ┃                                                                      ┃    │
+│    ┃  ↑↓ choose   ⏎ run   Esc close                                ↓ more ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                                                │
+│................................................................................│
+│....abbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a...........................................................cccccccccc.a....│
+│....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
+│....a..ddddd...............................................................a....│
+│....aeeeeffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea....│
+│....a....bbbbbb............................................................a....│
+│....a....bbbbbb............................................................a....│
+│....a......................................................................a....│
+│....a..ccccccccccccccccccccccccccccc................................cccccc.a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│................................................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold
+e: fg Cyan, reversed
+f: fg Cyan, bold, reversed
+nothing matches
+│                                                                                │
+│    ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃ Search ▏selzzz                                             0 matches ┃    │
+│    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
+│    ┃  No keys match.                                                      ┃    │
+│    ┃                                                                      ┃    │
+│    ┃  ↑↓ choose   ⏎ run   Esc close                                       ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                                                │
+│................................................................................│
+│....abbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a............................................................ccccccccc.a....│
+│....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
+│....a..cccccccccccccc......................................................a....│
+│....a......................................................................a....│
+│....a..ccccccccccccccccccccccccccccc.......................................a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│................................................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
