@@ -493,21 +493,53 @@ impl ArtResolver {
     }
 }
 
+/// Where a file outside the library's cover may be: its own directory, and the file itself.
+fn own_places(path: &Path) -> Places {
+    Places {
+        directories: path.parent().map(Path::to_path_buf).into_iter().collect(),
+        parents: Vec::new(),
+        tracks: vec![path.to_owned()],
+    }
+}
+
 impl ArtProvider for ArtResolver {
     fn load(&self, key: &ArtKey) -> Result<Option<Vec<u8>>, ArtError> {
         match key {
             ArtKey::Album(album) => self.album(*album),
             ArtKey::Artist(artist) => self.artist(*artist),
-            ArtKey::File(Locator::File(path)) => {
-                let places = Places {
-                    directories: path.parent().map(Path::to_path_buf).into_iter().collect(),
-                    parents: Vec::new(),
-                    tracks: vec![path.clone()],
-                };
-                Ok(self.resolve(&places).map(|(_, thumbnail)| thumbnail))
-            }
+            ArtKey::File(Locator::File(path)) => Ok(self
+                .resolve(&own_places(path))
+                .map(|(_, thumbnail)| thumbnail)),
             ArtKey::Generic(_) => Ok(None),
         }
+    }
+
+    /// The thumbnail in the cache: a JPEG of at most [`THUMB_MAX_SIDE`] pixels a side, for a
+    /// cover file and embedded art alike.
+    fn file(&self, key: &ArtKey) -> Result<Option<PathBuf>, ArtError> {
+        let found = match key {
+            ArtKey::Album(album) => {
+                self.album(*album)?;
+                self.remembered_album(*album)
+                    .map_err(|error| unreadable(&error))?
+            }
+            ArtKey::Artist(artist) => {
+                self.artist(*artist)?;
+                self.remembered_artist(*artist)
+                    .map_err(|error| unreadable(&error))?
+            }
+            ArtKey::File(Locator::File(path)) => match self.resolve(&own_places(path)) {
+                Some((found, _)) => Remembered::Found(found),
+                None => Remembered::Nothing,
+            },
+            ArtKey::Generic(_) => Remembered::Nothing,
+        };
+        let Remembered::Found(found) = found else {
+            return Ok(None);
+        };
+        // Finding it stored the thumbnail, unless the cache keeps nothing or couldn't write.
+        let thumbnail = self.thumbs.path_for(&found.path)?;
+        Ok(thumbnail.is_file().then_some(thumbnail))
     }
 }
 

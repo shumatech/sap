@@ -103,8 +103,8 @@ impl ThumbCache {
         Ok(Some(thumbnail))
     }
 
-    /// Where the thumbnail of `source` is stored.
-    fn path_for(&self, source: &Path) -> Result<PathBuf, ArtError> {
+    /// Where the thumbnail of `source` is stored (whether it is yet or not).
+    pub(crate) fn path_for(&self, source: &Path) -> Result<PathBuf, ArtError> {
         let metadata = fs::metadata(source)?;
         let modified = metadata
             .modified()?

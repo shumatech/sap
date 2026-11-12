@@ -35,6 +35,16 @@ fn shown() -> MediaTrack {
     }
 }
 
+/// An entry other than [`shown`]'s: the second of a queue.
+fn another_entry() -> EntryId {
+    let track = Arc::new(Track::untagged(
+        Locator::File("/music/other.flac".into()),
+        AudioProperties::new(Codec::Flac),
+    ));
+    let mut queue = PlayQueue::new();
+    queue.apply(QueueOp::Append(vec![Arc::clone(&track), track]))[1]
+}
+
 fn playing() -> MediaState {
     MediaState {
         status: MediaStatus::Playing,
@@ -50,7 +60,7 @@ fn playing() -> MediaState {
 fn the_metadata_is_the_tracks() {
     let state = playing();
     let entry = state.track.as_ref().unwrap().entry;
-    let shown = metadata(&state);
+    let shown = metadata(&state, Some("file:///cache/art/0123.jpg"));
     assert_eq!(
         shown.trackid().map(|id| id.as_str().to_owned()),
         Some(format!("/org/sap/track/{}", entry.get()))
@@ -68,7 +78,12 @@ fn the_metadata_is_the_tracks() {
         Some("file:///music/Rush/Moving%20Pictures/02%20Red%20Barchetta.flac")
     );
     // Nothing shown: the no-track id alone.
-    let none = metadata(&MediaState::default());
+    assert_eq!(
+        shown.art_url().as_deref(),
+        Some("file:///cache/art/0123.jpg")
+    );
+    assert_eq!(metadata(&state, None).art_url(), None, "no cover");
+    let none = metadata(&MediaState::default(), None);
     assert_eq!(
         none.trackid().map(|id| id.as_str().to_owned()).as_deref(),
         Some(NO_TRACK)
@@ -95,13 +110,16 @@ fn what_a_url_cant_hold_is_percent_encoded() {
 #[test]
 fn only_what_changed_is_signalled() {
     let before = playing();
-    assert_eq!(changes(&before, &before), Vec::new());
+    assert_eq!(
+        changes(&before, &before, &metadata(&before, None)),
+        Vec::new()
+    );
     let paused = MediaState {
         status: MediaStatus::Paused,
         ..playing()
     };
     assert_eq!(
-        changes(&before, &paused),
+        changes(&before, &paused, &metadata(&paused, None)),
         [
             Property::PlaybackStatus(PlaybackStatus::Paused),
             Property::CanPause(true)
@@ -113,7 +131,7 @@ fn only_what_changed_is_signalled() {
         ..playing()
     };
     assert_eq!(
-        changes(&before, &stopped),
+        changes(&before, &stopped, &metadata(&stopped, None)),
         [
             Property::PlaybackStatus(PlaybackStatus::Stopped),
             Property::CanPause(false),
@@ -126,15 +144,15 @@ fn only_what_changed_is_signalled() {
         ..playing()
     };
     assert_eq!(
-        changes(&before, &louder),
+        changes(&before, &louder, &metadata(&louder, None)),
         [
             Property::Volume(1.0),
             Property::LoopStatus(LoopStatus::Track)
         ]
     );
     let empty = MediaState::default();
-    let changed = changes(&before, &empty);
-    assert!(changed.contains(&Property::Metadata(metadata(&empty))));
+    let changed = changes(&before, &empty, &metadata(&empty, None));
+    assert!(changed.contains(&Property::Metadata(metadata(&empty, None))));
     assert!(changed.contains(&Property::CanPlay(false)));
     assert!(changed.contains(&Property::CanGoNext(false)));
 }
@@ -150,6 +168,59 @@ fn the_volume_and_loop_status_map_both_ways() {
         assert_eq!(repeat_mode(loop_status(repeat)), repeat);
     }
     assert_eq!(loop_status(RepeatMode::All), LoopStatus::Playlist);
+}
+
+/// The cover of *Red Barchetta*'s file, and no other.
+struct Cover;
+
+impl ArtProvider for Cover {
+    fn load(&self, _key: &ArtKey) -> Result<Option<Vec<u8>>, sap_core::ports::ArtError> {
+        Ok(None)
+    }
+
+    fn file(&self, key: &ArtKey) -> Result<Option<PathBuf>, sap_core::ports::ArtError> {
+        let barchetta = ArtKey::File(Locator::File(
+            "/music/Rush/Moving Pictures/02 Red Barchetta.flac".into(),
+        ));
+        Ok((*key == barchetta).then(|| "/cache/sap/art/barchetta.jpg".into()))
+    }
+}
+
+#[test]
+fn the_cover_is_the_tracks_file_as_a_url() {
+    let track = shown();
+    assert_eq!(
+        cover_url(&Cover, &track).as_deref(),
+        Some("file:///cache/sap/art/barchetta.jpg")
+    );
+    let elsewhere = MediaTrack {
+        file: Some("/music/elsewhere.flac".into()),
+        ..shown()
+    };
+    assert_eq!(cover_url(&Cover, &elsewhere), None);
+    let no_file = MediaTrack {
+        file: None,
+        ..shown()
+    };
+    assert_eq!(cover_url(&Cover, &no_file), None);
+}
+
+#[test]
+fn a_cover_shows_only_with_its_track() {
+    let shared = Shared::default();
+    let state = playing();
+    let entry = state.track.as_ref().unwrap().entry;
+    *shared.state.lock().unwrap() = state;
+    *shared.art.lock().unwrap() = Some((entry, "file:///a.jpg".into()));
+    assert_eq!(
+        shared.metadata().art_url().as_deref(),
+        Some("file:///a.jpg")
+    );
+    // The UI has moved on before the thread looked the next one up.
+    let mut next = playing();
+    next.track.as_mut().unwrap().entry = another_entry();
+    *shared.state.lock().unwrap() = next;
+    assert_eq!(shared.metadata().art_url(), None);
 }
 
 /// The next media event sent to the app.
@@ -197,7 +268,7 @@ async fn player<'a>(connection: &zbus::Connection, name: &'a str) -> zbus::Proxy
 #[ignore = "needs a session bus of its own: `cargo xtask test --bus`"]
 fn bus_controllers_see_the_track_and_drive_sap() {
     let (events, received) = mpsc::channel();
-    let mut controls = MprisControls::start(events);
+    let mut controls = MprisControls::start(events, Arc::new(Cover));
     let state = playing();
     controls.publish(&state);
     controls.position(secs(42));
@@ -216,6 +287,8 @@ fn bus_controllers_see_the_track_and_drive_sap() {
             player.get_property("Metadata").await.unwrap();
         let title = String::try_from(metadata["xesam:title"].clone()).unwrap();
         assert_eq!(title, "Red Barchetta");
+        let art = String::try_from(metadata["mpris:artUrl"].clone()).unwrap();
+        assert_eq!(art, "file:///cache/sap/art/barchetta.jpg");
         let _: () = player.call("PlayPause", &()).await.unwrap();
         assert_eq!(next_event(&received), MediaEvent::PlayPause);
         let _: () = player.call("Seek", &(-5_000_000_i64)).await.unwrap();
@@ -256,7 +329,7 @@ fn bus_controllers_see_the_track_and_drive_sap() {
         assert_eq!(status, "Paused");
         // A second sap gets a name of its own.
         let (events, _received) = mpsc::channel();
-        let _second = MprisControls::start(events);
+        let _second = MprisControls::start(events, Arc::new(Cover));
         let mut both = Vec::new();
         for _ in 0..100 {
             both = self::names_now(&connection).await;

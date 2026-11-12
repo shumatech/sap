@@ -35,6 +35,7 @@ fn some_defaults() {
     let config = Config::default();
     assert_eq!(config.ui.theme, "default");
     assert!(config.ui.mouse);
+    assert!(config.ui.media_controls);
     assert_eq!(config.playback.seek_small, Duration::from_secs(10));
     assert_eq!(config.playback.seek_large, Duration::from_secs(60));
     assert_eq!(config.library.ignore_articles, ["The"]);
@@ -53,6 +54,7 @@ fn values_are_read() {
         artwork = "iterm2"
         keymap = "vim"
         mouse = false
+        media_controls = false
         borders = "minimal"
 
         [playback]
@@ -71,6 +73,7 @@ fn values_are_read() {
     assert_eq!(config.ui.artwork, Artwork::Iterm2);
     assert_eq!(config.ui.keymap, KeymapPreset::Vim);
     assert!(!config.ui.mouse);
+    assert!(!config.ui.media_controls);
     assert_eq!(config.ui.borders, Borders::Minimal);
     assert_eq!(config.ui.theme, "default", "unset keys keep their defaults");
     assert_eq!(config.playback.seek_small, Duration::from_secs(5));

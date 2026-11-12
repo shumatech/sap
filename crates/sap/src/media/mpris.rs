@@ -28,9 +28,11 @@ use mpris_server::{
     LoopStatus, Metadata, PlaybackRate, PlaybackStatus, PlayerInterface, Property, RootInterface,
     Server, Signal, Time, TrackId, Volume,
 };
+use sap_core::model::{ArtKey, Locator};
+use sap_core::ports::ArtProvider;
 use sap_core::queue::{EntryId, RepeatMode};
 
-use super::{MediaControls, MediaEvent, MediaState, MediaStatus};
+use super::{MediaControls, MediaEvent, MediaState, MediaStatus, MediaTrack};
 use crate::app::AppEvent;
 
 /// The bus name's suffix: `org.mpris.MediaPlayer2.sap`.
@@ -54,6 +56,8 @@ struct Shared {
     state: Mutex<MediaState>,
     /// The position, in microseconds.
     position: AtomicU64,
+    /// The cover's URL, and the entry it's for: the thread looks it up when the track changes.
+    art: Mutex<Option<(EntryId, String)>>,
 }
 
 impl Shared {
@@ -62,6 +66,17 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The metadata for the state now, with its cover once it's been looked up.
+    fn metadata(&self) -> Metadata {
+        let state = self.state();
+        let art = self.art.lock().unwrap_or_else(PoisonError::into_inner);
+        let url = art
+            .as_ref()
+            .filter(|(entry, _)| state.track.as_ref().map(|track| track.entry) == Some(*entry))
+            .map(|(_, url)| url.as_str());
+        metadata(&state, url)
     }
 }
 
@@ -73,10 +88,10 @@ pub struct MprisControls {
 }
 
 impl MprisControls {
-    /// Starts the server on its own thread, sending controllers' calls to `events`. It goes on
-    /// without one if there's no session bus.
+    /// Starts the server on its own thread, sending controllers' calls to `events` and finding
+    /// covers with `art`. It goes on without one if there's no session bus.
     #[must_use]
-    pub fn start(events: Sender<AppEvent>) -> Self {
+    pub fn start(events: Sender<AppEvent>, art: Arc<dyn ArtProvider>) -> Self {
         let (commands, receiver) = mpsc::channel();
         let shared = Arc::new(Shared::default());
         let sap = Sap {
@@ -85,7 +100,7 @@ impl MprisControls {
         };
         let spawned = thread::Builder::new()
             .name("sap-mpris".into())
-            .spawn(move || serve(&sap, &receiver));
+            .spawn(move || serve(&sap, art.as_ref(), &receiver));
         if let Err(error) = spawned {
             tracing::warn!(%error, "can't start the media controls");
         }
@@ -116,8 +131,9 @@ impl MediaControls for MprisControls {
     }
 }
 
-/// The thread: connects, then signals what it's sent until the controls are dropped.
-fn serve(sap: &Sap, commands: &Receiver<Command>) {
+/// The thread: connects, then signals what it's sent until the controls are dropped. A new
+/// track's cover is looked up here, off the UI thread.
+fn serve(sap: &Sap, art: &dyn ArtProvider, commands: &Receiver<Command>) {
     let Some(server) = zbus::block_on(connect(sap)) else {
         return;
     };
@@ -125,7 +141,16 @@ fn serve(sap: &Sap, commands: &Receiver<Command>) {
     for command in commands {
         let sent = match command {
             Command::Publish(state) => {
-                let changed = changes(&shown, &state);
+                if let Some(track) = &state.track
+                    && shown.track.as_ref().map(|shown| shown.entry) != Some(track.entry)
+                {
+                    let url = cover_url(art, track).map(|url| (track.entry, url));
+                    *sap.shared
+                        .art
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = url;
+                }
+                let changed = changes(&shown, &state, &sap.shared.metadata());
                 shown = state;
                 if changed.is_empty() {
                     Ok(())
@@ -178,15 +203,15 @@ async fn name_taken(name: &str) -> zbus::Result<bool> {
     Ok(bus.name_has_owner(name).await?)
 }
 
-/// The properties that differ between what was shown and `state`.
-fn changes(shown: &MediaState, state: &MediaState) -> Vec<Property> {
+/// The properties that differ between what was shown and `state`, whose metadata is `metadata`.
+fn changes(shown: &MediaState, state: &MediaState, metadata: &Metadata) -> Vec<Property> {
     let mut changed = Vec::new();
     if shown.status != state.status {
         changed.push(Property::PlaybackStatus(playback_status(state.status)));
         changed.push(Property::CanPause(can_pause(state)));
     }
     if shown.track != state.track {
-        changed.push(Property::Metadata(metadata(state)));
+        changed.push(Property::Metadata(metadata.clone()));
     }
     if shown.volume != state.volume {
         changed.push(Property::Volume(volume(state.volume)));
@@ -257,8 +282,20 @@ fn track_id(entry: EntryId) -> String {
     format!("/org/sap/track/{}", entry.get())
 }
 
-/// The track's metadata, or just the no-track id.
-fn metadata(state: &MediaState) -> Metadata {
+/// The cover of `track` as a `file://` URL, if it has one.
+fn cover_url(art: &dyn ArtProvider, track: &MediaTrack) -> Option<String> {
+    let key = ArtKey::File(Locator::File(track.file.clone()?));
+    match art.file(&key) {
+        Ok(file) => file.as_deref().map(file_url),
+        Err(error) => {
+            tracing::debug!(%error, "no cover for the media controls");
+            None
+        }
+    }
+}
+
+/// The track's metadata with its cover at `art_url`, or just the no-track id.
+fn metadata(state: &MediaState, art_url: Option<&str>) -> Metadata {
     let mut metadata = Metadata::new();
     let Some(track) = &state.track else {
         metadata.set_trackid(TrackId::try_from(NO_TRACK).ok());
@@ -276,6 +313,7 @@ fn metadata(state: &MediaState) -> Metadata {
     metadata.set_genre(track.genre.clone().map(|genre| [genre]));
     metadata.set_length(track.length.map(time));
     metadata.set_url(track.file.as_deref().map(file_url));
+    metadata.set_art_url(art_url);
     metadata
 }
 
@@ -450,7 +488,7 @@ impl PlayerInterface for Sap {
     }
 
     async fn metadata(&self) -> fdo::Result<Metadata> {
-        Ok(metadata(&self.shared.state()))
+        Ok(self.shared.metadata())
     }
 
     async fn volume(&self) -> fdo::Result<Volume> {

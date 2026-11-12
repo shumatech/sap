@@ -634,3 +634,53 @@ fn a_rescan_forgets_the_art_of_the_directories_it_rewrites() {
         "only the rewritten directory"
     );
 }
+
+/// What a file the resolver gives for `key` holds: `width×height` and where it is, or `none`.
+fn file_of(resolver: &ArtResolver, key: &ArtKey) -> Option<(String, PathBuf)> {
+    let path = resolver.file(key).unwrap()?;
+    Some((size(Some(fs::read(&path).unwrap())), path))
+}
+
+#[test]
+fn the_cover_is_a_thumbnail_file_in_the_cache() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/same-song.flac", "A/1.flac", 1);
+    let resolver = setup.resolver(ArtSettings::default());
+    // Embedded art.
+    let (shown, path) = file_of(&resolver, &ArtKey::Album(album)).unwrap();
+    assert_eq!(shown, "300×300");
+    assert!(path.starts_with(setup.cache.path()), "{}", path.display());
+    assert_eq!(path.extension().and_then(|e| e.to_str()), Some("jpg"));
+    // A cover file, shrunk, and the same file asked for by the track's path.
+    setup.copy("images/huge.jpg", "A/cover.jpg");
+    setup.forget();
+    let (shown, path) = file_of(&resolver, &ArtKey::Album(album)).unwrap();
+    assert_eq!(shown, "640×640");
+    let key = ArtKey::File(Locator::File(setup.path("A/1.flac")));
+    assert_eq!(
+        file_of(&resolver, &key).map(|(_, by_file)| by_file),
+        Some(path)
+    );
+}
+
+#[test]
+fn no_cover_is_no_file() {
+    let mut setup = Setup::new();
+    let album = setup.track("audio/no-tags.flac", "A/1.flac", 1);
+    let resolver = setup.resolver(ArtSettings::default());
+    assert_eq!(file_of(&resolver, &ArtKey::Album(album)), None);
+    let loose = ArtKey::File(Locator::File(setup.path("A/1.flac")));
+    assert_eq!(file_of(&resolver, &loose), None);
+    assert_eq!(
+        file_of(&resolver, &ArtKey::Generic(GenericArt::Album)),
+        None
+    );
+    // A cache that keeps nothing has no file to give.
+    setup.copy("images/tall.png", "A/folder.png");
+    setup.forget();
+    let keeps_nothing = setup.resolver(ArtSettings {
+        cache_limit: 0,
+        ..ArtSettings::default()
+    });
+    assert_eq!(file_of(&keeps_nothing, &ArtKey::Album(album)), None);
+}

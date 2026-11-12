@@ -24,6 +24,8 @@ icons = "unicode"
 keymap = "default"
 # Mouse support, in full screen only.
 mouse = true
+# The desktop's media controls (MPRIS on Linux), for the media keys and playerctl.
+media_controls = true
 # What inline mode leaves when sap exits: clear | keep.
 inline_exit = "clear"
 # Whether inline mode leaves a line in the scrollback for each track played.

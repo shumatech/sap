@@ -20,7 +20,7 @@ use sap_audio::engine::{AudioEngine, EngineOptions};
 use sap_audio::output::{Backend, CpalOutput};
 use sap_core::model::Track;
 use sap_core::playlist::PathStyle;
-use sap_core::ports::SystemClock;
+use sap_core::ports::{ArtProvider, SystemClock};
 use sap_core::status::PlayState;
 use sap_library::art::{ArtResolver, ArtSettings};
 use sap_library::playlists::{PlaylistSettings, PlaylistStore};
@@ -85,7 +85,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         .context("can't start the library service")?;
     let engine = start_engine(&config, &bus)?;
     let player: Arc<dyn Player> = Arc::new(engine.handle());
-    let mut cache = artwork(&config, cli, paths, &caps, &bus);
+    let (mut cache, art) = artwork(&config, cli, paths, &caps, &bus);
 
     let mut settings = Settings::new(
         &config,
@@ -131,7 +131,14 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         app.play(tracks);
     }
     #[cfg(all(feature = "mpris", target_os = "linux"))]
-    app.set_media_controls(Box::new(crate::media::MprisControls::start(bus.sender())));
+    if config.ui.media_controls {
+        app.set_media_controls(Box::new(crate::media::MprisControls::start(
+            bus.sender(),
+            Arc::clone(&art),
+        )));
+    }
+    // Only media controls show artwork as a file.
+    drop(art);
 
     install_panic_hook();
     let options = SessionOptions {
@@ -231,7 +238,7 @@ fn artwork(
     paths: &crate::bootstrap::Paths,
     caps: &GraphicsCaps,
     bus: &EventBus,
-) -> ArtworkCache {
+) -> (ArtworkCache, Arc<dyn ArtProvider>) {
     let settings = ArtSettings {
         cover_names: config.library.cover_names.clone(),
         artist_images: config.library.artist_images.clone(),
@@ -255,21 +262,24 @@ fn artwork(
             config::Artwork::Off => ArtworkSetting::Off,
         }
     };
-    let mut cache = match ArtResolver::open(&paths.db_file, &paths.art_dir, settings) {
-        Ok(resolver) => ArtworkCache::threaded(Arc::new(resolver), notify),
-        Err(error) => {
-            tracing::warn!("no artwork: {error}");
-            return ArtworkCache::threaded(Arc::new(NoArt), || {});
-        }
-    };
+    let art: Arc<dyn ArtProvider> =
+        match ArtResolver::open(&paths.db_file, &paths.art_dir, settings) {
+            Ok(resolver) => Arc::new(resolver),
+            Err(error) => {
+                tracing::warn!("no artwork: {error}");
+                let none: Arc<dyn ArtProvider> = Arc::new(NoArt);
+                return (ArtworkCache::threaded(Arc::clone(&none), || {}), none);
+            }
+        };
+    let mut cache = ArtworkCache::threaded(Arc::clone(&art), notify);
     cache.configure(setting.resolve(caps), caps);
-    cache
+    (cache, art)
 }
 
 /// A provider with no artwork, when the resolver can't open.
 struct NoArt;
 
-impl sap_core::ports::ArtProvider for NoArt {
+impl ArtProvider for NoArt {
     fn load(
         &self,
         _key: &sap_core::model::ArtKey,

@@ -56,6 +56,8 @@ pub struct Ui {
     pub keymap: KeymapPreset,
     /// Mouse support, in full screen only.
     pub mouse: bool,
+    /// The desktop's media controls: MPRIS, so the media keys and `playerctl` work.
+    pub media_controls: bool,
     /// What inline mode leaves behind when sap exits.
     pub inline_exit: InlineExit,
     /// Whether inline mode keeps a line of history per track played.
@@ -75,6 +77,7 @@ impl Default for Ui {
             icons: Icons::default(),
             keymap: KeymapPreset::default(),
             mouse: true,
+            media_controls: true,
             inline_exit: InlineExit::default(),
             inline_history: false,
             progress_style: ProgressStyle::default(),

@@ -3,6 +3,8 @@
 
 //! Loading artwork for an [`ArtKey`].
 
+use std::path::PathBuf;
+
 use crate::model::ArtKey;
 
 /// Why artwork couldn't be loaded. The UI shows the generic image either way; the error is
@@ -27,6 +29,18 @@ pub trait ArtProvider: Send + Sync {
     ///
     /// When the artwork exists but can't be read.
     fn load(&self, key: &ArtKey) -> Result<Option<Vec<u8>>, ArtError>;
+
+    /// The artwork for `key` as an image file, for what shows a file rather than bytes (a
+    /// desktop's media controls), or `None` when there's none or no file of it. Called off the
+    /// UI thread. None by default.
+    ///
+    /// # Errors
+    ///
+    /// When the artwork exists but can't be read.
+    fn file(&self, key: &ArtKey) -> Result<Option<PathBuf>, ArtError> {
+        let _ = key;
+        Ok(None)
+    }
 }
 
 #[cfg(test)]
