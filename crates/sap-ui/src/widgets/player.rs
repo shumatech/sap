@@ -5,8 +5,8 @@
 //!
 //! ```text
 //!  ▓▓▓▓▓▓▓▓  Comfortably Numb                                      ▶  3/12   ⇄ all   vol 70%
-//!  ▓▓▓▓▓▓▓▓  Pink Floyd  ·  The Wall
-//!  ▓▓▓▓▓▓▓▓  Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k
+//!  ▓▓▓▓▓▓▓▓  Pink Floyd · The Wall
+//!  ▓▓▓▓▓▓▓▓  Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k
 //!  ▓▓▓▓▓▓▓▓  2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23
 //! ```
 //!
@@ -357,7 +357,7 @@ impl<'a> PlayerPanel<'a> {
                 room -= drawn;
             }
             if let Some(album) = album {
-                let separator = if artist.is_some() { "  ·  " } else { "" };
+                let separator = if artist.is_some() { " · " } else { "" };
                 let drawn = put(
                     buf,
                     x,
@@ -538,7 +538,7 @@ impl Widget for PlayerPanel<'_> {
     }
 }
 
-/// `Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k`, without what's missing.
+/// `Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k`, without what's missing.
 fn compact_details(track: &Track) -> String {
     let mut number = Vec::new();
     if let Some(disc) = shown_disc(track) {
@@ -557,7 +557,7 @@ fn compact_details(track: &Track) -> String {
     .flatten()
     .filter(|group| !group.is_empty())
     .collect();
-    groups.join("  ·  ")
+    groups.join(" · ")
 }
 
 /// `6 of 13   (Disc 2 of 2)`, without what's missing.

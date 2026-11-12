@@ -11,7 +11,7 @@ full screen
 │┃   Press 4 to open Sources and add a music folder, or ⏎ to go there now.      ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
 │ Tom Sawyer                                                    ▶  1/2   vol 70% │
-│ Rush  ·  Moving Pictures                                                       │
+│ Rush · Moving Pictures                                                         │
 │ FLAC                                                                           │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  ? help│
@@ -23,7 +23,7 @@ full screen
 │d..............................................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │.bbbbbbbbbb.....................................................................│
-│.aaaaccccc......................................................................│
+│.aaaaccc........................................................................│
 │.cccc...........................................................................│
 │.cccc.dddddddddddddddacccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
 │.b.cccc..b.cccccc..b.ccccccc..b.ccccccccc..bbb.cccccc..b.cccc..b.ccccccc..b.cccc│
@@ -33,12 +33,12 @@ c: dim
 d: fg Cyan
 inline
 │ Tom Sawyer                                                    ▶  1/2   vol 70% │
-│ Rush  ·  Moving Pictures                                                       │
+│ Rush · Moving Pictures                                                         │
 │ FLAC                                                                           │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
 │.aaaaaaaaaa.....................................................................│
-│.bbbbccccc......................................................................│
+│.bbbbccc........................................................................│
 │.cccc...........................................................................│
 │.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
 │.a.cccccccccc..aaa.ccccccccc..aaa.cccc..aa.ccccccccccc..a.cccc..a.cccc..........│

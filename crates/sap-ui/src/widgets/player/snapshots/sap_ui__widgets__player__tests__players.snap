@@ -4,12 +4,12 @@ expression: out
 ---
 compact, blocks art
 │           Comfortably Numb                                           ▶  3/12   ⇄ all   vol 70% │
-│           Pink Floyd  ·  The Wall                                                              │
-│           Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k                     │
+│           Pink Floyd · The Wall                                                                │
+│           Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k                           │
 │           2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●·········································· 6:23 │
 │.aaaaaaaa..bbbbbbbbbbbbbbbb.....................................................................│
-│.aaaaaaaa..ccccccccccddddd......................................................................│
-│.aaaaaaaa..dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.....................│
+│.aaaaaaaa..ccccccccccddd........................................................................│
+│.aaaaaaaa..dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd...........................│
 │.aaaaaaaa..dddd.eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeecdddddddddddddddddddddddddddddddddddddddddd.dddd.│
 a: fg #DC1E1E, bg #DC1E1E
 b: fg Cyan, bold
@@ -40,12 +40,12 @@ d: dim
 e: fg Cyan
 paused, ASCII art, repeat off, muted, time left
 │ ╭──────╮  Comfortably Numb                                                      ‖  3/12   mute │
-│ │  ♪♫  │  Pink Floyd  ·  The Wall                                                              │
-│ │      │  Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k                     │
+│ │  ♪♫  │  Pink Floyd · The Wall                                                                │
+│ │      │  Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k                           │
 │ ╰──────╯  2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●·········································· -3:42 │
 │.aaaaaaaa..bbbbbbbbbbbbbbbb.....................................................................│
-│.a..aa..a..ccccccccccaaaaa......................................................................│
-│.a......a..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.....................│
+│.a..aa..a..ccccccccccaaa........................................................................│
+│.a......a..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................│
 │.aaaaaaaa..aaaa.ddddddddddddddddddddddddddddddeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaa.│
 a: dim
 b: fg Cyan, bold
@@ -54,12 +54,12 @@ d: fg Cyan
 e: fg Yellow, bold
 no art, repeat one
 │ Comfortably Numb                                     ▶  3/12   ⇄ one   vol 70% │
-│ Pink Floyd  ·  The Wall                                                        │
-│ Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k               │
+│ Pink Floyd · The Wall                                                          │
+│ Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k                     │
 │ 2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23 │
 │.aaaaaaaaaaaaaaaa...............................................................│
-│.bbbbbbbbbbccccc................................................................│
-│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...............│
+│.bbbbbbbbbbccc..................................................................│
+│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.....................│
 │.cccc.ddddddddddddddddddddddddddddbccccccccccccccccccccccccccccccccccccccc.cccc.│
 a: fg Cyan, bold
 b: bold
@@ -89,11 +89,11 @@ l: fg #2A2A30, bg #38383F
 long names
 │           Shine On You Crazy D…  ▶  3/12   ⇄ all   vol 70% │
 │           Pink Floyd with the London Symphony Orchestra a… │
-│           Disc 2 · Track 6  ·  1979  ·  Progressive Rock…  │
+│           Disc 2 · Track 6 · 1979 · Progressive Rock · FL… │
 │           2:41 ━━━━━━━━━━━━━━━●······················ 6:23 │
 │.aaaaaaaa..bbbbbbbbbbbbbbbbbbbbb............................│
 │.aaaaaaaa..cccccccccccccccccccccccccccccccccccccccccccccccc.│
-│.aaaaaaaa..ddddddddddddddddddddddddddddddddddddddddddddddd..│
+│.aaaaaaaa..dddddddddddddddddddddddddddddddddddddddddddddddd.│
 │.aaaaaaaa..dddd.eeeeeeeeeeeeeeecdddddddddddddddddddddd.dddd.│
 a: fg #DC1E1E, bg #DC1E1E
 b: fg Cyan, bold
@@ -102,11 +102,11 @@ d: dim
 e: fg Cyan
 narrow: no art column
 │ Comfortably Numb   ▶  3/12   ⇄ all │
-│ Pink Floyd  ·  The Wall            │
-│ Disc 2 · Track 6  ·  1979  ·  Pro… │
+│ Pink Floyd · The Wall              │
+│ Disc 2 · Track 6 · 1979 · Progres… │
 │ 2:41 ━━━━━━━━━━●············· 6:23 │
 │.aaaaaaaaaaaaaaaa...................│
-│.bbbbbbbbbbccccc....................│
+│.bbbbbbbbbbccc......................│
 │.cccccccccccccccccccccccccccccccccc.│
 │.cccc.ddddddddddbccccccccccccc.cccc.│
 a: fg Cyan, bold

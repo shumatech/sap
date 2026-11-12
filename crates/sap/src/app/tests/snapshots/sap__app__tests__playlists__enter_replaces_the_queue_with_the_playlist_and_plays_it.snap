@@ -14,8 +14,8 @@ expression: "harness.snapshot(100, 16)"
 │┃                                                     ┃│                                           ││
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/1 ━┛└──────────────────────────────── 4 tracks ─┘│
 │ Tom Sawyer                                                                        ▶  1/3   vol 70% │
-│ Rush  ·  Moving Pictures                                                                           │
-│ Track 1  ·  FLAC                                                                                   │
+│ Rush · Moving Pictures                                                                             │
+│ Track 1 · FLAC                                                                                     │
 │ 0:00                                                                                               │
 │ ⏎ play  a append  A prepend  i play next  → preview  o open  n rename  d remove  ? help            │
 │aaaaa.bbbbbbbbbbb..bbbbbbbbb..ccccccccccccc..bbbbbbbbbbb.................................bbbbbbbbbb.│
@@ -30,8 +30,8 @@ expression: "harness.snapshot(100, 16)"
 │d.....................................................db...........................................b│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │.cccccccccc.........................................................................................│
-│.aaaabbbbb..........................................................................................│
-│.bbbbbbbbbbbbbbbb...................................................................................│
+│.aaaabbb............................................................................................│
+│.bbbbbbbbbbbbbb.....................................................................................│
 │.bbbb...............................................................................................│
 │.c.bbbb..c.bbbbbb..c.bbbbbbb..c.bbbbbbbbb..c.bbbbbbb..c.bbbb..c.bbbbbb..c.bbbbbb..c.bbbb............│
 a: bold

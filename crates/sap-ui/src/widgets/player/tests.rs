@@ -157,8 +157,8 @@ fn the_compact_player_matches_the_mockup() {
         lines[..3],
         [
             "Comfortably Numb                                      ▶  3/12   ⇄ all   vol 70%",
-            "Pink Floyd  ·  The Wall",
-            "Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k",
+            "Pink Floyd · The Wall",
+            "Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k",
         ]
     );
     assert_bar(&lines[3], "2:41", "6:23");
@@ -199,7 +199,7 @@ fn missing_fields_go_with_their_separators() {
     case.width = 70;
     let text = text_after_art(&case.draw(&Theme::default(), None), 4, 1);
     assert_eq!(text[1], "The Wall", "no artist, no separator");
-    assert_eq!(text[2], "Track 6  ·  FLAC/16·44.1k");
+    assert_eq!(text[2], "Track 6 · FLAC/16·44.1k");
 
     // An untagged file: its name and its folder.
     let untagged = Track::untagged(

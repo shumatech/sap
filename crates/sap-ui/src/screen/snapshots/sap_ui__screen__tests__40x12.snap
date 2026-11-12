@@ -11,8 +11,8 @@ full screen, Compact
 │┃  2  Red Barchetta                    ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │ Tom Sawyer            ▶  1/2   vol 80% │
-│ Rush  ·  Moving Pictures               │
-│ Track 1  ·  1981  ·  FLAC              │
+│ Rush · Moving Pictures                 │
+│ Track 1 · 1981 · FLAC                  │
 │ 1:02 ━━━━━━●····················· 4:36 │
 │ ⏎ play  d remove  C clear  ? help      │
 │aaaaa.bbb..ccccccccc..bbb..bbb..........│
@@ -23,8 +23,8 @@ full screen, Compact
 │d..b...................................d│
 │dddddddddddddddddddddddddddddddddddddddd│
 │.cccccccccc.............................│
-│.aaaabbbbb..............................│
-│.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
+│.aaaabbb................................│
+│.bbbbbbbbbbbbbbbbbbbbb..................│
 │.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb......│
 a: bold
@@ -35,13 +35,13 @@ e: fg Black, bg Cyan, bold
 f: fg Black, bg Cyan
 inline, Compact
 │ Tom Sawyer            ▶  1/2   vol 80% │
-│ Rush  ·  Moving Pictures               │
-│ Track 1  ·  1981  ·  FLAC              │
+│ Rush · Moving Pictures                 │
+│ Track 1 · 1981 · FLAC                  │
 │ 1:02 ━━━━━━●····················· 4:36 │
 │ ␣ play/pause  , . prev/next  ? help    │
 │.aaaaaaaaaa.............................│
-│.bbbbccccc..............................│
-│.ccccccccccccccccccccccccc..............│
+│.bbbbccc................................│
+│.ccccccccccccccccccccc..................│
 │.cccc.ddddddbccccccccccccccccccccc.cccc.│
 │.a.cccccccccc..aaa.ccccccccc..a.cccc....│
 a: fg Cyan, bold
@@ -57,8 +57,8 @@ full screen, Expanded
 │┃  2  Red Barchetta                    ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
 │ Tom Sawyer            ▶  1/2   vol 80% │
-│ Rush  ·  Moving Pictures               │
-│ Track 1  ·  1981  ·  FLAC              │
+│ Rush · Moving Pictures                 │
+│ Track 1 · 1981 · FLAC                  │
 │ 1:02 ━━━━━━●····················· 4:36 │
 │ ⏎ play  d remove  C clear  ? help      │
 │aaaaa.bbb..ccccccccc..bbb..bbb..........│
@@ -69,8 +69,8 @@ full screen, Expanded
 │d..b...................................d│
 │dddddddddddddddddddddddddddddddddddddddd│
 │.cccccccccc.............................│
-│.aaaabbbbb..............................│
-│.bbbbbbbbbbbbbbbbbbbbbbbbb..............│
+│.aaaabbb................................│
+│.bbbbbbbbbbbbbbbbbbbbb..................│
 │.bbbb.ddddddabbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb......│
 a: bold
@@ -81,13 +81,13 @@ e: fg Black, bg Cyan, bold
 f: fg Black, bg Cyan
 inline, Expanded
 │ Tom Sawyer            ▶  1/2   vol 80% │
-│ Rush  ·  Moving Pictures               │
-│ Track 1  ·  1981  ·  FLAC              │
+│ Rush · Moving Pictures                 │
+│ Track 1 · 1981 · FLAC                  │
 │ 1:02 ━━━━━━●····················· 4:36 │
 │ ␣ play/pause  , . prev/next  ? help    │
 │.aaaaaaaaaa.............................│
-│.bbbbccccc..............................│
-│.ccccccccccccccccccccccccc..............│
+│.bbbbccc................................│
+│.ccccccccccccccccccccc..................│
 │.cccc.ddddddbccccccccccccccccccccc.cccc.│
 │.a.cccccccccc..aaa.ccccccccc..a.cccc....│
 a: fg Cyan, bold

@@ -10,7 +10,7 @@ expression: "harness.keys(\"ctrl-down\").snapshot(80, 12)"
 │┃  3  YYZ                                  Rush                           3:20 ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2 selected · 2/4 ━┛│
 │ Tom Sawyer                                                    ▶  1/4   vol 70% │
-│ Rush  ·  Moving Pictures                                                       │
+│ Rush · Moving Pictures                                                         │
 │ FLAC                                                                           │
 │ 0:10 ━━━●································································ 3:20 │
 │ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
@@ -22,7 +22,7 @@ expression: "harness.keys(\"ctrl-down\").snapshot(80, 12)"
 │d..b......................................................................bbbb.d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │.cccccccccc.....................................................................│
-│.aaaabbbbb......................................................................│
+│.aaaabbb........................................................................│
 │.bbbb...........................................................................│
 │.bbbb.dddabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
 │.c.bbbb..c.bbbbbb..c.bbbbb..c.bbbb..ccc.bbbbbb..ccccc.bbbb..c.bbbb..c.bbbb......│
