@@ -74,6 +74,8 @@ pub enum Mode {
 pub enum Style {
     /// Artwork and details.
     Artwork,
+    /// Details without artwork.
+    Details,
     /// Text only.
     Text,
 }

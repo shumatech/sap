@@ -50,6 +50,7 @@ use sap_core::text::{count_noun, fmt_count, width};
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
+use crate::graphics::ArtPainter;
 use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::memory::{Pick, ViewMemory};
@@ -440,6 +441,9 @@ pub struct LibraryView {
     /// What was being typed when `↑` went into the history, for `↓` from the newest to bring
     /// back. Dropped when the bar is left.
     draft: Option<String>,
+    /// Whether the last draw could show artwork: keys come without the painter, so `v` asks
+    /// this whether the artwork style is in the cycle.
+    artwork: bool,
 }
 
 impl LibraryView {
@@ -467,6 +471,7 @@ impl LibraryView {
             filter_error: None,
             history: None,
             draft: None,
+            artwork: false,
         }
     }
 
@@ -1078,10 +1083,10 @@ fn entries<'a>(
 
 /// How an artist or album pane `inner` wide draws its entries in `style`.
 fn look(style: EntryStyle, inner: Rect, borders: u16, ctx: &ViewCtx<'_>) -> Look {
-    let tall = style == EntryStyle::Artwork && inner.width + borders >= TALL_MIN_WIDTH;
+    let tall = style != EntryStyle::Text && inner.width + borders >= TALL_MIN_WIDTH;
     let art = ctx
         .art
-        .filter(|painter| tall && painter.shows_artwork())
+        .filter(|painter| tall && style == EntryStyle::Artwork && painter.shows_artwork())
         .map_or(0, |painter| painter.cols(TALL_LINES));
     Look { tall, art }
 }
@@ -1196,7 +1201,10 @@ impl Component for LibraryView {
         match action {
             Action::FocusLeft => self.focus = self.focus.left(),
             Action::FocusRight => self.focus = self.focus.right(),
-            Action::CycleView => self.set_style(self.focus, self.style(self.focus).next()),
+            Action::CycleView => {
+                let artwork = self.artwork && self.focus != LibraryPane::Tracks;
+                self.set_style(self.focus, self.style(self.focus).next(artwork));
+            }
             Action::ToggleArtists => self.toggle_artists(),
             Action::SwitchFocus => self.filtering = true,
             Action::QuickFind => focused_pane!(self, pane => pane.open_find()),
@@ -1306,6 +1314,7 @@ impl Component for LibraryView {
 
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         self.refresh(LibraryPane::Tracks, ctx);
+        self.artwork = ctx.art.is_some_and(ArtPainter::shows_artwork);
         // What isn't drawn this time can't be clicked.
         self.artists.list.hide();
         self.albums.list.hide();
@@ -1439,7 +1448,7 @@ impl LibraryView {
     fn render_tracks(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let all_albums = matches!(self.track_set(), TrackSet::AllAlbums(_));
         let tracks = ok(&self.tracks.rows);
-        let two_lines = self.tracks.style == EntryStyle::Artwork;
+        let two_lines = self.tracks.style != EntryStyle::Text;
         let track_look = TrackLook::new(tracks, two_lines, all_albums);
         let playing = playing_track(ctx);
         let rows: Vec<TrackEntry<'_>> = tracks

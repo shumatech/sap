@@ -12,7 +12,8 @@
 //!              5:34 · FLAC/16·44.1k · +1 copy                  Wish You Were Here (1975) · 13:38
 //! ```
 //!
-//! Artists and albums take three lines with artwork, or one; tracks take two lines, or one.
+//! Artists and albums take three lines with artwork, three without, or one; tracks take two
+//! lines, or one.
 //! The pinned *All artists* and *All albums* entries show totals where the others show counts,
 //! and under *All albums* a track shows its album where it would show its number.
 
@@ -34,17 +35,22 @@ pub enum EntryStyle {
     /// Artists and albums in three lines with artwork, tracks in two.
     #[default]
     Artwork,
+    /// Artists and albums in three lines without artwork, tracks in two.
+    Details,
     /// One line an entry.
     Text,
 }
 
 impl EntryStyle {
-    /// The other style.
+    /// The style after this one: one line, then three without artwork, then three with it
+    /// when the pane shows `artwork`, then one line again. Without artwork, and in the Tracks
+    /// pane, it's one line or more.
     #[must_use]
-    pub const fn next(self) -> Self {
+    pub const fn next(self, artwork: bool) -> Self {
         match self {
-            Self::Artwork => Self::Text,
-            Self::Text => Self::Artwork,
+            Self::Text => Self::Details,
+            Self::Details if artwork => Self::Artwork,
+            Self::Details | Self::Artwork => Self::Text,
         }
     }
 }

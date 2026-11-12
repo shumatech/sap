@@ -64,6 +64,7 @@ pub(super) fn recall(
     memory.library.styles = [styles.artists, styles.albums, styles.tracks].map(|style| {
         style.map(|style| match style {
             Style::Artwork => EntryStyle::Artwork,
+            Style::Details => EntryStyle::Details,
             Style::Text => EntryStyle::Text,
         })
     });
@@ -96,6 +97,7 @@ pub(super) fn recall(
 const fn style_out(style: EntryStyle) -> Style {
     match style {
         EntryStyle::Artwork => Style::Artwork,
+        EntryStyle::Details => Style::Details,
         EntryStyle::Text => Style::Text,
     }
 }

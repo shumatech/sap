@@ -41,7 +41,7 @@ fn what_is_saved_loads_again() {
         styles: Styles {
             artists: Some(Style::Text),
             albums: Some(Style::Artwork),
-            tracks: None,
+            tracks: Some(Style::Details),
             queue: Some(Rows::TwoLine),
         },
         config: ConfigSeen {

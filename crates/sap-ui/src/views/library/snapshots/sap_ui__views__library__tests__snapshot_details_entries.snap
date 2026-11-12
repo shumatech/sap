@@ -1,0 +1,37 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: "snapshot::describe(terminal.backend().buffer())"
+---
+│ Filter ▏                                                         all 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
+│┃ All artists          ┃│ All albums           ││▸ 1  Give Life Back to Music  ││
+│┃ 5 artists            ┃│ 1 album              ││     4:34 · FLAC/16·44.1k     ││
+│┃ 21 tracks            ┃│ 2 tracks · 10:43     ││  8  Get Lucky — Daft Punk fe…││
+│┃▌Daft Punk            ┃│▸Random Access Memori…││     6:09 · FLAC/16·44.1k     ││
+│┃▌1 album              ┃│ 2013                 ││                              ││
+│┃▌2 tracks             ┃│ 2 tracks · 10:43     ││                              ││
+│┃ Led Zeppelin         ┃│                      ││                              ││
+│┃ 2 albums             ┃│                      ││                              ││
+│┃ 4 tracks             ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
+│b.eeeeeeeeeee..........ba.eeeeeeeeee...........aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b.aaaaaaaaa............ba.aaaaaaa..............aa.bbbbffffffffffffffffffffbbbbba│
+│b.aaaaaaaaa............ba.aaaaaaaaaaaaaaaa.....aa..a...........................a│
+│bbggggggggghhhhhhhhhhhhbabcccccccccccccccccccccaa.....aaaaaaaaaaaaaaaaaaaa.....a│
+│bbiiiiiiihhhhhhhhhhhhhhba.ffffbbbbbbbbbbbbbbbbbaa..............................a│
+│bbiiiiiiiihhhhhhhhhhhhhba.ffffffffffffffffbbbbbaa..............................a│
+│b.eeeeeeeeeeee.........ba......................aa..............................a│
+│b.aaaaaaaa.............ba......................aa..............................a│
+│b.aaaaaaaa.............ba......................aa..............................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
+d: bold, dim
+e: bold
+f: fg Cyan, dim
+g: fg Black, bg Cyan, bold
+h: fg Black, bg Cyan
+i: fg Black, bg Cyan, dim

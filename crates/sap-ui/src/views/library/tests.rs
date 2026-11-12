@@ -372,12 +372,75 @@ fn focus_moves_between_the_panes() {
 fn v_cycles_the_focused_panes_style() {
     let world = world();
     let mut view = LibraryView::default();
+    // Without artwork: one line, or three.
     act(&mut view, &world, &[Action::FocusRight, Action::CycleView]);
     assert_eq!(view.style(LibraryPane::Albums), EntryStyle::Text);
     assert_eq!(view.style(LibraryPane::Artists), EntryStyle::Artwork);
     assert_eq!(view.style(LibraryPane::Tracks), EntryStyle::Artwork);
     act(&mut view, &world, &[Action::CycleView]);
-    assert_eq!(view.style(LibraryPane::Albums), EntryStyle::Artwork);
+    assert_eq!(view.style(LibraryPane::Albums), EntryStyle::Details);
+    act(&mut view, &world, &[Action::CycleView]);
+    assert_eq!(view.style(LibraryPane::Albums), EntryStyle::Text);
+}
+
+#[test]
+fn v_cycles_through_three_styles_with_artwork() {
+    let cache = blocks_cache(Arc::new(FakeArt::default()));
+    let painter = ArtPainter::new(&cache);
+    let world = world();
+    let mut view = LibraryView::default();
+    // Drawn with artwork; keys come without the painter, as they do in the app.
+    let ctx = ViewCtx {
+        art: Some(&painter),
+        ..world.ctx()
+    };
+    draw_with(&mut view, &ctx, 80, 12);
+    let mut styles = Vec::new();
+    for _ in 0..4 {
+        assert_eq!(
+            act(&mut view, &world, &[Action::CycleView]),
+            Handled::Consumed
+        );
+        styles.push(view.style(LibraryPane::Artists));
+    }
+    assert_eq!(
+        styles,
+        [
+            EntryStyle::Text,
+            EntryStyle::Details,
+            EntryStyle::Artwork,
+            EntryStyle::Text
+        ]
+    );
+    // The Tracks pane has no artwork: one line, or two.
+    view.focus = LibraryPane::Tracks;
+    let mut styles = Vec::new();
+    for _ in 0..3 {
+        act(&mut view, &world, &[Action::CycleView]);
+        styles.push(view.style(LibraryPane::Tracks));
+    }
+    assert_eq!(
+        styles,
+        [EntryStyle::Text, EntryStyle::Details, EntryStyle::Text]
+    );
+}
+
+#[test]
+fn snapshot_details_entries() {
+    // Artwork on, but the Artists and Albums panes leave it out.
+    let cache = blocks_cache(Arc::new(FakeArt::default()));
+    let painter = ArtPainter::new(&cache);
+    let world = world();
+    let ctx = ViewCtx {
+        art: Some(&painter),
+        ..world.ctx()
+    };
+    let mut view = LibraryView::default();
+    view.set_style(LibraryPane::Artists, EntryStyle::Details);
+    view.set_style(LibraryPane::Albums, EntryStyle::Details);
+    view.set_style(LibraryPane::Tracks, EntryStyle::Details);
+    let terminal = draw_with(&mut view, &ctx, 80, 12);
+    insta::assert_snapshot!(snapshot::describe(terminal.backend().buffer()));
 }
 
 #[test]
