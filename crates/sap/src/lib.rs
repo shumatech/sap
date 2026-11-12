@@ -13,6 +13,7 @@ mod harness;
 pub mod input;
 pub mod play_paths;
 pub mod run;
+pub mod session;
 
 /// Runs sap with parsed arguments.
 ///
