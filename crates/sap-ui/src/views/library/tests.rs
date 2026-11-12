@@ -230,7 +230,7 @@ fn sixel_frames(world: &World, height: u16) -> Buffer {
 }
 
 #[test]
-fn an_image_entry_cut_off_at_the_bottom_shows_the_placeholder() {
+fn an_image_entry_cut_off_at_the_bottom_shows_its_top() {
     let mut world = world();
     // Album 1 (Led Zeppelin IV) has an image.
     world.library = FakeLibrary::default();
@@ -242,14 +242,18 @@ fn an_image_entry_cut_off_at_the_bottom_shows_the_placeholder() {
     );
     // Rows: the filter row, the top border, *All albums* (3 lines), then the album: the
     // album's art starts at y 5 and is whole in 10 lines, cut off in 7.
-    let art_x = {
-        let whole = sixel_frames(&world, 10);
-        (0..whole.area.width)
-            .find(|&x| whole[(x, 5)].symbol().starts_with('\x1b'))
-            .expect("the image, whole")
-    };
+    let whole = sixel_frames(&world, 10);
+    let art_x = (0..whole.area.width)
+        .find(|&x| whole[(x, 5)].symbol().starts_with('\x1b'))
+        .expect("the image, whole");
     let cut = sixel_frames(&world, 7);
-    assert_eq!(cut[(art_x, 5)].symbol(), "░", "the placeholder, cut off");
+    let top = cut[(art_x, 5)].symbol();
+    assert!(top.starts_with('\x1b'), "an image, cut off: {top:?}");
+    assert_ne!(
+        top,
+        whole[(art_x, 5)].symbol(),
+        "its top rows, not the whole"
+    );
 }
 
 #[test]

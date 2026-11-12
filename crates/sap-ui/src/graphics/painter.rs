@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::fmt;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Widget};
@@ -69,48 +69,58 @@ impl<'a> ArtPainter<'a> {
     /// Draws `art` into `area`, which should be [`ArtPainter::cols`] wide for its height.
     ///
     /// Artwork is requested at the size of `area` even when only part of it is on the buffer.
-    /// Text art cut off at the right or bottom draws the part that shows; images can only be drawn
-    /// whole, so a cut-off image shows the placeholder. Until it's ready, `area` keeps what it
-    /// showed in the last frame.
+    /// Artwork cut off at the bottom draws its top part: text art clips, and an image is encoded
+    /// again as its top rows. An image cut off at the top or right shows the placeholder. Until
+    /// it's ready, `area` keeps what it showed in the last frame.
     pub fn draw(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
-        self.paint(area, buf, art, false, area);
+        self.paint(area, buf, art, area.intersection(buf.area), area);
     }
 
     /// Like [`ArtPainter::draw`], for artwork that's only partly shown although `buf` holds all
-    /// of `area` (a list row cut off at the bottom, drawn whole elsewhere and then copied, `buf`'s
-    /// top left going `at`): text art draws, and an image shows the placeholder.
-    pub fn draw_cut_off(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, at: Position) {
+    /// of `area`: a list row cut off at the bottom, drawn whole elsewhere and then copied, `buf`'s
+    /// top left going to `clip`'s, of which only `clip` shows.
+    pub fn draw_cut_off(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, clip: Rect) {
+        let shows = Rect {
+            x: buf.area.x,
+            y: buf.area.y,
+            width: clip.width,
+            height: clip.height,
+        };
         let slot = Rect {
-            x: at.x + area.x - buf.area.x,
-            y: at.y + area.y - buf.area.y,
+            x: clip.x + area.x - buf.area.x,
+            y: clip.y + area.y - buf.area.y,
             ..area
         };
-        self.paint(area, buf, art, true, slot);
+        self.paint(area, buf, art, area.intersection(shows), slot);
     }
 
-    fn paint(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, cut_off: bool, slot: Rect) {
-        let visible = area.intersection(buf.area);
+    /// Draws `art` into the `visible` part of `area`, `slot` being where `area` is on the screen.
+    fn paint(&self, area: Rect, buf: &mut Buffer, art: &ArtKey, visible: Rect, slot: Rect) {
         if visible.is_empty() {
             return;
         }
         match self.cache.artwork() {
             None => {}
             Some(Artwork::Ascii) => self.frame(visible, buf),
-            Some(_) => {
-                let request = ArtRequest {
-                    art: art.clone(),
-                    cols: area.width,
-                    rows: area.height,
-                };
+            Some(artwork) => {
+                let mut request = ArtRequest::new(art.clone(), area.width, area.height);
+                // An image can't be drawn in part, so the part that shows is encoded on its own.
+                if matches!(artwork, Artwork::Image(_)) && cut_at_bottom(area, visible) {
+                    request.shown = visible.height;
+                }
                 match self.cache.lookup(&request) {
                     Lookup::Ready(encoded) => {
                         self.cache.hold(slot, &request);
-                        self.encoded(encoded, area, visible, buf, cut_off);
+                        self.encoded(encoded, area, visible, buf);
                     }
                     Lookup::Pending => {
-                        if let Some((held, encoded)) = self.cache.held(slot) {
+                        // What the slot showed, if it's the same part: another album's whole
+                        // image can't stand in for this one's top rows.
+                        if let Some((held, encoded)) = self.cache.held(slot)
+                            && held.shown == request.shown
+                        {
                             self.cache.hold(slot, held);
-                            self.encoded(encoded, area, visible, buf, cut_off);
+                            self.encoded(encoded, area, visible, buf);
                         }
                     }
                     Lookup::Failed => self.frame(visible, buf),
@@ -120,19 +130,14 @@ impl<'a> ArtPainter<'a> {
         }
     }
 
-    /// Draws encoded artwork: an image only whole, text art from its top left.
-    fn encoded(
-        &self,
-        encoded: &EncodedArt,
-        area: Rect,
-        visible: Rect,
-        buf: &mut Buffer,
-        cut_off: bool,
-    ) {
-        let whole = visible == area && !cut_off;
+    /// Draws encoded artwork into the `visible` part of `area`: an image whole or cut at the
+    /// bottom (encoded as the part that shows), text art from its top left.
+    fn encoded(&self, encoded: &EncodedArt, area: Rect, visible: Rect, buf: &mut Buffer) {
         let top_left = visible.x == area.x && visible.y == area.y;
         match encoded {
-            EncodedArt::Image(protocol) if whole => Image::new(protocol).render(area, buf),
+            EncodedArt::Image(protocol) if visible == area || cut_at_bottom(area, visible) => {
+                Image::new(protocol).render(visible, buf);
+            }
             EncodedArt::Text(text) if top_left => text.render(visible, buf),
             EncodedArt::Image(_) | EncodedArt::Text(_) => self.placeholder(visible, buf),
         }
@@ -144,7 +149,7 @@ impl<'a> ArtPainter<'a> {
         self.used.into_inner()
     }
 
-    /// A light fill, for artwork that can't be drawn where only part of it shows.
+    /// A light fill, for an image cut off at the top or right, which can't be drawn.
     fn placeholder(&self, area: Rect, buf: &mut Buffer) {
         for position in area.positions() {
             buf[position].set_symbol("░").set_style(self.placeholder);
@@ -172,6 +177,14 @@ impl<'a> ArtPainter<'a> {
             Line::styled("♪♫", self.placeholder).render(note, buf);
         }
     }
+}
+
+/// Whether only the bottom of `area` is cut off, leaving `visible`.
+fn cut_at_bottom(area: Rect, visible: Rect) -> bool {
+    visible.x == area.x
+        && visible.y == area.y
+        && visible.width == area.width
+        && visible.height < area.height
 }
 
 #[cfg(test)]
@@ -326,47 +339,94 @@ mod tests {
     }
 
     #[test]
-    fn cut_off_art() {
+    fn cut_off_text_art() {
         let mut cache = blocks_cache(Arc::new(FakeArt::default()));
         let art = ArtKey::Album(AlbumId(1));
         let area = Rect::new(1, 1, 8, 4);
-        cache.update([ArtRequest {
-            art: art.clone(),
-            cols: 8,
-            rows: 4,
-        }]);
+        cache.update([ArtRequest::new(art.clone(), 8, 4)]);
         cache.poll();
+        let red = Color::Rgb(RED[0], RED[1], RED[2]);
         // Cut off at the bottom: the visible part of the text art.
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 3));
         ArtPainter::new(&cache).draw(area, &mut buf, &art);
-        assert_eq!(buf[(1, 2)].bg, Color::Rgb(RED[0], RED[1], RED[2]));
+        assert_eq!(buf[(1, 2)].bg, red);
         // Cut off at the top: the placeholder.
         let mut buf = Buffer::empty(Rect::new(0, 2, 10, 3));
         ArtPainter::new(&cache).draw(area, &mut buf, &art);
         assert_eq!(buf[(1, 2)].symbol(), "░");
-        // Said to be cut off, text art still draws.
+        // Said to be cut off, the part that shows.
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 6));
-        ArtPainter::new(&cache).draw_cut_off(area, &mut buf, &art, Position::ORIGIN);
-        assert_eq!(buf[(1, 1)].bg, Color::Rgb(RED[0], RED[1], RED[2]));
+        let painter = ArtPainter::new(&cache);
+        painter.draw_cut_off(area, &mut buf, &art, Rect::new(0, 0, 10, 3));
+        assert_eq!((buf[(1, 2)].bg, buf[(1, 3)].bg), (red, Color::Reset));
+        // Text art is clipped, so it's the whole that's asked for.
+        assert_eq!(painter.into_used(), [ArtRequest::new(art, 8, 4)]);
+    }
+
+    /// The size in cells of the image `request` is ready with.
+    fn image_size(cache: &ArtworkCache, request: &ArtRequest) -> (u16, u16) {
+        match cache.lookup(request) {
+            Lookup::Ready(EncodedArt::Image(protocol)) => {
+                let size = protocol.size();
+                (size.width, size.height)
+            }
+            _ => panic!("{request:?} isn't a ready image"),
+        }
     }
 
     #[test]
-    fn a_cut_off_image_is_the_placeholder() {
+    fn an_image_cut_off_at_the_bottom_draws_its_top() {
         let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
         cache.configure(Some(Artwork::Image(ImageProtocol::Sixel)), &caps());
         let art = ArtKey::Album(AlbumId(1));
         let area = Rect::new(0, 0, 8, 4);
-        cache.update([ArtRequest {
-            art: art.clone(),
-            cols: 8,
-            rows: 4,
-        }]);
+        let whole = ArtRequest::new(art.clone(), 8, 4);
+        cache.update([whole.clone()]);
         cache.poll();
         let mut buf = Buffer::empty(area);
-        ArtPainter::new(&cache).draw(area, &mut buf, &art);
+        let painter = ArtPainter::new(&cache);
+        painter.draw(area, &mut buf, &art);
         assert!(buf[(0, 0)].symbol().starts_with('\x1b'), "the sixel image");
-        let mut buf = Buffer::empty(area);
-        ArtPainter::new(&cache).draw_cut_off(area, &mut buf, &art, Position::ORIGIN);
-        assert_eq!(rows(&buf)[0], "░░░░░░░░");
+        cache.update(painter.into_used());
+
+        // Two of its four rows show: the top two rows are encoded on their own.
+        let top = ArtRequest {
+            shown: 2,
+            ..whole.clone()
+        };
+        let cut = |cache: &ArtworkCache| {
+            let mut buf = Buffer::empty(area);
+            let painter = ArtPainter::new(cache);
+            painter.draw_cut_off(area, &mut buf, &art, Rect::new(0, 0, 8, 2));
+            (buf, painter.into_used())
+        };
+        let (pending, used) = cut(&cache);
+        assert_eq!(
+            pending,
+            Buffer::empty(area),
+            "the whole image can't stand in for its top"
+        );
+        assert_eq!(used, std::slice::from_ref(&top));
+        cache.update(used);
+        cache.poll();
+        let (ready, _) = cut(&cache);
+        assert!(
+            ready[(0, 0)].symbol().starts_with('\x1b'),
+            "the top's image"
+        );
+        assert_ne!(ready[(0, 0)].symbol(), buf[(0, 0)].symbol());
+        assert_eq!(
+            (image_size(&cache, &whole), image_size(&cache, &top)),
+            ((8, 4), (8, 2))
+        );
+
+        // Cut off by the buffer, the same.
+        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 2));
+        ArtPainter::new(&cache).draw(area, &mut buf, &art);
+        assert_eq!(buf[(0, 0)].symbol(), ready[(0, 0)].symbol());
+        // Cut off at the top, it can't be drawn.
+        let mut buf = Buffer::empty(Rect::new(0, 2, 8, 2));
+        ArtPainter::new(&cache).draw(area, &mut buf, &art);
+        assert_eq!(buf[(0, 2)].symbol(), "░");
     }
 }

@@ -72,8 +72,8 @@ const KITTY_DELETE_ALL: &str = "\x1b_Ga=d,d=A,q=2\x1b\\";
 /// The same, wrapped for tmux passthrough.
 const KITTY_DELETE_ALL_TMUX: &str = "\x1bPtmux;\x1b\x1b_Ga=d,d=A,q=2\x1b\x1b\\\x1b\\";
 
-/// Which artwork, at what size in cells. The mode and cell size are the cache's own: changing
-/// them clears it.
+/// Which artwork, at what size in cells, and how much of it shows. The mode and cell size are
+/// the cache's own: changing them clears it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ArtRequest {
     /// The artwork.
@@ -82,7 +82,31 @@ pub struct ArtRequest {
     pub cols: u16,
     /// Height in cells.
     pub rows: u16,
+    /// The rows from the top that are encoded: all of them, or fewer for an image cut off at the
+    /// bottom, which can't be drawn in part.
+    pub shown: u16,
 }
+
+impl ArtRequest {
+    /// The whole of `art` at `cols` × `rows` cells.
+    #[must_use]
+    pub const fn new(art: ArtKey, cols: u16, rows: u16) -> Self {
+        Self {
+            art,
+            cols,
+            rows,
+            shown: rows,
+        }
+    }
+
+    /// The encoding's size and part, with what it shows.
+    const fn picture(&self, content: Content) -> Picture {
+        (content, self.cols, self.rows, self.shown)
+    }
+}
+
+/// A picture's encoding by what it shows, its size in cells and the rows of it encoded.
+type Picture = (Content, u16, u16, u16);
 
 /// What artwork shows: a decoded image, by a hash of its bytes, or a built-in image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -126,7 +150,7 @@ struct Worker {
     decoded: LruCache<u64, Arc<DynamicImage>>,
     /// Encoded images by content and size, for the generation they were made in: a kitty
     /// image sent on one screen isn't on the other.
-    encoded: LruCache<(Content, u16, u16), Arc<EncodedArt>>,
+    encoded: LruCache<Picture, Arc<EncodedArt>>,
     generation: u64,
     library: u64,
 }
@@ -152,13 +176,13 @@ impl Worker {
             self.library = job.library;
             self.forget_library();
         }
-        let ArtRequest { art, cols, rows } = &job.request;
-        let content = self.content(art);
-        let key = (content, *cols, *rows);
+        let request = &job.request;
+        let content = self.content(&request.art);
+        let key = request.picture(content);
         let result = if let Some(encoded) = self.encoded.get(&key) {
             Ok(Arc::clone(encoded))
         } else {
-            let (width, height) = job.encoder.pixels(*cols, *rows);
+            let (width, height) = job.encoder.pixels(request.cols, request.rows);
             let image = match content {
                 Content::Image(hash) => self
                     .decoded
@@ -166,8 +190,15 @@ impl Worker {
                     .map(|image| fit(image, width, height)),
                 Content::Generic(_) => None,
             };
-            let image = image.unwrap_or_else(|| generic_image(generic_kind(art), width, height));
-            let encoded = job.encoder.encode(image, *cols, *rows).map(Arc::new);
+            let mut image =
+                image.unwrap_or_else(|| generic_image(generic_kind(&request.art), width, height));
+            let shown = request.shown.min(request.rows);
+            if shown < request.rows {
+                // The top of the whole picture, not the picture squeezed into fewer rows.
+                let (_, part) = job.encoder.pixels(request.cols, shown);
+                image = image.crop_imm(0, 0, width, part);
+            }
+            let encoded = job.encoder.encode(image, request.cols, shown).map(Arc::new);
             if let Ok(encoded) = &encoded {
                 self.encoded.put(key, Arc::clone(encoded));
             }
@@ -279,7 +310,7 @@ pub struct ArtworkCache {
     encoder: Option<Arc<Encoder>>,
     /// What each request shows, and the encoding of each picture at each size.
     shows: LruCache<ArtRequest, Content>,
-    pictures: LruCache<(Content, u16, u16), Arc<EncodedArt>>,
+    pictures: LruCache<Picture, Arc<EncodedArt>>,
     pending: HashSet<ArtRequest>,
     failed: HashSet<ArtRequest>,
     /// Ready (or pending) artwork to load again, since the library changed. It's drawn until
@@ -399,7 +430,7 @@ impl ArtworkCache {
     fn ready_art(&self, request: &ArtRequest) -> Option<&EncodedArt> {
         let content = *self.shows.peek(request)?;
         self.pictures
-            .peek(&(content, request.cols, request.rows))
+            .peek(&request.picture(content))
             .map(AsRef::as_ref)
     }
 
@@ -408,9 +439,7 @@ impl ArtworkCache {
         let Some(&content) = self.shows.get(request) else {
             return false;
         };
-        self.pictures
-            .get(&(content, request.cols, request.rows))
-            .is_some()
+        self.pictures.get(&request.picture(content)).is_some()
     }
 
     /// What `slot` showed in the last frame, if it's still ready.
@@ -432,7 +461,7 @@ impl ArtworkCache {
             return;
         };
         for request in used {
-            if request.cols == 0 || request.rows == 0 {
+            if request.cols == 0 || request.rows == 0 || request.shown == 0 {
                 continue;
             }
             let current = self.touch(&request) && !self.stale.contains(&request);
@@ -470,7 +499,7 @@ impl ArtworkCache {
             self.pending.remove(&done.request);
             match done.result {
                 Ok(art) => {
-                    let picture = (done.content, done.request.cols, done.request.rows);
+                    let picture = done.request.picture(done.content);
                     // The encoding the cache has, if any: the same picture, already sent.
                     if self.pictures.get(&picture).is_none() {
                         self.pictures.put(picture, art);
@@ -636,11 +665,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn request(art: ArtKey) -> ArtRequest {
-        ArtRequest {
-            art,
-            cols: 8,
-            rows: 4,
-        }
+        ArtRequest::new(art, 8, 4)
     }
 
     fn ready_text(cache: &ArtworkCache, request: &ArtRequest) -> TextArt {
@@ -731,11 +756,7 @@ pub(crate) mod tests {
         ));
         // Each is loaded once, to compare, and not again at another size.
         assert_eq!(provider.loads.load(Ordering::Relaxed), 4);
-        cache.update([ArtRequest {
-            cols: 16,
-            rows: 8,
-            ..red
-        }]);
+        cache.update([ArtRequest::new(red.art.clone(), 16, 8)]);
         cache.poll();
         assert_eq!(provider.loads.load(Ordering::Relaxed), 4);
     }
@@ -854,21 +875,9 @@ pub(crate) mod tests {
         let mut cache = blocks_cache(Arc::clone(&provider));
         let art = ArtKey::Album(AlbumId(1));
         cache.update([
-            ArtRequest {
-                art: art.clone(),
-                cols: 8,
-                rows: 4,
-            },
-            ArtRequest {
-                art: art.clone(),
-                cols: 16,
-                rows: 8,
-            },
-            ArtRequest {
-                art,
-                cols: 6,
-                rows: 3,
-            },
+            ArtRequest::new(art.clone(), 8, 4),
+            ArtRequest::new(art.clone(), 16, 8),
+            ArtRequest::new(art, 6, 3),
         ]);
         cache.poll();
         assert_eq!(cache.len(), 3);
@@ -918,10 +927,7 @@ pub(crate) mod tests {
         // More pictures than the worker keeps encoded push the built-in image out of its own.
         for cols in 1..=ENCODED_CAPACITY {
             let cols = u16::try_from(cols).unwrap();
-            cache.update([ArtRequest {
-                cols,
-                ..request(ArtKey::Album(AlbumId(1)))
-            }]);
+            cache.update([ArtRequest::new(ArtKey::Album(AlbumId(1)), cols, 4)]);
         }
         cache.poll();
         // Another album without art: the worker encodes the built-in image again, but the
@@ -937,11 +943,8 @@ pub(crate) mod tests {
         let mut cache = blocks_cache(Arc::new(FakeArt::default()));
         cache.set_capacity(2);
         // Pictures are counted, so these are one picture at three sizes.
-        let [a, b, c] = [(8, 4), (6, 3), (16, 8)].map(|(cols, rows)| ArtRequest {
-            art: ArtKey::Album(AlbumId(1)),
-            cols,
-            rows,
-        });
+        let [a, b, c] = [(8, 4), (6, 3), (16, 8)]
+            .map(|(cols, rows)| ArtRequest::new(ArtKey::Album(AlbumId(1)), cols, rows));
         cache.update([a.clone(), b.clone()]);
         cache.poll();
         // Drawing `a` again makes `b` the oldest.
@@ -993,11 +996,7 @@ pub(crate) mod tests {
         assert_eq!(provider.loads.load(Ordering::Relaxed), 0);
         // Empty areas aren't requested either.
         cache.configure(Some(Artwork::Blocks), &caps());
-        cache.update([ArtRequest {
-            art: ArtKey::Album(AlbumId(1)),
-            cols: 0,
-            rows: 4,
-        }]);
+        cache.update([ArtRequest::new(ArtKey::Album(AlbumId(1)), 0, 4)]);
         assert_eq!(cache.pending(), 0);
     }
 

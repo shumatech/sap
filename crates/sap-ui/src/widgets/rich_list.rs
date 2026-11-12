@@ -13,7 +13,7 @@
 use std::ops::Range;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::widgets::StatefulWidget;
 
@@ -36,9 +36,10 @@ pub struct RowContext<'a> {
     pub highlights: &'a [u32],
     /// Artwork, while drawing a frame that has it.
     pub art: Option<&'a ArtPainter<'a>>,
-    /// Where the row goes when it's cut off at the bottom of the list: it's drawn whole into a
-    /// buffer of its own and copied there, so artwork draws with [`ArtPainter::draw_cut_off`].
-    pub cut_off: Option<Position>,
+    /// The part of the row that shows when it's cut off at the bottom of the list: it's drawn
+    /// whole into a buffer of its own and copied there, so artwork draws with
+    /// [`ArtPainter::draw_cut_off`].
+    pub cut_off: Option<Rect>,
 }
 
 impl RowContext<'_> {
@@ -46,7 +47,7 @@ impl RowContext<'_> {
     pub fn draw_art(&self, area: Rect, buf: &mut Buffer, art: &ArtKey) {
         if let Some(painter) = self.art {
             match self.cut_off {
-                Some(at) => painter.draw_cut_off(area, buf, art, at),
+                Some(clip) => painter.draw_cut_off(area, buf, art, clip),
                 None => painter.draw(area, buf, art),
             }
         }
@@ -337,7 +338,7 @@ impl<'a, T: ListRow> RichList<'a, T> {
         }
         // Cut off at the bottom: draw it whole elsewhere and copy the part that shows.
         let mut scratch = Buffer::empty(Rect { x: 0, y: 0, ..area });
-        context.cut_off = Some(Position::new(area.x, area.y));
+        context.cut_off = Some(clip);
         row.render(scratch.area, &mut scratch, &context);
         for dy in 0..clip.height {
             for dx in 0..clip.width {
