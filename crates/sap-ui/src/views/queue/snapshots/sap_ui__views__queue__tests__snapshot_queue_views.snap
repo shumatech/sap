@@ -39,8 +39,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 g: fg Red
 
 Full: two lines (96x10)
@@ -68,8 +68,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 Full: empty (60x4)
 │┏ Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -121,8 +121,8 @@ a: fg Cyan, bold
 b: dim
 c: fg Cyan
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 g: fg Red
 
 Minimal: two lines (96x10)
@@ -150,8 +150,8 @@ a: fg Cyan, bold
 b: dim
 c: fg Cyan
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 Minimal: empty (60x4)
 │ Queue                                                      │
@@ -188,8 +188,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 one line (89x9)
 │┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -214,8 +214,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 one line (72x9)
 │┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -240,8 +240,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 one line (71x9)
 │┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -266,8 +266,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 one line (60x9)
 │┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━┓│
@@ -292,8 +292,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 one line (59x9)
 │┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━┓│
@@ -318,8 +318,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 two lines, narrow (40x9)
 │┏ Queue · 12 tracks · 1h 01m · 56:00… ━┓│
@@ -343,6 +343,6 @@ two lines, narrow (40x9)
 a: fg Cyan
 b: fg Cyan, bold
 c: fg Cyan, dim
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
 f: dim

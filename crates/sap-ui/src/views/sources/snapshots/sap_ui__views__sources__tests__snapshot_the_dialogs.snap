@@ -121,6 +121,6 @@ refused
 a: fg Cyan
 b: fg Cyan, bold
 c: dim
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
 f: fg Red

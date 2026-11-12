@@ -19,8 +19,8 @@ default: focused, 3-line rows
 │................│
 a: dim
 b: fg Cyan
-c: fg Cyan, reversed
-d: fg Cyan, dim, reversed
+c: fg Black, bg Cyan
+d: fg Black, bg Cyan, dim
 default: unfocused
 │ Entry 1        │
 │ detail 1       │
@@ -53,7 +53,7 @@ default: marked rows 3–5, cursor on 4
 │abbbbbbbbbbbbbbb│
 │aaaaaaaaaaaaaaaa│
 a: fg Cyan
-b: fg Cyan, reversed
+b: fg Black, bg Cyan
 mono: focused, 3-line rows
 │ Entry 1        │
 │ detail 1       │
@@ -66,13 +66,12 @@ mono: focused, 3-line rows
 │.aaaaaaaa.......│
 │.aaaaaaaa.......│
 │bccccccccccccccc│
-│bddddddddccccccc│
-│bddddddddccccccc│
+│bccccccccccccccc│
+│bccccccccccccccc│
 │................│
 a: dim
 b: bold
 c: reversed
-d: dim, reversed
 mono: unfocused
 │ Entry 1        │
 │ detail 1       │
@@ -125,8 +124,8 @@ pinned, scrolled to the end
 │................│
 a: dim
 b: fg Cyan
-c: fg Cyan, reversed
-d: fg Cyan, dim, reversed
+c: fg Black, bg Cyan
+d: fg Black, bg Cyan, dim
 the last row cut off
 │▌Entry 0        │
 │▌detail 1       │
@@ -139,8 +138,8 @@ the last row cut off
 │................│
 │.dddddddd.......│
 a: fg Cyan
-b: fg Cyan, reversed
-c: fg Cyan, dim, reversed
+b: fg Black, bg Cyan
+c: fg Black, bg Cyan, dim
 d: dim
 narrow
 │▌Ent│
@@ -150,8 +149,8 @@ narrow
 │accc│
 │accc│
 a: fg Cyan
-b: fg Cyan, reversed
-c: fg Cyan, dim, reversed
+b: fg Black, bg Cyan
+c: fg Black, bg Cyan, dim
 empty
 │        │
 │        │

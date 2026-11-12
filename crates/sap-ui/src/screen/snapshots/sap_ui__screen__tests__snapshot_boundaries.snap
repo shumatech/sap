@@ -39,8 +39,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 g: fg #2A2A30, bg #2A2A30
 h: fg #2B2B31, bg #2A2A30
 i: fg #3E3E47, bg #2A2A30
@@ -101,8 +101,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 g: fg #2A2A30, bg #2A2A30
 h: fg #38383F, bg #2A2A30
 i: fg #2A2A30, bg #34343B
@@ -143,8 +143,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 g: fg #2A2A30, bg #2A2A30
 h: fg #38383F, bg #2A2A30
 i: fg #2A2A30, bg #34343B
@@ -247,8 +247,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 g: fg #2A2A30, bg #2A2A30
 h: fg #38383F, bg #2A2A30
 i: fg #2A2A30, bg #34343B

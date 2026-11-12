@@ -25,8 +25,8 @@ a: dim
 b: fg Cyan
 c: fg Cyan, bold
 d: bold, dim
-e: fg Cyan, underlined, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, underlined
+f: fg Black, bg Cyan
 g: bold
 h: fg Cyan, dim
 i: fg Yellow, underlined
@@ -55,8 +55,8 @@ a: dim
 b: fg Cyan, bold
 c: fg Yellow, bold
 d: fg Cyan
-e: fg Cyan, underlined, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, underlined
+f: fg Black, bg Cyan
 g: bold
 h: fg Cyan, dim
 i: fg Yellow, underlined

@@ -49,9 +49,9 @@ c: fg Cyan
 d: fg Cyan, bold
 e: bold
 f: fg Cyan, dim
-g: fg Cyan, bold, reversed
-h: fg Cyan, reversed
-i: fg Cyan, dim, reversed
+g: fg Black, bg Cyan, bold
+h: fg Black, bg Cyan
+i: fg Black, bg Cyan, dim
 
 Full: text style
 │ Filter ▏                                                                             all 21 tracks │
@@ -83,7 +83,7 @@ b: fg Cyan
 c: fg Cyan, bold
 d: bold, dim
 e: fg Cyan, dim
-f: fg Cyan, reversed
+f: fg Black, bg Cyan
 
 Full: all albums
 │ Filter ▏                                                                             all 21 tracks │
@@ -118,8 +118,8 @@ a: dim
 b: bold, dim
 c: fg Cyan
 d: fg Cyan, bold
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 Minimal: artwork style
 │ Filter ▏                                                                             all 21 tracks │
@@ -167,9 +167,9 @@ b: fg Cyan, bold
 c: bold
 d: fg Cyan
 e: fg Cyan, dim
-f: fg Cyan, bold, reversed
-g: fg Cyan, reversed
-h: fg Cyan, dim, reversed
+f: fg Black, bg Cyan, bold
+g: fg Black, bg Cyan
+h: fg Black, bg Cyan, dim
 
 Minimal: text style
 │ Filter ▏                                                                             all 21 tracks │
@@ -200,7 +200,7 @@ a: dim
 b: fg Cyan, bold
 c: fg Cyan
 d: fg Cyan, dim
-e: fg Cyan, reversed
+e: fg Black, bg Cyan
 
 Minimal: all albums
 │ Filter ▏                                                                             all 21 tracks │
@@ -234,5 +234,5 @@ Minimal: all albums
 a: dim
 b: fg Cyan, bold
 c: fg Cyan
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim

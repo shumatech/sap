@@ -18,8 +18,8 @@ a: dim
 b: bold, dim
 c: fg Cyan
 d: fg Cyan, bold
-e: fg Cyan, dim, reversed
-f: fg Cyan, reversed
-g: fg Cyan, underlined, reversed
+e: fg Black, bg Cyan, dim
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, underlined
 h: fg Cyan, dim
 i: fg Yellow, bold

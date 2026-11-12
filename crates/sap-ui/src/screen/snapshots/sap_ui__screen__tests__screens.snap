@@ -76,8 +76,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 full screen, sources, expanded
 │ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
 │┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -115,8 +115,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 full screen, minimal borders
 │ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
 │ Sources                                         1/1 · listed in priority order │
@@ -154,8 +154,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 inline
 │ Tom Sawyer                                                    ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures                                                       │

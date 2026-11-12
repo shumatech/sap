@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::widgets::StatefulWidget;
 
 use sap_core::model::ArtKey;
@@ -348,6 +348,17 @@ impl<'a, T: ListRow> RichList<'a, T> {
     }
 }
 
+/// `style` as drawn over a row. A reversed style takes dim off: terminals dim a cell's text
+/// before reversing it, so a dim word would show on a darker background than the rest of the row
+/// in some terminals and not in others.
+fn over_row(style: Style) -> Style {
+    if style.add_modifier.contains(Modifier::REVERSED) {
+        style.remove_modifier(Modifier::DIM)
+    } else {
+        style
+    }
+}
+
 impl<T: ListRow> StatefulWidget for RichList<'_, T> {
     type State = ListState;
 
@@ -384,7 +395,7 @@ impl<T: ListRow> StatefulWidget for RichList<'_, T> {
                     width: clip.width - art,
                     ..clip
                 };
-                buf.set_style(text, self.theme.style(key));
+                buf.set_style(text, over_row(self.theme.style(key)));
             }
             if style.is_none() {
                 continue;

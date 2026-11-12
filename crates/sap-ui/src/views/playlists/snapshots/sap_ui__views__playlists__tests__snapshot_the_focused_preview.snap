@@ -23,8 +23,8 @@ a: dim
 b: bold, dim
 c: fg Cyan
 d: fg Cyan, bold
-e: fg Cyan, dim, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, dim
+f: fg Black, bg Cyan
 g: fg Red
 h: fg Cyan, dim
 
@@ -48,6 +48,6 @@ narrow
 a: fg Cyan
 b: fg Cyan, bold
 c: dim
-d: fg Cyan, dim, reversed
-e: fg Cyan, reversed
+d: fg Black, bg Cyan, dim
+e: fg Black, bg Cyan
 f: fg Red

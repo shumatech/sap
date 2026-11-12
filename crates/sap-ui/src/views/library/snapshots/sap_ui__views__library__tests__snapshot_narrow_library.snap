@@ -28,7 +28,7 @@ b: fg Cyan
 c: fg Cyan, bold
 d: bold, dim
 e: fg Cyan, dim
-f: fg Cyan, reversed
+f: fg Black, bg Cyan
 
 59 columns, Artists focused, Full borders
 │ Filter ▏                                    all 21 tracks │
@@ -55,9 +55,9 @@ a: dim
 b: fg Cyan
 c: fg Cyan, bold
 d: bold
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
-g: fg Cyan, dim, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, dim
 
 59 columns, Albums focused, Full borders
 │ Filter ▏                                    all 21 tracks │
@@ -84,9 +84,9 @@ a: dim
 b: fg Cyan
 c: fg Cyan, bold
 d: bold
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
-g: fg Cyan, dim, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, dim
 
 59 columns, Tracks focused, Full borders
 │ Filter ▏                                    all 21 tracks │
@@ -112,8 +112,8 @@ g: fg Cyan, dim, reversed
 a: dim
 b: fg Cyan
 c: fg Cyan, bold
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
 
 59 columns, Tracks focused, Minimal borders
 │ Filter ▏                                    all 21 tracks │
@@ -139,5 +139,5 @@ e: fg Cyan, dim, reversed
 a: dim
 b: fg Cyan, bold
 c: fg Cyan
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim

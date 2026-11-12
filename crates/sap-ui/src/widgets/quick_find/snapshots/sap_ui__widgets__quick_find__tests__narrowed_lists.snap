@@ -21,8 +21,8 @@ default: /fl▏ 7 of 9
 │..........................│
 a: fg Yellow, underlined
 b: fg Cyan
-c: fg Cyan, underlined, reversed
-d: fg Cyan, reversed
+c: fg Black, bg Cyan, underlined
+d: fg Black, bg Cyan
 mono: /fl▏ 7 of 9
 │ Fleet Foxes              │
 │▌Fleetwood Mac            │

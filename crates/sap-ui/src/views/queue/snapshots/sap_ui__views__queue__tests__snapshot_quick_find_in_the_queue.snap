@@ -22,9 +22,9 @@ typing
 a: fg Cyan
 b: fg Cyan, bold
 c: dim
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
-f: fg Cyan, underlined, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
+f: fg Black, bg Cyan, underlined
 g: fg Yellow, underlined
 h: fg Red
 i: fg Yellow, dim, underlined
@@ -51,9 +51,9 @@ a: fg Cyan, bold
 b: fg Yellow, bold
 c: dim
 d: fg Cyan
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
-g: fg Cyan, underlined, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
+g: fg Black, bg Cyan, underlined
 h: fg Yellow, underlined
 i: fg Red
 j: fg Yellow, dim, underlined

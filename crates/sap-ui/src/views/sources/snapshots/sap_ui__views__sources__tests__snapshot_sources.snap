@@ -29,8 +29,8 @@ sources
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan
 b: fg Cyan, bold
-c: fg Cyan, reversed
-d: fg Cyan, dim, reversed
+c: fg Black, bg Cyan
+d: fg Black, bg Cyan, dim
 e: dim
 f: fg Red
 
@@ -51,6 +51,6 @@ first run
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan
 b: fg Cyan, bold
-c: fg Cyan, reversed
-d: fg Cyan, dim, reversed
+c: fg Black, bg Cyan
+d: fg Black, bg Cyan, dim
 e: dim

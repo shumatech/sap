@@ -43,8 +43,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 g: fg Red
 
 named
@@ -88,8 +88,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 g: fg Red
 
 updating
@@ -133,6 +133,6 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: fg Cyan, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 g: fg Red

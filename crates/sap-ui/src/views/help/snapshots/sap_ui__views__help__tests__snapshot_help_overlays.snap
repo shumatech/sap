@@ -26,7 +26,7 @@ the queue's keys, then the lists' and the global ones
 │....a...........................................................cccccccccc.a....│
 │....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
 │....a..ddddd...............................................................a....│
-│....aeeeefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea....│
+│....aefffgfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa....│
 │....a....bbbbbb............................................................a....│
 │....a....bbbbbb............................................................a....│
 │....a....bbbbbb............................................................a....│
@@ -43,8 +43,9 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: bold
-e: fg Cyan, reversed
-f: fg Cyan, bold, reversed
+e: fg Cyan, bg Cyan
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, bold
 searching
 │                                                                                │
 │    ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
@@ -63,7 +64,7 @@ searching
 │....a...........................................................cccccccccc.a....│
 │....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
 │....a..ddddd...............................................................a....│
-│....aeeeeffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea....│
+│....aefffggggggffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa....│
 │....a....bbbbbb............................................................a....│
 │....a....bbbbbb............................................................a....│
 │....a......................................................................a....│
@@ -74,8 +75,9 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: bold
-e: fg Cyan, reversed
-f: fg Cyan, bold, reversed
+e: fg Cyan, bg Cyan
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, bold
 nothing matches
 │                                                                                │
 │    ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │

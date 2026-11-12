@@ -123,3 +123,41 @@ fn editing_keys_edit_the_search() {
     assert_eq!(overlay.handle(Action::CycleRepeat, &ctx), Handled::Ignored);
     assert_eq!(overlay.under(), KeyContext::Library);
 }
+
+/// `help.key`'s color is often the selection's background, so on the cursor's row the keys take
+/// the row's colors.
+#[test]
+fn the_cursor_rows_keys_show_in_every_theme() {
+    for name in crate::theme::builtin_names() {
+        let mut world = World::new();
+        world.theme = crate::theme::Theme::builtin(name).unwrap();
+        let mut overlay = HelpOverlay::new(KeyContext::Queue, &world.ctx());
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        terminal
+            .draw(|frame| overlay.render(frame, frame.area(), &world.ctx()))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let area = buf.area;
+        let (x, row) = (0..area.height)
+            .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+            .find(|&at| buf[at].symbol() == "▌")
+            .expect("a cursor row");
+        let selected = world.theme.style(StyleKey::ListSelected);
+        // The first key's cell, after the gutter's margin.
+        let key = &buf[(x + 4, row)];
+        assert_ne!(key.symbol(), " ", "{name}");
+        assert!(key.modifier.contains(Modifier::BOLD), "{name}");
+        if let Some(bg) = selected.bg {
+            assert_eq!(key.bg, bg, "{name}");
+            assert_ne!(
+                key.fg, bg,
+                "{name}: the key's text is the background's color"
+            );
+        }
+        assert_eq!(
+            key.fg,
+            selected.fg.unwrap_or(ratatui::style::Color::Reset),
+            "{name}"
+        );
+    }
+}

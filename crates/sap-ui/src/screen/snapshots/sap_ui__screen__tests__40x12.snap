@@ -31,8 +31,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 inline, Compact
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │
@@ -77,8 +77,8 @@ a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Cyan
-e: fg Cyan, bold, reversed
-f: fg Cyan, reversed
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
 inline, Expanded
 │ Tom Sawyer            ▶  1/2   vol 80% │
 │ Rush  ·  Moving Pictures               │

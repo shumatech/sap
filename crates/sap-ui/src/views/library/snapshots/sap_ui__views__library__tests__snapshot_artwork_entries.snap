@@ -33,9 +33,9 @@ c: fg Cyan, bold
 d: bold, dim
 e: bold
 f: fg Cyan, dim
-g: fg Cyan, reversed
-h: fg Cyan, bold, reversed
-i: fg Cyan, dim, reversed
+g: fg Black, bg Cyan
+h: fg Black, bg Cyan, bold
+i: fg Black, bg Cyan, dim
 
 ready
 │ Filter ▏                                                         all 21 tracks │
@@ -79,14 +79,14 @@ n: fg #474750, bg #62626D
 o: fg #656570, bg #51515B
 p: fg #62626D, bg #2A2A30
 q: fg #38383F, bg #2A2A30
-r: fg Cyan, reversed
-s: fg Cyan, bold, reversed
+r: fg Black, bg Cyan
+s: fg Black, bg Cyan, bold
 t: fg #43434C, bg #2B2B31
 u: fg #4D4D57, bg #2B2B32
 v: fg #2A2A30, bg #393941
 w: fg #393940, bg #4A4A54
 x: fg #393941, bg #2A2A30
-y: fg Cyan, dim, reversed
+y: fg Black, bg Cyan, dim
 z: fg #2A2A30, bg #404049
 A: fg #4B4B55, bg #4D4D57
 B: fg #63636E, bg #51515B

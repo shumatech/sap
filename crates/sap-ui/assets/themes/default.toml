@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 
 # sap's default theme: ANSI colors only, so it takes on the terminal's own palette. Quiet text
-# uses the dim attribute rather than a color.
+# uses the dim attribute rather than a color. The selected row has its colors set rather than
+# reversed: terminals brighten bold text and darken dim text before reversing it, so a reversed
+# row's bold or dim words would show on another shade of the accent.
 name = "default"
 
 [palette]
@@ -23,7 +25,7 @@ error  = "red"
 "pane.title"           = { bold = true }
 "pane.query"           = { fg = "warn", bold = true }
 "list.secondary"       = { dim = true }
-"list.selected"        = { fg = "accent", reverse = true }
+"list.selected"        = { fg = "black", bg = "accent" }
 "list.selected.blur"   = { fg = "accent", reverse = false }
 "list.playing"         = { fg = "accent", bold = true }
 "list.marked"          = { fg = "accent" }

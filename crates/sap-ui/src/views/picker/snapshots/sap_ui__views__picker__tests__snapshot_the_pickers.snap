@@ -29,8 +29,8 @@ add source
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan
 b: fg Cyan, bold
-c: fg Cyan, reversed
-d: fg Cyan, dim, reversed
+c: fg Black, bg Cyan
+d: fg Black, bg Cyan, dim
 
 open playlist
 │┏ ~/Downloads ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -60,7 +60,7 @@ open playlist
 a: fg Cyan
 b: fg Cyan, bold
 c: dim
-d: fg Cyan, reversed
+d: fg Black, bg Cyan
 
 open playlist, minimal borders
 │ ~/Downloads                                                      *.m3u, *.m3u8 │
@@ -90,4 +90,4 @@ open playlist, minimal borders
 a: fg Cyan, bold
 b: dim
 c: fg Cyan
-d: fg Cyan, reversed
+d: fg Black, bg Cyan

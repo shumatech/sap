@@ -35,8 +35,8 @@ a: fg Cyan
 b: fg Cyan, bold
 c: dim
 d: bold, dim
-e: fg Cyan, reversed
-f: fg Cyan, dim, reversed
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
 
 narrow
 │┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -62,8 +62,8 @@ narrow
 a: fg Cyan
 b: fg Cyan, bold
 c: dim
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
 
 without the preview
 │┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
@@ -81,5 +81,5 @@ without the preview
 a: fg Cyan
 b: fg Cyan, bold
 c: dim
-d: fg Cyan, reversed
-e: fg Cyan, dim, reversed
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim

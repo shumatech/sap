@@ -19,6 +19,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use sap_core::text::{count_noun, ellipsize_end, fold, width};
 
 use crate::component::{Component, Handled, ViewCtx};
@@ -279,7 +280,13 @@ impl HelpOverlay {
                         buf.set_stringn(inner.x, y, "▌", 1, theme.style(StyleKey::ListGutter));
                     }
                     let keys = ellipsize_end(&help.keys, keys_width);
-                    let key_style = base.patch(theme.style(StyleKey::HelpKey));
+                    // On the cursor's row, the row's colors: `help.key`'s is often the
+                    // selection's background.
+                    let key_style = if selected {
+                        base.add_modifier(Modifier::BOLD)
+                    } else {
+                        base.patch(theme.style(StyleKey::HelpKey))
+                    };
                     buf.set_stringn(inner.x + 4, y, &keys, columns.saturating_sub(3), key_style);
                     let about_x = inner.x + 4 + u16::try_from(keys_width + 2).unwrap_or(0);
                     let about_room = usize::from(inner.right().saturating_sub(about_x + 1));

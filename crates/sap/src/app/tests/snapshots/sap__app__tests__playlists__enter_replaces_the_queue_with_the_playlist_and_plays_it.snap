@@ -39,6 +39,6 @@ b: dim
 c: fg Cyan, bold
 d: fg Cyan
 e: bold, dim
-f: fg Cyan, reversed
-g: fg Cyan, dim, reversed
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, dim
 h: fg Red

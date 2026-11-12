@@ -355,3 +355,30 @@ fn the_selection_leaves_artwork_alone() {
     let selected = theme.style(StyleKey::ListSelected);
     assert!(look(4).2.contains(selected.add_modifier), "{:?}", look(4));
 }
+
+/// Terminals brighten bold text and darken dim text before reversing it, so on a reversed row
+/// those words would show on another shade: no built-in reverses a dim line.
+#[test]
+fn a_selected_row_is_one_shade() {
+    let icons = Icons::default();
+    let rows = entries(&[3]);
+    let area = Rect::new(0, 0, 12, 3);
+    for name in crate::theme::builtin_names() {
+        let theme = Theme::builtin(name).unwrap();
+        let mut buf = Buffer::empty(area);
+        RichList::new(&rows, &theme, &icons).focused(true).render(
+            area,
+            &mut buf,
+            &mut ListState::default(),
+        );
+        for y in 0..3 {
+            for x in 1..12 {
+                let modifier = buf[(x, y)].modifier;
+                assert!(
+                    !modifier.contains(Modifier::REVERSED) || !modifier.contains(Modifier::DIM),
+                    "{name}: ({x}, {y}) is {modifier:?}"
+                );
+            }
+        }
+    }
+}
