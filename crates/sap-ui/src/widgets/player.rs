@@ -4,7 +4,7 @@
 //! The player (DESIGN.md §3.4): artwork, what's playing, the status, and the position bar.
 //!
 //! ```text
-//!  ▓▓▓▓▓▓▓▓  Comfortably Numb                                      ▶  3/12   ⟳ all   vol 70%
+//!  ▓▓▓▓▓▓▓▓  Comfortably Numb                                      ▶  3/12   ⇄ all   vol 70%
 //!  ▓▓▓▓▓▓▓▓  Pink Floyd  ·  The Wall
 //!  ▓▓▓▓▓▓▓▓  Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k
 //!  ▓▓▓▓▓▓▓▓  2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23
@@ -189,7 +189,7 @@ impl<'a> PlayerPanel<'a> {
         }
     }
 
-    /// The compact status, `▶  3/12   ⟳ all   vol 70%`, giving up parts until the title has
+    /// The compact status, `▶  3/12   ⇄ all   vol 70%`, giving up parts until the title has
     /// `title_room` columns: the volume first, then repeat, then the queue position.
     fn compact_status(&self, now: &NowPlaying<'_>, width: u16, title_room: u16) -> String {
         let position = now.position.map(|(index, len)| format!("  {index}/{len}"));

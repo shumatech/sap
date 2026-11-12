@@ -4,7 +4,7 @@
 //! The tab bar (DESIGN.md §3.2, A1): the modes with their keys, and a status area on the right.
 //!
 //! ```text
-//!  sap  [1 Library]   2 Queue    3 Playlists    4 Sources            ⟳ ~/Music ━━━━━━········ 42%
+//!  sap  [1 Library]   2 Queue    3 Playlists    4 Sources            ↻ ~/Music ━━━━━━········ 42%
 //! ```
 
 use ratatui::buffer::Buffer;

@@ -3,7 +3,7 @@ source: crates/sap-ui/src/widgets/player/tests.rs
 expression: out
 ---
 compact, blocks art
-│           Comfortably Numb                                           ▶  3/12   ⟳ all   vol 70% │
+│           Comfortably Numb                                           ▶  3/12   ⇄ all   vol 70% │
 │           Pink Floyd  ·  The Wall                                                              │
 │           Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k                     │
 │           2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●·········································· 6:23 │
@@ -19,7 +19,7 @@ e: fg Cyan
 expanded, blocks art
 │                    Comfortably Numb                                                  ▶ Playing │
 │                    Pink Floyd                                                          3 of 12 │
-│                    The Wall                                                       ⟳ Repeat all │
+│                    The Wall                                                       ⇄ Repeat all │
 │                    Track   6 of 13   (Disc 2 of 2)                                     vol 70% │
 │                    Year    1979                                                                │
 │                    Genre   Progressive Rock                                                    │
@@ -53,7 +53,7 @@ c: bold
 d: fg Cyan
 e: fg Yellow, bold
 no art, repeat one
-│ Comfortably Numb                                     ▶  3/12   ⟳ one   vol 70% │
+│ Comfortably Numb                                     ▶  3/12   ⇄ one   vol 70% │
 │ Pink Floyd  ·  The Wall                                                        │
 │ Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k               │
 │ 2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23 │
@@ -87,7 +87,7 @@ j: fg #3C3C44, bg #4D4D57
 k: fg #676772, bg #4D4D57
 l: fg #2A2A30, bg #38383F
 long names
-│           Shine On You Crazy D…  ▶  3/12   ⟳ all   vol 70% │
+│           Shine On You Crazy D…  ▶  3/12   ⇄ all   vol 70% │
 │           Pink Floyd with the London Symphony Orchestra a… │
 │           Disc 2 · Track 6  ·  1979  ·  Progressive Rock…  │
 │           2:41 ━━━━━━━━━━━━━━━●······················ 6:23 │
@@ -101,7 +101,7 @@ c: bold
 d: dim
 e: fg Cyan
 narrow: no art column
-│ Comfortably Numb   ▶  3/12   ⟳ all │
+│ Comfortably Numb   ▶  3/12   ⇄ all │
 │ Pink Floyd  ·  The Wall            │
 │ Disc 2 · Track 6  ·  1979  ·  Pro… │
 │ 2:41 ━━━━━━━━━━●············· 6:23 │
@@ -116,7 +116,7 @@ d: fg Cyan
 stopped, expanded, few tags
 │ Song                                             ■ Stopped │
 │ x                                                  3 of 12 │
-│ Format  Vorbis                                ⟳ Repeat all │
+│ Format  Vorbis                                ⇄ Repeat all │
 │                                                    vol 70% │
 │                                                            │
 │                                                            │
@@ -137,7 +137,7 @@ d: bold
 mono, paused, expanded
 │ ╭──────────────╮   Comfortably Numb                                                   ‖ Paused │
 │ │              │   Pink Floyd                                                          3 of 12 │
-│ │              │   The Wall                                                       ⟳ Repeat all │
+│ │              │   The Wall                                                       ⇄ Repeat all │
 │ │      ♪♫      │   Track   6 of 13   (Disc 2 of 2)                                     vol 70% │
 │ │              │   Year    1979                                                                │
 │ │              │   Genre   Progressive Rock                                                    │

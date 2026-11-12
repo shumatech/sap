@@ -167,7 +167,7 @@ fn the_tab_bar_matches_the_mockup() {
     assert_eq!(
         text.lines().next().unwrap().trim_matches('│').trim_end(),
         " sap  [1 Library]   2 Queue    3 Playlists    4 Sources            \
-         ⟳ ~/Music ━━━━━━········ 42%"
+         ↻ ~/Music ━━━━━━········ 42%"
     );
 }
 

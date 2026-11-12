@@ -7,7 +7,7 @@ remove
 │┃ ~/Music                                                                                      ┃│
 │┃     Folder · 21┏ Remove source? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓s ago           ┃│
 │┃ NAS Classical  ┃                                                            ┃Edition         ┃│
-│┃     Folder · ⟳ ┃  Remove ~/Downloads/Bandcamp (412 tracks) from sources?    ┃                ┃│
+│┃     Folder · ↻ ┃  Remove ~/Downloads/Bandcamp (412 tracks) from sources?    ┃                ┃│
 │┃ Phone copies   ┃  Its tracks leave the library; copies on other sources     ┃                ┃│
 │┃     Folder · 1,┃  take their place. Files on disk are not touched.          ┃hours ago       ┃│
 │┃▸~/Downloads/Ban┃                                                            ┃                ┃│
@@ -36,7 +36,7 @@ rename
 │┃ ~/Music                                                                                      ┃│
 │┃     Folder · 21┏ Rename source ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓s ago           ┃│
 │┃▸NAS Classical  ┃                                                            ┃Edition         ┃│
-│┃     Folder · ⟳ ┃  Name ▏NAS Classical                                       ┃                ┃│
+│┃     Folder · ↻ ┃  Name ▏NAS Classical                                       ┃                ┃│
 │┃ Phone copies   ┃  An empty name goes back to the location.                  ┃                ┃│
 │┃     Folder · 1,┃                                                            ┃hours ago       ┃│
 │┃ ~/Downloads/Ban┃                  ⏎ rename      Esc cancel                  ┃                ┃│
@@ -67,7 +67,7 @@ merge
 │┃ ~/Music                                                                                      ┃│
 │┃     Folder · 21┏ Merge sources? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓s ago           ┃│
 │┃▸NAS Classical  ┃                                                            ┃Edition         ┃│
-│┃     Folder · ⟳ ┃  Add ~/Music as a source?                                  ┃                ┃│
+│┃     Folder · ↻ ┃  Add ~/Music as a source?                                  ┃                ┃│
 │┃ Phone copies   ┃  It holds 2 sources, which become part of it:              ┃                ┃│
 │┃     Folder · 1,┃  their tracks move over without being read again.          ┃hours ago       ┃│
 │┃ ~/Downloads/Ban┃                                                            ┃                ┃│
@@ -98,7 +98,7 @@ refused
 │┃ ~/Music                                                                                      ┃│
 │┃     Folder · 210 artists · 526 albums · 6,321 tracks · 177 GB · scanned 2 days ago           ┃│
 │┃▌NAS Classical   /mnt/nas/music/Classical/Labels/Deutsche Grammophon Complete Edition         ┃│
-│┃▌    Folder · ⟳ scanning  1,840 / ~4,800 files  ━━━━━━━━············  38%                     ┃│
+│┃▌    Folder · ↻ scanning  1,840 / ~4,800 files  ━━━━━━━━············  38%                     ┃│
 │┃ Phone copies   ~/Phone/Music                                                                 ┃│
 │┃     Folder · 1,204 tracks · 1,150 hidden as lower-quality copies · scanned 3 hours ago       ┃│
 │┃ ~/Downloads/Bandcamp                                                                         ┃│

@@ -156,7 +156,7 @@ fn the_compact_player_matches_the_mockup() {
     assert_eq!(
         lines[..3],
         [
-            "Comfortably Numb                                      ▶  3/12   ⟳ all   vol 70%",
+            "Comfortably Numb                                      ▶  3/12   ⇄ all   vol 70%",
             "Pink Floyd  ·  The Wall",
             "Disc 2 · Track 6  ·  1979  ·  Progressive Rock  ·  FLAC/16·44.1k",
         ]
@@ -176,7 +176,7 @@ fn the_expanded_player_matches_the_mockup() {
         [
             "Comfortably Numb                                             ▶ Playing",
             "Pink Floyd                                                     3 of 12",
-            "The Wall                                                  ⟳ Repeat all",
+            "The Wall                                                  ⇄ Repeat all",
             "Track   6 of 13   (Disc 2 of 2)                                vol 70%",
             "Year    1979",
             "Genre   Progressive Rock",

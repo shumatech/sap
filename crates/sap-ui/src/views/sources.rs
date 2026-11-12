@@ -8,7 +8,7 @@
 //! ┃▌~/Music                                                                                     ┃
 //! ┃▌    Folder · 212 artists · 540 albums · 6,321 tracks · 182 GB · scanned 2 days ago          ┃
 //! ┃ NAS Classical   /mnt/nas/music/…/Deutsche Grammophon Complete Edition                       ┃
-//! ┃     Folder · ⟳ scanning  1,840 / ~4,800 files  ━━━━━━━━━━················  38%              ┃
+//! ┃     Folder · ↻ scanning  1,840 / ~4,800 files  ━━━━━━━━━━················  38%              ┃
 //! ┃ + Add source…                                                                               ┃
 //! ┃     Add a music folder                                                                      ┃
 //! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/3 · listed in priority order ━┛

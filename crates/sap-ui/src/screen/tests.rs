@@ -590,7 +590,7 @@ fn the_tab_bar_shows_a_scan_under_way_over_the_views_status() {
         music: None,
     });
     let shown = render(&mut screen, &world, 100, 12);
-    assert!(shown.contains("⟳ ~/Music"), "{shown}");
+    assert!(shown.contains("↻ ~/Music"), "{shown}");
     assert!(shown.contains("42%"), "{shown}");
 }
 

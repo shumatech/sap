@@ -3,26 +3,26 @@ source: crates/sap-ui/src/widgets/tests.rs
 expression: out
 ---
 scan (100)
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                ⟳ ~/Music ━━━━━━········ 42% │
+│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                ↻ ~/Music ━━━━━━········ 42% │
 │aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc...............ccccccccc.ddddddcccccccccccc.│
 a: bold
 b: fg Cyan, bold
 c: dim
 d: fg Cyan
 scan, narrower (70)
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources     ⟳ ~/Music │
+│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources     ↻ ~/Music │
 │aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc....ccccccccc.│
 a: bold
 b: fg Cyan, bold
 c: dim
 scan, short tabs (60)
-│ sap  [1 Library]   2    3    4                   ⟳ ~/Music │
+│ sap  [1 Library]   2    3    4                   ↻ ~/Music │
 │aaaaa.bbbbbbbbbbb..ccc..ccc..ccc..................ccccccccc.│
 a: bold
 b: fg Cyan, bold
 c: dim
 scan, unknown total (100)
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                                   ⟳ ~/Music │
+│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                                   ↻ ~/Music │
 │aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..................................bbbbbbbbb.│
 a: bold
 b: dim
