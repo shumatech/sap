@@ -22,6 +22,7 @@ Commands:
   fixtures        Regenerate the committed test fixtures in tests/fixtures (needs ffmpeg)
   sample-library  Build the local sample library in testdata/ from ~/Music (read-only)
   test --sample   Run the tests that need the sample library
+  test --bus      Run the tests that need a session bus, on a private one (dbus-run-session)
   help            Print this message";
 
 fn main() -> ExitCode {
@@ -39,6 +40,7 @@ fn main() -> ExitCode {
         ["fixtures"] => fixtures::run(&root),
         ["sample-library"] => sample::run(&root),
         ["test", "--sample"] => ci::sample_tests(&root),
+        ["test", "--bus"] => ci::bus_tests(&root),
         [] | ["help" | "-h" | "--help"] => {
             println!("{USAGE}");
             Ok(())

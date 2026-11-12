@@ -34,6 +34,14 @@ rustix = { workspace = true, features = ["process"] }
 # Saving on SIGTERM and SIGHUP.
 signal-hook.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+mpris-server = { workspace = true, optional = true }
+
+[features]
+default = ["mpris"]
+# MPRIS media controls on Linux (DESIGN.md §3.18).
+mpris = ["dep:mpris-server"]
+
 [dev-dependencies]
 assert_cmd.workspace = true
 insta.workspace = true

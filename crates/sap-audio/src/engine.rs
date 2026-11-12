@@ -150,6 +150,14 @@ pub enum PlayerEvent {
         /// Its description.
         name: String,
     },
+    /// The volume or mute was set ([`PlayerCommand::SetVolume`], [`PlayerCommand::SetMute`]),
+    /// once the status has it: what shows the volume can follow at once.
+    VolumeChanged {
+        /// 0 to 100 %.
+        volume: u8,
+        /// Whether it's muted.
+        muted: bool,
+    },
 }
 
 /// Receives the engine's events, on the engine's thread.
@@ -537,6 +545,10 @@ impl Worker {
     }
 
     fn handle(&mut self, command: PlayerCommand) {
+        let volume = matches!(
+            command,
+            PlayerCommand::SetVolume(_) | PlayerCommand::SetMute(_)
+        );
         match command {
             PlayerCommand::Load {
                 entry,
@@ -571,6 +583,12 @@ impl Worker {
             }
         }
         self.publish();
+        if volume {
+            self.emit(PlayerEvent::VolumeChanged {
+                volume: self.volume,
+                muted: self.muted,
+            });
+        }
     }
 
     fn gain(&self) -> f32 {

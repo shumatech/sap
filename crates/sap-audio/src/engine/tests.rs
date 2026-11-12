@@ -419,6 +419,35 @@ fn volume_and_mute_ramp_and_are_reported() {
 }
 
 #[test]
+fn setting_the_volume_is_an_event_once_the_status_has_it() {
+    let harness = Harness::new();
+    harness.send(PlayerCommand::SetVolume(35));
+    let event = harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::VolumeChanged { .. }));
+    assert_eq!(
+        event,
+        PlayerEvent::VolumeChanged {
+            volume: 35,
+            muted: false
+        }
+    );
+    assert_eq!(harness.status().volume, 35, "the status first");
+    harness.send(PlayerCommand::SetMute(true));
+    let event = harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::VolumeChanged { muted: true, .. }));
+    assert_eq!(
+        event,
+        PlayerEvent::VolumeChanged {
+            volume: 35,
+            muted: true
+        }
+    );
+    assert!(harness.status().muted);
+}
+
+#[test]
 fn a_track_that_wont_play_is_an_error() {
     let harness = Harness::new();
     harness.load(0, "audio/gone.flac", false);

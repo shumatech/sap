@@ -11,6 +11,8 @@
 //!
 //! [`AppEvent::Media`]: crate::app::AppEvent::Media
 
+#[cfg(all(feature = "mpris", target_os = "linux"))]
+mod mpris;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +22,9 @@ use std::time::{Duration, Instant};
 use sap_core::queue::{EntryId, QueueEntry, RepeatMode};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_ui::intent::{Intent, Transport};
+
+#[cfg(all(feature = "mpris", target_os = "linux"))]
+pub use mpris::MprisControls;
 
 /// A change of position more than this from where playing on would have put it is a seek.
 const SEEK_SLACK: Duration = Duration::from_secs(1);

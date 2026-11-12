@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The pre-commit gate (`cargo xtask ci`), the sample tests and the coverage report.
+//! The pre-commit gate (`cargo xtask ci`), the sample and bus tests, and the coverage report.
 
 use std::path::Path;
 use std::process::Command;
@@ -73,12 +73,35 @@ const COVERAGE: Step = Step {
     ],
 };
 
-/// nextest's flag for also running the `#[ignore]`d tests, which need the sample library.
-const WITH_SAMPLE_TESTS: &[&str] = &["--run-ignored", "all"];
+/// The tests that need a session bus of their own (MPRIS): ignored, and named `bus_…`.
+const BUS_FILTER: &str = "test(/::bus_/)";
+
+/// nextest's flags for also running the `#[ignore]`d tests that need the sample library: not the
+/// bus tests, which would use the desktop's bus.
+const WITH_SAMPLE_TESTS: &[&str] = &["--run-ignored", "all", "-E", "not test(/::bus_/)"];
+
+/// The bus tests, on a private bus that `dbus-run-session` starts and stops.
+const BUS_TESTS: Step = Step {
+    name: "bus tests",
+    program: "dbus-run-session",
+    args: &[
+        "--",
+        "cargo",
+        "nextest",
+        "run",
+        "--workspace",
+        "--all-features",
+        "--run-ignored",
+        "only",
+        "-E",
+        BUS_FILTER,
+    ],
+};
 
 /// Runs every check in order and stops at the first failure.
 ///
-/// When the sample library exists, the tests step also runs the ignored tests that need it.
+/// When the sample library exists, the tests step also runs the ignored tests that need it, and
+/// when `dbus-run-session` is installed, the bus tests run on a bus of their own.
 pub(crate) fn run(root: &Path) -> Result<()> {
     run_step(root, &FORMAT, &[])?;
     run_step(root, &CLIPPY, &[])?;
@@ -87,6 +110,11 @@ pub(crate) fn run(root: &Path) -> Result<()> {
         run_step(root, &TESTS, WITH_SAMPLE_TESTS)?;
     } else {
         run_step(root, &TESTS, &[])?;
+    }
+    if has_dbus_run_session() {
+        run_step(root, &BUS_TESTS, &[])?;
+    } else {
+        println!("\n(No dbus-run-session, so the bus tests don't run.)");
     }
     run_step(root, &DOC_TESTS, &[])?;
     banner("headers");
@@ -105,7 +133,26 @@ pub(crate) fn sample_tests(root: &Path) -> Result<()> {
             sap_fixtures::testdata_dir().display()
         );
     }
-    run_step(root, &TESTS, &["--run-ignored", "only"])
+    run_step(
+        root,
+        &TESTS,
+        &["--run-ignored", "only", "-E", "not test(/::bus_/)"],
+    )
+}
+
+/// Runs the tests that need a session bus, on a private one (`cargo xtask test --bus`).
+pub(crate) fn bus_tests(root: &Path) -> Result<()> {
+    if !has_dbus_run_session() {
+        bail!("the bus tests need dbus-run-session (Arch: the `dbus` package)");
+    }
+    run_step(root, &BUS_TESTS, &[])
+}
+
+fn has_dbus_run_session() -> bool {
+    Command::new("dbus-run-session")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 /// Prints a coverage summary. Informational only, so it isn't part of the gate.

@@ -130,6 +130,8 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     if !tracks.is_empty() {
         app.play(tracks);
     }
+    #[cfg(all(feature = "mpris", target_os = "linux"))]
+    app.set_media_controls(Box::new(crate::media::MprisControls::start(bus.sender())));
 
     install_panic_hook();
     let options = SessionOptions {

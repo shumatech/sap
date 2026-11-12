@@ -179,7 +179,8 @@ impl PlaybackController {
             PlayerEvent::Paused
             | PlayerEvent::Resumed
             | PlayerEvent::DeviceLost { .. }
-            | PlayerEvent::DeviceChanged { .. } => None,
+            | PlayerEvent::DeviceChanged { .. }
+            | PlayerEvent::VolumeChanged { .. } => None,
         }
     }
 
