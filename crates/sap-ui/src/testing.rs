@@ -23,7 +23,7 @@ use sap_core::status::{PlayState, PlayerStatus};
 use crate::component::{Scan, UiState, ViewCtx};
 use crate::keymap::Keymap;
 use crate::theme::{Icons, Theme};
-use crate::toast::Toast;
+use crate::toast::Toasts;
 
 /// An album of a [`FakeLibrary`].
 #[derive(Debug, Clone)]
@@ -546,8 +546,8 @@ pub(crate) struct World {
     pub(crate) wall: SystemTime,
     /// The scans under way.
     pub(crate) scans: Vec<Scan>,
-    /// The toast showing.
-    pub(crate) toast: Option<Toast>,
+    /// The toast showing, and the errors so far.
+    pub(crate) toasts: Toasts,
 }
 
 impl World {
@@ -566,7 +566,7 @@ impl World {
             now: Instant::now(),
             wall: SystemTime::UNIX_EPOCH + Duration::from_hours(500_000),
             scans: Vec::new(),
-            toast: None,
+            toasts: Toasts::default(),
         }
     }
 
@@ -636,7 +636,7 @@ impl World {
             now: self.now,
             wall: self.wall,
             scans: &self.scans,
-            toast: self.toast.as_ref(),
+            toasts: &self.toasts,
         }
     }
 }

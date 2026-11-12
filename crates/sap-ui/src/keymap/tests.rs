@@ -352,10 +352,11 @@ fn defaults_follow_the_keyboard_grammar() {
         );
     }
     // The albums and tracks panes have no keys of their own, but `[keys]` can give them some.
+    // These have only their parents' keys.
     let own_keys = KeyContext::ALL.iter().filter(|&&context| {
         !matches!(
             context,
-            KeyContext::LibraryAlbums | KeyContext::LibraryTracks
+            KeyContext::LibraryAlbums | KeyContext::LibraryTracks | KeyContext::Errors
         )
     });
     for &context in own_keys {

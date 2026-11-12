@@ -114,6 +114,12 @@ pub(super) const DEFAULTS: &[Default] = &[
         "Compact ↔ expanded player",
     ),
     b(C::Global, A::Help, &[c('?')], "Help"),
+    b(
+        C::Global,
+        A::ShowErrors,
+        &[c('!')],
+        "The errors reported this session",
+    ),
     b(C::Global, A::Redraw, &[ctrl('l')], "Redraw"),
     b(C::Global, A::Suspend, &[ctrl('z')], "Suspend to the shell"),
     b(C::Global, A::Quit, &[c('q'), ctrl('c')], "Quit"),

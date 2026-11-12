@@ -600,22 +600,67 @@ fn a_toast_shows_over_the_scan_and_inline_in_the_help_row() {
         read: 21,
         total: 50,
     }];
-    world.toast = Some(Toast {
-        text: "Added 12 tracks to the queue".to_owned(),
-        error: false,
-    });
+    world.toasts.info("Added 12 tracks to the queue");
     let mut screen = Screen::new();
     let _ = writeln!(out, "full screen, over a scan");
     out.push_str(&render(&mut screen, &world, 80, 12));
 
-    world.toast = Some(Toast {
-        text: "Couldn't play Black Dog — skipped (unsupported codec)".to_owned(),
-        error: true,
-    });
+    world
+        .toasts
+        .error("Couldn't play Black Dog — skipped (unsupported codec)");
     world.ui.inline = true;
     let _ = writeln!(out, "inline, an error, in the help row");
     out.push_str(&render(&mut screen, &world, 80, 5));
     let _ = writeln!(out, "too narrow for the help row: not shown");
     out.push_str(&render(&mut screen, &world, 28, 4));
     insta::assert_snapshot!(out);
+}
+
+#[test]
+fn bang_opens_the_error_view_over_any_mode_until_esc() {
+    let mut world = World::playing();
+    world.ui.mode = ManagerMode::Queue;
+    world
+        .toasts
+        .error("Couldn't play Black Dog — skipped (unsupported codec)");
+    let mut screen = Screen::new();
+    let _ = render(&mut screen, &world, 80, 16);
+    assert_eq!(press(&mut screen, &world, "!"), []);
+    assert!(screen.shows_errors());
+    assert_eq!(screen.context(&world.ctx()), KeyContext::Errors);
+    let shown = render(&mut screen, &world, 80, 16);
+    insta::assert_snapshot!(shown);
+
+    // Global keys still work under it; the queue doesn't get its keys.
+    assert_eq!(
+        press(&mut screen, &world, "space"),
+        [Intent::Transport(Transport::PlayPause)]
+    );
+    assert_eq!(press(&mut screen, &world, "d"), []);
+    assert_eq!(press(&mut screen, &world, "esc"), []);
+    assert!(!screen.shows_errors());
+    assert_eq!(screen.context(&world.ctx()), KeyContext::Queue);
+
+    // `!` closes it too.
+    press(&mut screen, &world, "! !");
+    assert!(!screen.shows_errors());
+}
+
+#[test]
+fn bang_inline_goes_full_screen_to_show_the_errors() {
+    let mut world = World::playing();
+    world.ui.inline = true;
+    let mut screen = Screen::new();
+    let _ = render(&mut screen, &world, 80, 5);
+    assert_eq!(
+        press(&mut screen, &world, "!"),
+        [Intent::Show(world.ui.mode)]
+    );
+    assert!(screen.shows_errors());
+    world.ui.inline = false;
+    let shown = render(&mut screen, &world, 80, 16);
+    assert!(
+        shown.contains("Nothing has gone wrong since sap started."),
+        "{shown}"
+    );
 }

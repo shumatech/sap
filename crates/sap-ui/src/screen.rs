@@ -29,7 +29,9 @@ use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
 use crate::theme::StyleKey;
 use crate::toast::Toast;
 use crate::views::tilde;
-use crate::views::{FilePickerView, LibraryView, PickerOutcome, Places, QueueView, SourcesView};
+use crate::views::{
+    ErrorsView, FilePickerView, LibraryView, PickerOutcome, Places, QueueView, SourcesView,
+};
 use crate::widgets::{
     HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar, TabStatus,
 };
@@ -130,6 +132,8 @@ pub struct Screen {
     places: Places,
     /// Where the picker was last, opening a playlist: where it opens next time.
     playlist_dir: Option<PathBuf>,
+    /// The error view, open over whatever mode is shown.
+    errors: Option<ErrorsView>,
     pending: Vec<KeyChord>,
     /// Whether the last frame showed the manager: keys go to the view only when it's seen.
     manager_shown: bool,
@@ -157,6 +161,7 @@ impl Screen {
             picker: None,
             places: Places::default(),
             playlist_dir: None,
+            errors: None,
             pending: Vec::new(),
             manager_shown: true,
         }
@@ -196,10 +201,25 @@ impl Screen {
             .map(|(_, picker)| picker)
     }
 
+    /// Whether the error view is open.
+    #[must_use]
+    pub const fn shows_errors(&self) -> bool {
+        self.errors.is_some()
+    }
+
     /// What `mode` shows: the picker opened over it, else its view.
     fn shown(&mut self, mode: ManagerMode) -> &mut dyn Component {
         match &mut self.picker {
             Some((over, picker)) if *over == mode => picker,
+            _ => self.views[mode.index()].as_mut(),
+        }
+    }
+
+    /// What has the keys in `mode`: the error view, else what the mode shows.
+    fn focused(&mut self, mode: ManagerMode) -> &mut dyn Component {
+        match (&mut self.errors, &mut self.picker) {
+            (Some(errors), _) => errors,
+            (None, Some((over, picker))) if *over == mode => picker,
             _ => self.views[mode.index()].as_mut(),
         }
     }
@@ -232,9 +252,10 @@ impl Screen {
     #[must_use]
     pub fn context(&self, ctx: &ViewCtx<'_>) -> KeyContext {
         if self.shows_view(ctx) {
-            match self.picker(ctx.ui.mode) {
-                Some(picker) => picker.context(),
-                None => self.views[ctx.ui.mode.index()].context(),
+            match (&self.errors, self.picker(ctx.ui.mode)) {
+                (Some(errors), _) => errors.context(),
+                (None, Some(picker)) => picker.context(),
+                (None, None) => self.views[ctx.ui.mode.index()].context(),
             }
         } else {
             KeyContext::Global
@@ -275,20 +296,23 @@ impl Screen {
         let lookup = ctx.keymap.lookup(context, &mut self.pending, chord);
         let mode = ctx.ui.mode;
         let view = if self.shows_view(ctx) {
-            Some(self.shown(mode))
+            Some(self.focused(mode))
         } else {
             None
         };
         let handled = match (lookup, view) {
             (Lookup::Pending, _) => return None,
             (Lookup::Action(action), Some(view)) => match view.handle(action, ctx) {
-                Handled::Ignored => return global(action),
+                Handled::Ignored => return self.global(action, ctx),
                 handled => handled,
             },
-            (Lookup::Action(action), None) => return global(action),
+            (Lookup::Action(action), None) => return self.global(action, ctx),
             (Lookup::Unbound, Some(view)) => view.key(chord, ctx),
             (Lookup::Unbound, None) => Handled::Ignored,
         };
+        if self.errors.as_ref().is_some_and(ErrorsView::is_closed) {
+            self.errors = None;
+        }
         if let Some(intent) = self.finish_picker(mode) {
             return Some(intent);
         }
@@ -304,6 +328,16 @@ impl Screen {
             Handled::Intent(intent) => Some(intent),
             Handled::Consumed | Handled::Ignored => None,
         }
+    }
+
+    /// A global action, or the screen's own: `!` opens the error view, in full screen.
+    fn global(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Option<Intent> {
+        if action != Action::ShowErrors {
+            return global(action);
+        }
+        self.errors = Some(ErrorsView::new());
+        // Inline, it's seen once the screen is full.
+        (!self.shows_view(ctx)).then_some(Intent::Show(ctx.ui.mode))
     }
 
     /// Draws the screen for the display mode in `ctx`, arranged for the frame's size.
@@ -327,7 +361,7 @@ impl Screen {
             };
             render_player(frame, player, arranged.layout, ctx);
             // With no tab bar, a toast takes the help bar's row.
-            match ctx.toast {
+            match ctx.toasts.current(ctx.now) {
                 Some(toast) if arranged.help => render_toast(frame, help_row, toast, ctx),
                 _ if arranged.help => render_help(frame, help_row, &global_help(ctx), ctx),
                 _ => {}
@@ -354,7 +388,10 @@ impl Screen {
         shown.render(frame, manager, ctx);
         let status = shown.status(ctx);
         render_tabs(frame, tabs, crumb, status.as_deref(), &home, ctx);
-        let help = arranged.help.then(|| shown.help(ctx));
+        if let Some(errors) = &mut self.errors {
+            errors.render(frame, manager, ctx);
+        }
+        let help = arranged.help.then(|| self.focused(ctx.ui.mode).help(ctx));
         render_player(frame, player, arranged.layout, ctx);
         if let Some(help) = help {
             render_help(frame, help_row, &help, ctx);
@@ -387,7 +424,8 @@ fn global(action: Action) -> Option<Intent> {
         Action::Redraw => Some(Intent::Redraw),
         Action::Suspend => Some(Intent::Suspend),
         Action::Quit => Some(Intent::Quit),
-        // The help overlay arrives with step 39; the rest belong to views.
+        // The help overlay arrives with step 39c; the error view is the screen's own, and the
+        // rest belong to views.
         _ => None,
     }
 }
@@ -442,7 +480,7 @@ fn render_tabs(
         .collect();
     let scan = ctx.scans.first();
     let label = scan.map(|scan| tilde(Path::new(&scan.name), home));
-    let status = match (ctx.toast, scan, &label, status) {
+    let status = match (ctx.toasts.current(ctx.now), scan, &label, status) {
         (Some(toast), ..) => TabStatus::Toast {
             text: &toast.text,
             error: toast.error,

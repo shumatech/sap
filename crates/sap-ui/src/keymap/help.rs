@@ -159,6 +159,11 @@ const HELP_OVERLAY: &[Spec] = &[
     item(&[Action::Back], "close", 7),
 ];
 
+const ERRORS: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "scroll", 9),
+    item(&[Action::Back], "close", 8),
+];
+
 const SAVE_PLAYLIST: &[Spec] = &[
     item(&[Action::Submit], "save", 9),
     item(&[Action::Up, Action::Down], "pick existing", 8),
@@ -205,6 +210,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::Confirm => CONFIRM,
         KeyContext::UpdatePlaylist => UPDATE_PLAYLIST,
         KeyContext::SortMenu => SORT_MENU,
+        KeyContext::Errors => ERRORS,
     }
 }
 
@@ -260,6 +266,7 @@ impl KeyContext {
             Self::Confirm => "Confirm",
             Self::SortMenu => "Sort",
             Self::UpdatePlaylist => "Update playlist",
+            Self::Errors => "Errors",
         }
     }
 }

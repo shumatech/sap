@@ -1,0 +1,43 @@
+---
+source: crates/sap-ui/src/screen/tests.rs
+expression: shown
+---
+│ sap   1   [2 Queue]   3    4   Couldn't play Black Dog — skipped (unsupported… │
+│┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  #┏ Errors · 1 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓me ┃│
+│┃▌▶1┃ just now                                                             ┃   ┃│
+│┃  2┃   Couldn't play Black Dog — skipped (unsupported codec)              ┃   ┃│
+│┃   ┃                                                                      ┃   ┃│
+│┃   ┃                                                                      ┃   ┃│
+│┃   ┃                                                                      ┃   ┃│
+│┃   ┃ ↑↓ scroll   Esc close                                                ┃   ┃│
+│┃   ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛   ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/2 ━┛│
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures                                                       │
+│ Track 1  ·  1981  ·  FLAC                                                      │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ↑↓ scroll  Esc close                                                           │
+│aaaaa.bbb..ccccccccc..bbb..bbb..ddddddddddddddddddddddddddddddddddddddddddddddd.│
+│ecccccccccccccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│e..becccccccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeebb.e│
+│eeffe.bbbbbbbb.............................................................eggge│
+│e..be......................................................................e...e│
+│e...e......................................................................e...e│
+│e...e......................................................................e...e│
+│e...e......................................................................e...e│
+│e...e.bbbbbbbbbbbbbbbbbbbbb................................................e...e│
+│e...eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee...e│
+│eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│.cccccccccc.....................................................................│
+│.aaaabbbbb......................................................................│
+│.bbbbbbbbbbbbbbbbbbbbbbbbb......................................................│
+│.bbbb.eeeeeeeeeeeeeeeabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.bbbb.│
+│.cc.bbbbbb..ccc.bbbbb...........................................................│
+a: bold
+b: dim
+c: fg Cyan, bold
+d: fg Red, reversed
+e: fg Cyan
+f: fg Cyan, bold, reversed
+g: fg Cyan, reversed

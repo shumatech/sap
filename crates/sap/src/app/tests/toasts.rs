@@ -131,3 +131,30 @@ fn config_warnings_show_at_startup() {
     let (text, _) = harness.toast().expect("a toast");
     assert!(text.ends_with("(and 1 more in the log)"), "{text}");
 }
+
+#[test]
+fn bang_shows_the_errors_in_full_after_their_toasts_have_gone() {
+    let mut harness = AppHarness::new();
+    for error in [
+        "can't remove the source: disk I/O error",
+        "can't rename: busy",
+    ] {
+        harness.event(AppEvent::Library(LibraryEvent::Failed {
+            error: error.to_owned(),
+        }));
+        harness.advance(secs(90));
+    }
+    assert_eq!(harness.toast(), None, "the toasts have gone");
+    harness.keys("!");
+    let screen = harness.snapshot(100, 20);
+    let rename = screen.find("Can't rename: busy").expect("the newest");
+    let remove = screen
+        .find("Can't remove the source: disk I/O error")
+        .expect("the oldest");
+    assert!(rename < remove, "newest first: {screen}");
+    assert!(screen.contains("3 minutes ago"), "{screen}");
+    assert!(screen.contains("Errors · 2"), "{screen}");
+    harness.keys("esc");
+    let screen = harness.snapshot(100, 20);
+    assert!(!screen.contains("Errors · 2"), "{screen}");
+}

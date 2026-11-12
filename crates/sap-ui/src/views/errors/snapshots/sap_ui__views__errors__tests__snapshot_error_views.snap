@@ -1,0 +1,88 @@
+---
+source: crates/sap-ui/src/views/errors/tests.rs
+expression: out
+---
+none
+│                                                            │
+│    ┏ Errors ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃ Nothing has gone wrong since sap started.        ┃    │
+│    ┃ ↑↓ scroll   Esc close                            ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                            │
+│............................................................│
+│....abbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a.ccccccccccccccccccccccccccccccccccccccccc........a....│
+│....a.ccccccccccccccccccccc............................a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│............................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+newest first, long ones wrapped
+│                                                            │
+│    ┏ Errors · 2 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃ just now                                         ┃    │
+│    ┃   Couldn't play Black Dog — skipped (unsupported ┃    │
+│    ┃   codec)                                         ┃    │
+│    ┃                                                  ┃    │
+│    ┃ 5 minutes ago                                    ┃    │
+│    ┃   The scan of NAS stopped: /mnt/nas has no audio ┃    │
+│    ┃   files now, so its 4102 tracks were kept (is it ┃    │
+│    ┃ ↑↓ scroll   Esc close                     ↓ more ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                            │
+│............................................................│
+│....abbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a.cccccccc.........................................a....│
+│....a..................................................a....│
+│....a..................................................a....│
+│....a..................................................a....│
+│....a.ccccccccccccc....................................a....│
+│....a..................................................a....│
+│....a..................................................a....│
+│....a.ccccccccccccccccccccc.....................cccccc.a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│............................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+too many to show: more below
+│                                                            │
+│    ┏ Errors · 2 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃ just now                                         ┃    │
+│    ┃   Couldn't play Black Dog — skipped (unsupported ┃    │
+│    ┃   codec)                                         ┃    │
+│    ┃ ↑↓ scroll   Esc close                     ↓ more ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                            │
+│............................................................│
+│....abbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a.cccccccc.........................................a....│
+│....a..................................................a....│
+│....a..................................................a....│
+│....a.ccccccccccccccccccccc.....................cccccc.a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│............................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+scrolled to the end
+│                                                            │
+│    ┏ Errors · 2 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
+│    ┃   The scan of NAS stopped: /mnt/nas has no audio ┃    │
+│    ┃   files now, so its 4102 tracks were kept (is it ┃    │
+│    ┃   mounted?)                                      ┃    │
+│    ┃ ↑↓ scroll   Esc close                            ┃    │
+│    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
+│                                                            │
+│............................................................│
+│....abbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│....a..................................................a....│
+│....a..................................................a....│
+│....a..................................................a....│
+│....a.ccccccccccccccccccccc............................a....│
+│....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
+│............................................................│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim

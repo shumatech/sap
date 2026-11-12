@@ -202,7 +202,7 @@ macro_rules! view_ctx {
             now: $app.clock.now(),
             wall: $app.clock.wall(),
             scans: &$app.state.scans,
-            toast: $app.state.toasts.current($app.clock.now()),
+            toasts: &$app.state.toasts,
         }
     };
 }
@@ -360,7 +360,7 @@ impl App {
         };
         self.follow_player();
         // A toast this update made starts its time now, and one whose time is up goes.
-        self.state.toasts.tick(self.clock.now());
+        self.state.toasts.tick(self.clock.now(), self.clock.wall());
         self.dirty = true;
         effects
     }

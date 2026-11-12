@@ -83,6 +83,8 @@ named! {
         ToggleLayout = "toggle_layout",
         /// The help overlay.
         Help = "help",
+        /// The errors reported this session.
+        ShowErrors = "show_errors",
         /// Redraw the screen.
         Redraw = "redraw",
         /// Suspend to the shell.
@@ -278,6 +280,8 @@ named! {
         SortMenu = "sort",
         /// Replace or append to an existing playlist.
         UpdatePlaylist = "update_playlist",
+        /// The errors reported this session.
+        Errors = "errors",
     }
 }
 
@@ -297,7 +301,8 @@ impl KeyContext {
             | Self::Playlists
             | Self::PlaylistPreview
             | Self::Sources
-            | Self::Picker => Self::List,
+            | Self::Picker
+            | Self::Errors => Self::List,
             Self::LibraryArtists | Self::LibraryAlbums | Self::LibraryTracks => Self::Library,
             Self::Filter
             | Self::QuickFindInput

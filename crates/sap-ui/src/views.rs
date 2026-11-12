@@ -5,12 +5,14 @@
 //! quick-find): what it shows comes from the [`ViewCtx`](crate::component::ViewCtx), and what it
 //! changes goes to the app as an [`Intent`](crate::intent::Intent).
 
+mod errors;
 mod library;
 mod picker;
 mod playlists;
 mod queue;
 mod sources;
 
+pub use errors::ErrorsView;
 pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use picker::{FilePickerView, PickerOutcome, Places, tilde};
 pub use playlists::PlaylistsView;
