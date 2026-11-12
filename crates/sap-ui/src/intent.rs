@@ -150,6 +150,29 @@ pub enum Where {
     Replace,
 }
 
+/// Where the queue is saved (DESIGN.md §3.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveTo {
+    /// A new playlist by this name, in the playlist directory.
+    New(String),
+    /// Over a playlist's tracks, or after them if `append`: asked first.
+    Update {
+        /// The playlist.
+        into: SaveInto,
+        /// After its tracks, not instead of them.
+        append: bool,
+    },
+}
+
+/// A playlist the queue is saved into.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveInto {
+    /// One that's listed.
+    Playlist(PlaylistId),
+    /// A file in the playlist directory that isn't listed: it is once it's saved.
+    File(PathBuf),
+}
+
 /// Why the file picker is open (DESIGN.md §3.11), which decides what it lists and selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PickerPurpose {
@@ -264,6 +287,8 @@ pub enum Intent {
     },
     /// Take a playlist off the list. Its file stays.
     RemovePlaylist(PlaylistId),
+    /// Save the queue's tracks as a playlist.
+    SaveQueue(SaveTo),
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
         /// The playlist.

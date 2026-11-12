@@ -16,6 +16,7 @@
 //! cursor on what was found.
 
 mod rows;
+mod save_dialog;
 mod sort_menu;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ use sap_core::text::{count_noun, fmt_duration, fmt_total, width};
 
 pub use self::rows::QueueStyle;
 use self::rows::{Columns, Mark, QueueRow};
+use self::save_dialog::{SaveAnswer, SaveDialog};
 use self::sort_menu::SortMenu;
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, QueueEdit, QueueSelect};
@@ -47,6 +49,8 @@ pub struct QueueView {
     list: ListState,
     style: QueueStyle,
     menu: Option<SortMenu>,
+    /// The save dialog, while it's open.
+    save: Option<SaveDialog>,
     find: QuickFind,
     /// The entries quick-find last matched, to notice when the queue changes underneath.
     found: Vec<EntryId>,
@@ -69,6 +73,40 @@ impl QueueView {
     #[must_use]
     pub fn sort_menu(&self) -> Option<&str> {
         self.menu.as_ref().map(SortMenu::title)
+    }
+
+    /// The save dialog's title, while it's open.
+    #[must_use]
+    pub fn save_dialog(&self) -> Option<String> {
+        self.save.as_ref().map(SaveDialog::title)
+    }
+
+    /// The sort menu or the save dialog, over `area`.
+    fn render_overlays(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        if let Some(menu) = &self.menu {
+            menu.render(frame, area, ctx);
+        }
+        if let Some(dialog) = &mut self.save {
+            dialog.render(frame, area, ctx);
+        }
+    }
+
+    /// A key while the save dialog is open: saving or cancelling closes it.
+    fn handle_save(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        let Some(dialog) = &mut self.save else {
+            return Handled::Ignored;
+        };
+        match dialog.handle(action, ctx) {
+            SaveAnswer::Open => Handled::Consumed,
+            SaveAnswer::Cancelled => {
+                self.save = None;
+                Handled::Consumed
+            }
+            SaveAnswer::Save(to) => {
+                self.save = None;
+                Handled::Intent(Intent::SaveQueue(to))
+            }
+        }
     }
 
     /// Quick-find, open or closed.
@@ -233,7 +271,9 @@ impl QueueView {
 
 impl Component for QueueView {
     fn context(&self) -> KeyContext {
-        if self.menu.is_some() {
+        if let Some(dialog) = &self.save {
+            dialog.context()
+        } else if self.menu.is_some() {
             KeyContext::SortMenu
         } else if self.find.is_typing() {
             KeyContext::QuickFindInput
@@ -243,6 +283,9 @@ impl Component for QueueView {
     }
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        if self.save.is_some() {
+            return self.handle_save(action, ctx);
+        }
         if self.menu.is_some() {
             return self.handle_menu(action);
         }
@@ -278,6 +321,10 @@ impl Component for QueueView {
                 self.menu = Some(SortMenu::new(selection.count()));
                 Handled::Consumed
             }
+            Action::SaveQueue => {
+                self.save = Some(SaveDialog::new(queue.len(), ctx));
+                Handled::Consumed
+            }
             Action::ExtendUp => select(QueueSelect::Extend(-1)),
             Action::ExtendDown => select(QueueSelect::Extend(1)),
             Action::SelectAll => select(QueueSelect::All),
@@ -302,6 +349,10 @@ impl Component for QueueView {
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some(dialog) = &mut self.save {
+            dialog.key(chord);
+            return Handled::Consumed;
+        }
         if !self.find.is_typing() {
             return Handled::Ignored;
         }
@@ -412,9 +463,7 @@ impl Component for QueueView {
             list = list.view(shown).highlights(&highlights);
         }
         frame.render_stateful_widget(list, list_area, &mut self.list);
-        if let Some(menu) = &self.menu {
-            menu.render(frame, area, ctx);
-        }
+        self.render_overlays(frame, area, ctx);
     }
 }
 

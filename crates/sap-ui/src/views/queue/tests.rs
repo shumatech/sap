@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use sap_core::model::Locator;
+use sap_core::model::{Locator, PlaylistId};
 use sap_core::queue::{QueueOp, SortKey};
 use sap_core::status::PlayState;
 
 use super::rows::{ALBUM_MIN_WIDTH, TABLE_MIN_WIDTH, YEAR_MIN_WIDTH};
 use super::*;
-use crate::intent::QueueSort;
+use crate::intent::{QueueSort, SaveInto, SaveTo};
 use crate::keymap::LabelStyle;
 use crate::snapshot;
 use crate::testing::World;
@@ -448,4 +449,194 @@ fn quick_find_follows_the_queue_when_it_changes() {
     world.queue.apply(QueueOp::Clear);
     let _ = draw(&mut view, &world, 96, 8);
     assert!(!view.find().is_open(), "an empty queue closes it");
+}
+
+/// The mockup's queue, and the §3.7 save dialog's playlists: two in the playlist directory and
+/// one elsewhere called *Road Trip*, which a new playlist may share a name with.
+fn with_playlists() -> World {
+    let mut world = mockup();
+    let playlist = |id: i64, name: &str, tracks: usize, elsewhere: bool| {
+        let folder = if elsewhere {
+            "/home/u/Downloads"
+        } else {
+            "/home/u/Music/Playlists"
+        };
+        sap_core::model::PlaylistInfo {
+            id: PlaylistId(id),
+            name: name.to_owned(),
+            file: Some(format!("{folder}/{name}.m3u8").into()),
+            elsewhere,
+            tracks,
+            missing: 0,
+            duration: Duration::ZERO,
+            modified: None,
+            problem: None,
+        }
+    };
+    let mut lost = playlist(4, "Road Trip Lost", 0, false);
+    lost.problem = Some("not found".to_owned());
+    world.playlists.playlists = vec![
+        (playlist(1, "Road Trip Classics", 38, false), Vec::new()),
+        (playlist(2, "Road Trip 2019", 22, false), Vec::new()),
+        (playlist(3, "Road Trip", 5, true), Vec::new()),
+        (playlist(5, "Running", 61, false), Vec::new()),
+        (lost, Vec::new()),
+    ];
+    world
+}
+
+fn type_name(view: &mut QueueView, world: &World, text: &str) {
+    for c in text.chars() {
+        assert_eq!(view.key(KeyChord::char(c), &world.ctx()), Handled::Consumed);
+    }
+}
+
+#[test]
+fn snapshot_save_dialogs() {
+    let world = with_playlists();
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::SaveQueue);
+    let empty = draw(&mut view, &world, 80, 18);
+    type_name(&mut view, &world, "Road Trip");
+    let named = draw(&mut view, &world, 80, 18);
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Submit);
+    let update = draw(&mut view, &world, 80, 18);
+    insta::assert_snapshot!(format!(
+        "opened\n{empty}\nnamed\n{named}\nupdating\n{update}"
+    ));
+}
+
+#[test]
+fn w_saves_the_queue_as_a_new_playlist() {
+    let world = with_playlists();
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::SaveQueue);
+    assert_eq!(
+        view.save_dialog().as_deref(),
+        Some("Save queue as playlist")
+    );
+    assert_eq!(view.context(), KeyContext::SavePlaylist);
+    type_name(&mut view, &world, " Summer ");
+    assert_eq!(
+        act(&mut view, &world, Action::Submit),
+        Handled::Intent(Intent::SaveQueue(SaveTo::New("Summer".to_owned())))
+    );
+    assert_eq!(view.save_dialog(), None, "saving closes it");
+
+    act(&mut view, &world, Action::SaveQueue);
+    act(&mut view, &world, Action::Back);
+    assert_eq!(view.save_dialog(), None, "Esc cancels");
+}
+
+#[test]
+fn a_name_that_cannot_be_a_file_keeps_the_dialog_open() {
+    let world = with_playlists();
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::SaveQueue);
+    assert_eq!(act(&mut view, &world, Action::Submit), Handled::Consumed);
+    assert!(view.save_dialog().is_some(), "no name yet");
+    type_name(&mut view, &world, "AC/DC");
+    assert_eq!(act(&mut view, &world, Action::Submit), Handled::Consumed);
+    let refused = draw(&mut view, &world, 80, 14);
+    assert!(
+        refused.contains("\"AC/DC\" can't be a playlist name"),
+        "{refused}"
+    );
+    act(&mut view, &world, Action::ClearLine);
+    type_name(&mut view, &world, "Road Trip");
+    assert_eq!(
+        act(&mut view, &world, Action::Submit),
+        Handled::Intent(Intent::SaveQueue(SaveTo::New("Road Trip".to_owned()))),
+        "the Road Trip listed is elsewhere: the playlist directory has none"
+    );
+}
+
+#[test]
+fn a_new_name_already_in_the_playlist_directory_asks_before_saving_over_it() {
+    let mut world = with_playlists();
+    let old = PathBuf::from("/home/u/Music/Playlists/Old.m3u");
+    world.playlists.unlisted = vec![("Old".to_owned(), old.clone())];
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::SaveQueue);
+    type_name(&mut view, &world, "Running");
+    assert_eq!(act(&mut view, &world, Action::Submit), Handled::Consumed);
+    assert_eq!(
+        view.save_dialog().as_deref(),
+        Some("Update \"Running\"?"),
+        "a listed playlist's name: it's that playlist"
+    );
+    assert_eq!(
+        act(&mut view, &world, Action::Append),
+        Handled::Intent(Intent::SaveQueue(SaveTo::Update {
+            into: SaveInto::Playlist(PlaylistId(5)),
+            append: true,
+        }))
+    );
+
+    act(&mut view, &world, Action::SaveQueue);
+    type_name(&mut view, &world, "Old");
+    act(&mut view, &world, Action::Submit);
+    assert_eq!(
+        view.save_dialog().as_deref(),
+        Some("Update \"Old.m3u\"?"),
+        "a file that isn't listed"
+    );
+    let question = draw(&mut view, &world, 80, 14);
+    assert_eq!(
+        act(&mut view, &world, Action::Replace),
+        Handled::Intent(Intent::SaveQueue(SaveTo::Update {
+            into: SaveInto::File(old),
+            append: false,
+        }))
+    );
+    insta::assert_snapshot!(question);
+}
+
+#[test]
+fn picking_a_playlist_asks_to_replace_or_append() {
+    let world = with_playlists();
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::SaveQueue);
+    type_name(&mut view, &world, "trip 20");
+    act(&mut view, &world, Action::Down);
+    assert_eq!(act(&mut view, &world, Action::Submit), Handled::Consumed);
+    assert_eq!(
+        view.save_dialog().as_deref(),
+        Some("Update \"Road Trip 2019\"?")
+    );
+    assert_eq!(view.context(), KeyContext::UpdatePlaylist);
+    act(&mut view, &world, Action::Cancel);
+    assert_eq!(
+        view.save_dialog().as_deref(),
+        Some("Save queue as playlist"),
+        "Esc goes back to the names"
+    );
+    act(&mut view, &world, Action::Submit);
+    assert_eq!(
+        act(&mut view, &world, Action::Replace),
+        Handled::Intent(Intent::SaveQueue(SaveTo::Update {
+            into: SaveInto::Playlist(PlaylistId(2)),
+            append: false,
+        }))
+    );
+    act(&mut view, &world, Action::SaveQueue);
+    act(&mut view, &world, Action::Up);
+    act(&mut view, &world, Action::Submit);
+    assert_eq!(
+        act(&mut view, &world, Action::Append),
+        Handled::Intent(Intent::SaveQueue(SaveTo::Update {
+            into: SaveInto::Playlist(PlaylistId(5)),
+            append: true,
+        })),
+        "↑ wraps to the last; one that's not found isn't offered"
+    );
+}
+
+#[test]
+fn an_empty_queue_has_nothing_to_save() {
+    let world = World::new();
+    let mut view = QueueView::new();
+    assert_eq!(act(&mut view, &world, Action::SaveQueue), Handled::Ignored);
+    assert_eq!(view.save_dialog(), None);
 }

@@ -436,3 +436,15 @@ fn a_changed_playlist_is_read_again() {
     fs::write(&path, "/nowhere/a.mp3\n/nowhere/b.mp3\n").unwrap();
     assert_eq!(store.entries(id).unwrap().len(), 2);
 }
+
+#[test]
+fn file_named_finds_what_a_new_playlist_would_be_saved_over() {
+    let setup = Setup::new();
+    let store = setup.relative();
+    assert_eq!(store.file_named("Running"), None, "no directory yet");
+    let old = setup.write("Old.m3u", "#EXTM3U\n");
+    let new = setup.write("Running.m3u8", "#EXTM3U\n");
+    assert_eq!(store.file_named(" Running "), Some(new), "listed or not");
+    assert_eq!(store.file_named("Old"), Some(old), "either extension");
+    assert_eq!(store.file_named("a/b"), None, "not a name");
+}

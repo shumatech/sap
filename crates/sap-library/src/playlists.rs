@@ -194,12 +194,15 @@ impl PlaylistStore {
 
     /// Whether the playlist directory has a playlist file called `name`.
     fn named(&self, name: &str) -> bool {
-        ["m3u8", "m3u"].iter().any(|extension| {
-            self.settings
-                .dir
-                .join(format!("{name}.{extension}"))
-                .exists()
-        })
+        self.file_in_dir(name).is_some()
+    }
+
+    /// The playlist directory's file called `name`, `.m3u8` or `.m3u`, if there is one.
+    fn file_in_dir(&self, name: &str) -> Option<PathBuf> {
+        ["m3u8", "m3u"]
+            .iter()
+            .map(|extension| self.settings.dir.join(format!("{name}.{extension}")))
+            .find(|path| path.exists())
     }
 
     fn write(&self, path: &Path, m3u: &M3u) -> Result<(), PlaylistError> {
@@ -404,6 +407,10 @@ impl PlaylistRead for PlaylistStore {
 
     fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError> {
         self.file_entries(&self.file(playlist)?)
+    }
+
+    fn file_named(&self, name: &str) -> Option<PathBuf> {
+        self.file_in_dir(playlist::valid_name(name)?)
     }
 
     fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {

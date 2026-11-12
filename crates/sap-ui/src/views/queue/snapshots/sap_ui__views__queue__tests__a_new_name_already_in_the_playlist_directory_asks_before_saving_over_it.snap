@@ -1,0 +1,39 @@
+---
+source: crates/sap-ui/src/views/queue/tests.rs
+expression: question
+---
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                                Artist                  Year  Time ┃│
+│┃   1  Speak to Me                          Pink Floyd              1973  1:13 ┃│
+│┃   2  Breathe (In the Air)                 Pink Floyd              1973  2:43 ┃│
+│┃ ▶ 3  On┏ Update "Old.m3u"? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓3  3:36 ┃│
+│┃   4  Ti┃                                                            ┃3  6:53 ┃│
+│┃▌  5  To┃  r    Replace what's in it with the 12 queued tracks       ┃1  4:36 ┃│
+│┃▌  6  Re┃  a    Append the 12 queued tracks                          ┃1  6:10 ┃│
+│┃▌› 7  YY┃  Esc  Cancel                                               ┃1  4:26 ┃│
+│┃   8  Li┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛1  4:21 ┃│
+│┃   9  Kashmir                              Led Zeppelin            1975  8:37 ┃│
+│┃  10  Ten Years Gone                       Led Zeppelin            1975  6:32 ┃│
+│┃ !11  The Song Remains the Same (missing)  Led Zeppelin            1973  5:29 ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc................................cccccc..................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a.b.b..bbabbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab..bbbb.a│
+│a...c....a............................................................ac..cccc.a│
+│aaaadaaaaa..b.........................................................adaaddddaa│
+│aaaadaaaaa..b.........................................................adaaddddaa│
+│aaeefeeeea..bbb.......................................................afeeffffea│
+│a...c....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a..cc...............................................................cccc..cccc.a│
+│a.gcc..ccccccccccccccccccccccccccccccccccc..cccccccccccc............cccc..cccc.a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red

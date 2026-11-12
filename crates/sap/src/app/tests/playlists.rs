@@ -238,3 +238,76 @@ fn d_takes_a_playlist_off_the_list_and_keeps_its_file() {
     let screen = harness.snapshot(100, 16);
     assert!(screen.contains("No playlists yet"), "{screen}");
 }
+
+#[test]
+fn w_saves_the_queue_as_a_new_playlist_that_is_then_listed() {
+    let (mut harness, _music) = playlist_harness();
+    harness.keys("3 enter 2 w S u m m e r enter");
+    let saved = harness.playlist_dir().join("Summer.m3u8");
+    let text = fs::read_to_string(&saved).unwrap();
+    assert_eq!(
+        text.lines().filter(|line| !line.starts_with('#')).count(),
+        3,
+        "the files queued, the gone one too: {text}"
+    );
+    assert!(text.contains("01 Tom Sawyer.flac") && text.contains("/nowhere/Gone.flac"));
+    assert_eq!(serve(&mut harness), [LibraryCommand::AddPlaylists(saved)]);
+    harness.keys("3");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("▌Summer"),
+        "the cursor goes to it: {screen}"
+    );
+}
+
+#[test]
+fn w_replaces_or_appends_to_a_playlist_after_asking() {
+    let (mut harness, _music) = playlist_harness();
+    let road_trip = harness.playlist_dir().join("Road Trip.m3u8");
+    let entries = |path: &Path| {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .count()
+    };
+    harness.queue(vec![track("Limelight", 259)]);
+    harness.keys("2 w down enter");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("Replace its 4 tracks with the 1 queued track"),
+        "{screen}"
+    );
+    harness.keys("a");
+    assert_eq!(entries(&road_trip), 5, "appended");
+    harness.keys("3");
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("5 tracks"), "read again: {screen}");
+
+    harness.keys("2 w down enter r");
+    assert_eq!(entries(&road_trip), 1, "replaced");
+    assert_eq!(harness.library_commands(), [], "still the same playlist");
+}
+
+#[test]
+fn saving_over_a_file_that_is_not_listed_asks_then_lists_it() {
+    let (mut harness, _music) = playlist_harness();
+    let old = harness.playlist_dir().join("Old.m3u");
+    fs::write(&old, "/nowhere/old.mp3\n").unwrap();
+    harness.queue(vec![track("Limelight", 259)]);
+    harness.keys("2 w O l d enter");
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("Update \"Old.m3u\"?"), "{screen}");
+    assert_eq!(
+        fs::read_to_string(&old).unwrap(),
+        "/nowhere/old.mp3\n",
+        "not yet"
+    );
+    harness.keys("a");
+    let text = fs::read_to_string(&old).unwrap();
+    assert!(
+        text.contains("/nowhere/old.mp3") && text.contains("Limelight"),
+        "{text}"
+    );
+    assert_eq!(serve(&mut harness), [LibraryCommand::AddPlaylists(old)]);
+}

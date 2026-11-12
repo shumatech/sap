@@ -1,0 +1,138 @@
+---
+source: crates/sap-ui/src/views/queue/tests.rs
+expression: "format!(\"opened\\n{empty}\\nnamed\\n{named}\\nupdating\\n{update}\")"
+---
+opened
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                                Artist                  Year  Time ┃│
+│┃   1  Speak to Me                          Pink Floyd              1973  1:13 ┃│
+│┃   2  Br┏ Save queue as playlist ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓3  2:43 ┃│
+│┃ ▶ 3  On┃ Name ▏                                                     ┃3  3:36 ┃│
+│┃   4  Ti┃ ────────────────────────────────────────────────────────── ┃3  6:53 ┃│
+│┃▌  5  To┃▌+ New playlist                                             ┃1  4:36 ┃│
+│┃▌  6  Re┃  Road Trip Classics          38 tracks   (replace / append)┃1  6:10 ┃│
+│┃▌› 7  YY┃  Road Trip 2019              22 tracks   (replace / append)┃1  4:26 ┃│
+│┃   8  Li┃  Road Trip                    5 tracks   (replace / append)┃1  4:21 ┃│
+│┃   9  Ka┃  Running                     61 tracks   (replace / append)┃5  8:37 ┃│
+│┃  10  Te┃                                                            ┃5  6:32 ┃│
+│┃ !11  Th┃  ⏎ save   ↑↓ pick existing   Esc cancel                    ┃3  5:29 ┃│
+│┃  12  Si┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛2  6:25 ┃│
+│┃                                                                              ┃│
+│┃                                                                              ┃│
+│┃                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc................................cccccc..................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a...c....abbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac..cccc.a│
+│a.b.b..bba.bbbbbb.....................................................ab..bbbb.a│
+│a...c....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ac..cccc.a│
+│aaaadaaaaaaeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeadaaddddaa│
+│aaaadaaaaa..............................ccccccccccccccccccccccccccccccadaaddddaa│
+│aaeefeeeea..............................ccccccccccccccccccccccccccccccafeeffffea│
+│a...c....a..............................ccccccccccccccccccccccccccccccac..cccc.a│
+│a...c....a..............................ccccccccccccccccccccccccccccccac..cccc.a│
+│a..cc....a............................................................ac..cccc.a│
+│a.gcc..cca............................................................ac..cccc.a│
+│a..cc....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac..cccc.a│
+│a..............................................................................a│
+│a..............................................................................a│
+│a..............................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+named
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                                Artist                  Year  Time ┃│
+│┃   1  Speak to Me                          Pink Floyd              1973  1:13 ┃│
+│┃   2  Breathe (In the Air)                 Pink Floyd              1973  2:43 ┃│
+│┃ ▶ 3  On┏ Save queue as playlist ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓3  3:36 ┃│
+│┃   4  Ti┃ Name ▏Road Trip                                            ┃3  6:53 ┃│
+│┃▌  5  To┃ ────────────────────────────────────────────────────────── ┃1  4:36 ┃│
+│┃▌  6  Re┃▌+ New playlist "Road Trip"                                 ┃1  6:10 ┃│
+│┃▌› 7  YY┃  Road Trip Classics          38 tracks   (replace / append)┃1  4:26 ┃│
+│┃   8  Li┃  Road Trip 2019              22 tracks   (replace / append)┃1  4:21 ┃│
+│┃   9  Ka┃  Road Trip                    5 tracks   (replace / append)┃5  8:37 ┃│
+│┃  10  Te┃                                                            ┃5  6:32 ┃│
+│┃ !11  Th┃  ⏎ save   ↑↓ pick existing   Esc cancel                    ┃3  5:29 ┃│
+│┃  12  Si┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛2  6:25 ┃│
+│┃                                                                              ┃│
+│┃                                                                              ┃│
+│┃                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc................................cccccc..................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a.b.b..bbabbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab..bbbb.a│
+│a...c....a.bbbbbb.....................................................ac..cccc.a│
+│aaaadaaaaa.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.adaaddddaa│
+│aaaadaaaaaaeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeadaaddddaa│
+│aaeefeeeea..............................ccccccccccccccccccccccccccccccafeeffffea│
+│a...c....a..............................ccccccccccccccccccccccccccccccac..cccc.a│
+│a...c....a..............................ccccccccccccccccccccccccccccccac..cccc.a│
+│a..cc....a............................................................ac..cccc.a│
+│a.gcc..cca............................................................ac..cccc.a│
+│a..cc....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac..cccc.a│
+│a..............................................................................a│
+│a..............................................................................a│
+│a..............................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red
+
+updating
+│┏ Queue · 12 tracks · 1h 01m · 56:00 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃   #  Title                                Artist                  Year  Time ┃│
+│┃   1  Speak to Me                          Pink Floyd              1973  1:13 ┃│
+│┃   2  Breathe (In the Air)                 Pink Floyd              1973  2:43 ┃│
+│┃ ▶ 3  On the Run                           Pink Floyd              1973  3:36 ┃│
+│┃   4  Time                                 Pink Floyd              1973  6:53 ┃│
+│┃▌  5  To┏ Update "Road Trip Classics"? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓1  4:36 ┃│
+│┃▌  6  Re┃                                                            ┃1  6:10 ┃│
+│┃▌› 7  YY┃  r    Replace its 38 tracks with the 12 queued tracks      ┃1  4:26 ┃│
+│┃   8  Li┃  a    Append the 12 queued tracks (50 total)               ┃1  4:21 ┃│
+│┃   9  Ka┃  Esc  Cancel                                               ┃5  8:37 ┃│
+│┃  10  Te┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛5  6:32 ┃│
+│┃ !11  The Song Remains the Same (missing)  Led Zeppelin            1973  5:29 ┃│
+│┃  12  Sirius / Eye in the Sky              The Alan Parsons Proj…  1982  6:25 ┃│
+│┃                                                                              ┃│
+│┃                                                                              ┃│
+│┃                                                                              ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 selected · 7/12 ━┛│
+│abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a...c..ccccc................................cccccc..................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a...c...............................................................cccc..cccc.a│
+│a.b.b..bbbbbbbbbb...........................bbbbbbbbbb..............bbbb..bbbb.a│
+│a...c...............................................................cccc..cccc.a│
+│aaaadaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaadaaddddaa│
+│aaaadaaaaa............................................................adaaddddaa│
+│aaeefeeeea..b.........................................................afeeffffea│
+│a...c....a..b.........................................................ac..cccc.a│
+│a...c....a..bbb.......................................................ac..cccc.a│
+│a..cc....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac..cccc.a│
+│a.gcc..ccccccccccccccccccccccccccccccccccc..cccccccccccc............cccc..cccc.a│
+│a..cc...............................................................cccc..cccc.a│
+│a..............................................................................a│
+│a..............................................................................a│
+│a..............................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Cyan, dim
+e: fg Cyan, reversed
+f: fg Cyan, dim, reversed
+g: fg Red

@@ -4,6 +4,8 @@
 //! Reading playlists: the Playlists view's rows and preview, and the tracks a playlist queues
 //! (DESIGN.md §3.8).
 
+use std::path::PathBuf;
+
 use crate::model::{PlaylistEntry, PlaylistId, PlaylistInfo, Track};
 use crate::ports::LibraryError;
 
@@ -34,4 +36,8 @@ pub trait PlaylistRead {
     ///
     /// The playlist isn't listed, or its file or the library can't be read.
     fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError>;
+
+    /// The file already in the playlist directory that a new playlist called `name` would be
+    /// saved over (`<name>.m3u8`, or `<name>.m3u`), listed or not. Saving over it asks first.
+    fn file_named(&self, name: &str) -> Option<PathBuf>;
 }

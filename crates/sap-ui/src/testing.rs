@@ -455,6 +455,8 @@ pub(crate) struct FakePlaylists {
     pub(crate) lists: Cell<usize>,
     /// How many times a playlist's entries were read.
     pub(crate) previews: Cell<usize>,
+    /// The files in the playlist directory that aren't listed, by name.
+    pub(crate) unlisted: Vec<(String, PathBuf)>,
 }
 
 impl FakePlaylists {
@@ -485,6 +487,20 @@ impl PlaylistRead for FakePlaylists {
             .iter()
             .map(|(info, _)| info.clone())
             .collect())
+    }
+
+    fn file_named(&self, name: &str) -> Option<PathBuf> {
+        let listed = self.playlists.iter().find_map(|(info, _)| {
+            info.file
+                .clone()
+                .filter(|_| !info.elsewhere && info.name == name)
+        });
+        listed.or_else(|| {
+            self.unlisted
+                .iter()
+                .find(|(unlisted, _)| unlisted == name)
+                .map(|(_, path)| path.clone())
+        })
     }
 
     fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError> {

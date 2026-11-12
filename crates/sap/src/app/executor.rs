@@ -18,7 +18,8 @@ use sap_core::status::PlayerStatus;
 use sap_library::scanner::ScanMode;
 use sap_library::{LibraryCommand, SourceSpec};
 use sap_ui::intent::{
-    Intent, LibraryTracks, PickerPurpose, QueueEdit, QueueSelect, QueueSort, Transport, Where,
+    Intent, LibraryTracks, PickerPurpose, QueueEdit, QueueSelect, QueueSort, SaveInto, SaveTo,
+    Transport, Where,
 };
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
@@ -298,6 +299,7 @@ impl IntentExecutor {
             }
             | Intent::RenamePlaylist { .. }
             | Intent::RemovePlaylist(_)
+            | Intent::SaveQueue(_)
             | Intent::EnqueuePlaylist { .. }
             | Intent::PlayPlaylist { .. } => {
                 self.playlist_intent(intent, playlists, state);
@@ -339,6 +341,10 @@ impl IntentExecutor {
                 self.library.send(LibraryCommand::RemovePlaylist(playlist));
                 return;
             }
+            Intent::SaveQueue(to) => {
+                self.save_queue(to, playlists, state);
+                return;
+            }
             _ => return,
         };
         match self.enqueue_playlist(playlist, at, playlists, state) {
@@ -357,6 +363,38 @@ impl IntentExecutor {
             Err(error) => {
                 tracing::warn!(%playlist, "can't read the playlist: {error}");
             }
+        }
+    }
+
+    /// Saves the queue's tracks `to` a playlist: one that wasn't listed is once it's written,
+    /// and a listed one is read again.
+    fn save_queue(&self, to: SaveTo, playlists: &dyn Playlists, state: &mut AppState) {
+        let tracks: Vec<Track> = state
+            .queue
+            .entries()
+            .iter()
+            .map(|entry| entry.track.as_ref().clone())
+            .collect();
+        let saved = match to {
+            SaveTo::New(name) => playlists
+                .save_new(&name, &tracks)
+                .map(|path| self.library.send(LibraryCommand::AddPlaylists(path))),
+            SaveTo::Update {
+                into: SaveInto::Playlist(playlist),
+                append,
+            } => playlists.update(playlist, &tracks, append),
+            // A file asked about that isn't listed yet: it is now.
+            SaveTo::Update {
+                into: SaveInto::File(path),
+                append,
+            } => playlists
+                .update_file(&path, &tracks, append)
+                .map(|()| self.library.send(LibraryCommand::AddPlaylists(path))),
+        };
+        match saved {
+            Ok(()) => state.playlists_version += 1,
+            // Toasts arrive with step 39.
+            Err(error) => tracing::warn!("can't save the queue: {error}"),
         }
     }
 
