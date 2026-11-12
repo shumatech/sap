@@ -41,6 +41,43 @@ fn secs(seconds: u64) -> Duration {
 }
 
 #[test]
+fn clicks_seek_along_the_bar_and_show_a_tab() {
+    use sap_ui::mouse::{Mouse, MouseKind};
+    let mut harness = AppHarness::new();
+    harness.playing(vec![track("Tom Sawyer", 120)], secs(60));
+    let screen = harness.snapshot(80, 24);
+    // The position line, `1:00 ━━━━━●····· 2:00`: the bar is between the times.
+    let (y, line) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("1:00 ") && line.contains(" 2:00"))
+        .unwrap();
+    let line: Vec<char> = line.trim_start_matches('│').chars().collect();
+    let text: String = line.iter().collect();
+    let start = text.find("1:00 ").unwrap();
+    let first = u16::try_from(line[..start].len() + 5).unwrap();
+    let y = u16::try_from(y).unwrap();
+    let press = |harness: &mut AppHarness, x, y| {
+        harness.event(AppEvent::Mouse(Mouse::new(MouseKind::Press, x, y)));
+    };
+    press(&mut harness, first, y);
+    assert_eq!(
+        harness.take_commands(),
+        [PlayerCommand::Seek(Duration::ZERO)]
+    );
+    // ` sap  [1 Library]   2 Queue …`
+    press(&mut harness, 21, 0);
+    assert_eq!(harness.app().state().ui.mode, ManagerMode::Queue);
+    // Nothing loaded: nothing to seek.
+    harness.keys("ctrl-x");
+    harness.take_commands();
+    harness.player().set_status(|status| status.entry = None);
+    harness.event(AppEvent::Tick);
+    press(&mut harness, first, y);
+    assert_eq!(harness.take_commands(), []);
+}
+
+#[test]
 fn transport_keys_drive_the_player() {
     let mut harness = AppHarness::new();
     harness.playing(vec![track("Tom Sawyer", 120), track("YYZ", 260)], secs(60));

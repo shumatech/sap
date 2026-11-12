@@ -550,6 +550,9 @@ impl IntentExecutor {
             Transport::SeekBack if loaded => seek_by(status, small, false),
             Transport::SeekForwardLarge if loaded => seek_by(status, large, true),
             Transport::SeekBackLarge if loaded => seek_by(status, large, false),
+            Transport::SeekTo(to) if loaded => {
+                PlayerCommand::Seek(status.duration.map_or(to, |duration| to.min(duration)))
+            }
             Transport::VolumeUp => {
                 PlayerCommand::SetVolume(status.volume.saturating_add(VOLUME_STEP).min(100))
             }
@@ -567,7 +570,8 @@ impl IntentExecutor {
             | Transport::SeekForward
             | Transport::SeekBack
             | Transport::SeekForwardLarge
-            | Transport::SeekBackLarge => return,
+            | Transport::SeekBackLarge
+            | Transport::SeekTo(_) => return,
         };
         self.player.send(command);
     }

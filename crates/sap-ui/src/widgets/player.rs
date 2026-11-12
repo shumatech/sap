@@ -14,6 +14,8 @@
 //! shows its file name as the title and its directory as the album. Below 40 columns the
 //! artwork column goes (§3.13).
 
+use std::time::Duration;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -236,15 +238,13 @@ impl<'a> PlayerPanel<'a> {
         lines
     }
 
-    /// The position line: `2:41 ━━━━●···· 6:23`, or just the elapsed time when the length isn't
-    /// known.
-    fn render_progress(&self, area: Rect, buf: &mut Buffer) {
-        let label = self.style(StyleKey::PlayerLabel);
-        let elapsed = fmt_duration(self.status.position);
-        let Some(duration) = self.status.duration.filter(|duration| !duration.is_zero()) else {
-            buf.set_stringn(area.x, area.y, &elapsed, usize::from(area.width), label);
-            return;
-        };
+    /// The times either side of the position bar, and the track's length; `None` when the
+    /// length isn't known.
+    fn times(&self) -> Option<(String, String, Duration)> {
+        let duration = self
+            .status
+            .duration
+            .filter(|duration| !duration.is_zero())?;
         let right = match self.time_right {
             TimeRight::Total => fmt_duration(duration),
             TimeRight::Remaining => {
@@ -254,19 +254,58 @@ impl<'a> PlayerPanel<'a> {
                 )
             }
         };
+        Some((fmt_duration(self.status.position), right, duration))
+    }
+
+    /// The bar's cells on the position line `row`, between the times; `None` when there's no
+    /// bar.
+    fn bar_on(&self, row: Rect) -> Option<Rect> {
+        let (elapsed, right, _) = self.times()?;
         let left_width = text_width(&elapsed) + 1;
         let right_width = text_width(&right) + 1;
-        if area.width < left_width + right_width + 2 {
+        (row.width >= left_width + right_width + 2).then(|| {
+            Rect::new(
+                row.x + left_width,
+                row.y,
+                row.width - left_width - right_width,
+                1,
+            )
+        })
+    }
+
+    /// Where the position bar is when the panel is drawn in `area`: what a click seeks along.
+    #[must_use]
+    pub fn bar_area(&self, area: Rect) -> Option<Rect> {
+        self.now.as_ref()?;
+        let (_, text) = self.split(area)?;
+        self.bar_on(self.progress_row(text)?)
+    }
+
+    /// The position line in `text`, if it has room for one.
+    fn progress_row(&self, text: Rect) -> Option<Rect> {
+        let y = match self.layout {
+            PlayerLayout::Compact if text.height > 3 => text.y + 3,
+            PlayerLayout::Expanded if text.height > 1 => text.bottom() - 1,
+            _ => return None,
+        };
+        Some(Rect {
+            y,
+            height: 1,
+            ..text
+        })
+    }
+
+    /// The position line: `2:41 ━━━━●···· 6:23`, or just the elapsed time when the length isn't
+    /// known.
+    fn render_progress(&self, area: Rect, buf: &mut Buffer) {
+        let label = self.style(StyleKey::PlayerLabel);
+        let (Some((elapsed, right, duration)), Some(bar)) = (self.times(), self.bar_on(area))
+        else {
+            let elapsed = fmt_duration(self.status.position);
             buf.set_stringn(area.x, area.y, &elapsed, usize::from(area.width), label);
             return;
-        }
+        };
         buf.set_string(area.x, area.y, &elapsed, label);
-        let bar = Rect::new(
-            area.x + left_width,
-            area.y,
-            area.width - left_width - right_width,
-            1,
-        );
         let ratio = self.status.position.as_secs_f64() / duration.as_secs_f64();
         ProgressBar::new(ratio, self.progress, self.theme)
             .knob(true)
@@ -347,15 +386,8 @@ impl<'a> PlayerPanel<'a> {
                 self.style(StyleKey::PlayerLabel),
             );
         }
-        if text.height > 3 {
-            self.render_progress(
-                Rect {
-                    y: text.y + 3,
-                    height: 1,
-                    ..text
-                },
-                buf,
-            );
+        if let Some(row) = self.progress_row(text) {
+            self.render_progress(row, buf);
         }
     }
 
@@ -430,15 +462,8 @@ impl<'a> PlayerPanel<'a> {
                 );
             }
         }
-        if text.height > 1 {
-            self.render_progress(
-                Rect {
-                    y: text.bottom() - 1,
-                    height: 1,
-                    ..text
-                },
-                buf,
-            );
+        if let Some(row) = self.progress_row(text) {
+            self.render_progress(row, buf);
         }
     }
 
@@ -459,35 +484,49 @@ impl<'a> PlayerPanel<'a> {
     }
 }
 
-impl Widget for PlayerPanel<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
+impl PlayerPanel<'_> {
+    /// The panel in `area` split into the artwork's columns, if it has them, and the text's.
+    /// `None` when it's too small to draw.
+    fn split(&self, area: Rect) -> Option<(Option<Rect>, Rect)> {
         let area = Rect {
             height: area.height.min(self.layout.rows()),
             ..area
         };
         if area.width < 3 || area.is_empty() {
-            return;
+            return None;
         }
         let mut text = Rect {
             x: area.x + 1,
             width: area.width - 2,
             ..area
         };
-        if let (Some(cols), Some(painter)) = (self.art_cols(area), self.art) {
+        let mut art = None;
+        if let (Some(cols), Some(_)) = (self.art_cols(area), self.art) {
             let gap = match self.layout {
                 PlayerLayout::Compact => 2,
                 PlayerLayout::Expanded => 3,
             };
             if cols + gap < text.width {
-                let art = Rect {
+                art = Some(Rect {
                     width: cols,
                     ..text
-                };
-                let key = self.now.map_or(&IDLE_ART, |now| now.art);
-                painter.draw(art, buf, key);
+                });
                 text.x += cols + gap;
                 text.width -= cols + gap;
             }
+        }
+        Some((art, text))
+    }
+}
+
+impl Widget for PlayerPanel<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let Some((art, text)) = self.split(area) else {
+            return;
+        };
+        if let (Some(art), Some(painter)) = (art, self.art) {
+            let key = self.now.map_or(&IDLE_ART, |now| now.art);
+            painter.draw(art, buf, key);
         }
         match &self.now {
             None => self.render_idle(text, buf),

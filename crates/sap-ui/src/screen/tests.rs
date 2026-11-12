@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -706,4 +707,180 @@ fn a_global_command_from_the_help_overlay_is_an_intent() {
     );
     assert_eq!(press(&mut screen, &world, "esc"), []);
     assert!(screen.help_overlay().is_none());
+}
+
+/// The text of `buffer`'s row `y`, from column `x`, `len` cells.
+fn cells(terminal: &Terminal<TestBackend>, x: u16, y: u16, len: u16) -> String {
+    let buffer = terminal.backend().buffer();
+    (x..x + len).map(|x| buffer[(x, y)].symbol()).collect()
+}
+
+fn draw(screen: &mut Screen, world: &World, width: u16, height: u16) -> Terminal<TestBackend> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal
+        .draw(|frame| screen.render(frame, &world.ctx()))
+        .unwrap();
+    terminal
+}
+
+fn click(screen: &mut Screen, world: &World, kind: MouseKind, x: u16, y: u16) -> Option<Intent> {
+    screen.mouse(Mouse::new(kind, x, y), &world.ctx())
+}
+
+const fn seek(to: Duration) -> Intent {
+    Intent::Transport(Transport::SeekTo(to))
+}
+
+/// The middle of `cell` of a bar `width` cells wide, along a 4:36 track.
+fn middle(cell: u32, width: u32) -> Intent {
+    seek(Duration::from_secs(276) * (2 * cell + 1) / (2 * width))
+}
+
+#[test]
+fn a_click_on_the_position_bar_seeks_where_the_knob_would_be() {
+    let world = World::playing();
+    let length = Duration::from_secs(276);
+    for layout in [PlayerLayout::Compact, PlayerLayout::Expanded] {
+        let mut world = World::playing();
+        world.ui.layout = layout;
+        let mut screen = Screen::new();
+        let terminal = draw(&mut screen, &world, 80, 24);
+        let bar = screen.hits.bar.expect("a bar");
+        // `1:02 ━━━━●···· 4:36`
+        assert_eq!(cells(&terminal, bar.x - 5, bar.y, 5), "1:02 ", "{layout:?}");
+        assert_eq!(
+            cells(&terminal, bar.right(), bar.y, 5),
+            " 4:36",
+            "{layout:?}"
+        );
+        let width = u32::from(bar.width);
+        let press = |screen: &mut Screen, x| click(screen, &world, MouseKind::Press, x, bar.y);
+        assert_eq!(press(&mut screen, bar.x), Some(seek(Duration::ZERO)));
+        assert_eq!(
+            press(&mut screen, bar.x + 10),
+            Some(middle(10, width)),
+            "{layout:?}"
+        );
+        assert_eq!(
+            press(&mut screen, bar.right() - 1),
+            Some(middle(width - 1, width))
+        );
+        // The times beside it aren't the bar.
+        assert_eq!(press(&mut screen, bar.x - 2), None);
+        assert_eq!(press(&mut screen, bar.right() + 1), None);
+    }
+    let mut screen = Screen::new();
+    draw(&mut screen, &world, 80, 24);
+    let bar = screen.hits.bar.unwrap();
+    let width = u32::from(bar.width);
+    // The knob lands on the cell clicked, even half a cell short.
+    let knob = |to: Duration| {
+        let early = (length / (2 * width)).saturating_sub(Duration::from_millis(1));
+        let to = to.saturating_sub(early).as_nanos();
+        u16::try_from(to * u128::from(width) / length.as_nanos()).unwrap()
+    };
+    for cell in [0, 1, 17, bar.width - 1] {
+        let Some(Intent::Transport(Transport::SeekTo(to))) =
+            click(&mut screen, &world, MouseKind::Press, bar.x + cell, bar.y)
+        else {
+            panic!("no seek");
+        };
+        assert_eq!(knob(to), cell);
+    }
+}
+
+#[test]
+fn dragging_from_the_bar_seeks_along_it() {
+    let world = World::playing();
+    let mut screen = Screen::new();
+    draw(&mut screen, &world, 80, 24);
+    let bar = screen.hits.bar.unwrap();
+    let width = u32::from(bar.width);
+    let mut act = |kind, x, y| click(&mut screen, &world, kind, x, y);
+    // A drag that didn't start on the bar does nothing.
+    assert_eq!(act(MouseKind::Press, 3, 5), None);
+    assert_eq!(act(MouseKind::Drag, bar.x + 4, bar.y), None);
+    assert_eq!(act(MouseKind::Release, bar.x + 4, bar.y), None);
+    assert_eq!(
+        act(MouseKind::Press, bar.x + 2, bar.y),
+        Some(middle(2, width))
+    );
+    // Once for each cell it reaches, wherever the pointer is: off the bar, the nearest end.
+    assert_eq!(act(MouseKind::Drag, bar.x + 2, bar.y), None);
+    assert_eq!(
+        act(MouseKind::Drag, bar.x + 5, bar.y - 3),
+        Some(middle(5, width))
+    );
+    assert_eq!(
+        act(MouseKind::Drag, bar.right() + 6, bar.y),
+        Some(middle(width - 1, width))
+    );
+    assert_eq!(act(MouseKind::Drag, bar.right() + 8, bar.y), None);
+    assert_eq!(act(MouseKind::Drag, 0, bar.y), Some(seek(Duration::ZERO)));
+    assert_eq!(act(MouseKind::Release, 0, bar.y), None);
+    assert_eq!(act(MouseKind::Drag, bar.x + 9, bar.y), None, "it's over");
+}
+
+#[test]
+fn a_click_on_a_tab_shows_its_mode() {
+    let world = World::playing();
+    let mut screen = Screen::new();
+    let terminal = draw(&mut screen, &world, 80, 24);
+    // ` sap  [1 Library]   2 Queue    3 Playlists    4 Sources`
+    assert_eq!(cells(&terminal, 19, 0, 9), " 2 Queue ");
+    let mut press = |x, y| click(&mut screen, &world, MouseKind::Press, x, y);
+    assert_eq!(press(19, 0), Some(Intent::Show(ManagerMode::Queue)));
+    assert_eq!(press(27, 0), Some(Intent::Show(ManagerMode::Queue)));
+    assert_eq!(press(36, 0), Some(Intent::Show(ManagerMode::Playlists)));
+    assert_eq!(press(10, 0), Some(Intent::Show(ManagerMode::Library)));
+    // Between the tabs, `sap`, and the manager under them.
+    assert_eq!(press(28, 0), None);
+    assert_eq!(press(2, 0), None);
+    assert_eq!(press(20, 1), None);
+    // The wheel isn't a click.
+    assert_eq!(
+        click(&mut screen, &world, MouseKind::ScrollDown, 20, 0),
+        None
+    );
+}
+
+#[test]
+fn the_help_overlay_keeps_its_mode_but_the_bar_still_seeks() {
+    let world = World::playing();
+    let mut screen = Screen::new();
+    draw(&mut screen, &world, 80, 24);
+    press(&mut screen, &world, "?");
+    draw(&mut screen, &world, 80, 24);
+    assert!(screen.help_overlay().is_some());
+    assert_eq!(click(&mut screen, &world, MouseKind::Press, 20, 0), None);
+    let bar = screen.hits.bar.unwrap();
+    assert!(click(&mut screen, &world, MouseKind::Press, bar.x, bar.y).is_some());
+}
+
+#[test]
+fn without_a_bar_or_full_screen_clicks_do_nothing() {
+    // Nothing playing: no bar.
+    let idle = World::new();
+    let mut screen = Screen::new();
+    draw(&mut screen, &idle, 80, 24);
+    assert_eq!(screen.hits.bar, None);
+    for x in 0..80 {
+        assert_eq!(click(&mut screen, &idle, MouseKind::Press, x, 21), None);
+    }
+    // Too short for the manager: the bar, but no tabs.
+    let world = World::playing();
+    let mut screen = Screen::new();
+    draw(&mut screen, &world, 80, 6);
+    assert!(screen.hits.bar.is_some());
+    assert_eq!(screen.hits.tabs, Vec::new());
+    // Inline: sap leaves the mouse to the terminal.
+    let mut inline = World::playing();
+    inline.ui.inline = true;
+    let mut screen = Screen::new();
+    draw(&mut screen, &inline, 80, 5);
+    let bar = screen.hits.bar.unwrap();
+    assert_eq!(
+        click(&mut screen, &inline, MouseKind::Press, bar.x, bar.y),
+        None
+    );
 }

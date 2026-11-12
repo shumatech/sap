@@ -171,6 +171,44 @@ fn the_tab_bar_matches_the_mockup() {
     );
 }
 
+#[test]
+fn clicks_find_the_tab_drawn_there() {
+    let theme = Theme::default();
+    let icons = Icons::default();
+    let area = Rect::new(0, 0, 96, 1);
+    // ` sap  [1 Library]   2 Queue    3 Playlists    4 Sources`
+    let bar = TabBar::new(&TABS, 0, &theme, &icons);
+    assert_eq!(
+        bar.tab_areas(area),
+        vec![
+            (Rect::new(6, 0, 11, 1), 0),
+            (Rect::new(19, 0, 9, 1), 1),
+            (Rect::new(30, 0, 13, 1), 2),
+            (Rect::new(45, 0, 11, 1), 3),
+        ]
+    );
+    // Just the keys, when the names don't fit with the status.
+    let bar = TabBar::new(&TABS, 1, &theme, &icons).status(TabStatus::Text("a long status here"));
+    let areas = bar.tab_areas(Rect::new(0, 0, 40, 1));
+    assert_eq!(
+        areas.iter().map(|(rect, _)| rect.width).collect::<Vec<_>>(),
+        [3, 9, 3, 3]
+    );
+    // Cut at the edge, keys only: ` sap  [1 Library]   2    3`; no tabs past it.
+    let areas = TabBar::new(&TABS, 0, &theme, &icons).tab_areas(Rect::new(0, 0, 25, 1));
+    assert_eq!(
+        areas,
+        vec![
+            (Rect::new(6, 0, 11, 1), 0),
+            (Rect::new(19, 0, 3, 1), 1),
+            (Rect::new(24, 0, 1, 1), 2)
+        ]
+    );
+    // The picker's breadcrumb is no tab.
+    let bar = TabBar::new(&TABS, 3, &theme, &icons).breadcrumb(Some("Add source"));
+    assert_eq!(bar.tab_areas(area), Vec::new());
+}
+
 /// The help bar's text alone.
 fn help_text(context: KeyContext, width: u16) -> String {
     let items = Keymap::defaults().help_bar(context, LabelStyle::Short);

@@ -8,6 +8,7 @@
 //! playlists, deleting files).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use sap_core::model::{PlaylistId, SourceId, TrackId};
 use sap_core::ports::{Browse, TrackSet};
@@ -71,6 +72,8 @@ pub enum Transport {
     SeekForwardLarge,
     /// Seek back a large step.
     SeekBackLarge,
+    /// Seek to this far into the track (a click on the position bar).
+    SeekTo(Duration),
     /// Volume up 5 %.
     VolumeUp,
     /// Volume down 5 %.

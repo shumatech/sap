@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The input reader (DESIGN.md §4.3): keys and resizes on a thread of its own.
+//! The input reader (DESIGN.md §4.3): keys, the mouse and resizes on a thread of its own.
 //!
 //! It pauses while the terminal is being asked something, such as the cursor position to place
 //! an inline viewport, since the reply comes in on the same input and the reader would take it
@@ -18,6 +18,7 @@ use std::time::Duration;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 use ratatui::layout::Size;
 use sap_ui::keymap::KeyChord;
+use sap_ui::mouse::Mouse;
 
 use crate::app::AppEvent;
 
@@ -106,7 +107,7 @@ impl Drop for Paused<'_> {
 }
 
 impl InputReader {
-    /// Starts reading `source`, sending keys and resizes to `sender`, until it goes away or
+    /// Starts reading `source`, sending keys, the mouse and resizes to `sender`, until it goes away or
     /// the source fails.
     pub fn spawn(mut source: impl InputSource, sender: Sender<AppEvent>) -> Self {
         let gate = Arc::new(Gate::default());
@@ -131,6 +132,10 @@ impl InputReader {
                                 None => continue,
                             }
                         }
+                        Ok(Event::Mouse(mouse)) => match Mouse::from_event(mouse) {
+                            Some(mouse) => AppEvent::Mouse(mouse),
+                            None => continue,
+                        },
                         Ok(Event::Resize(width, height)) => {
                             AppEvent::Resize(Size::new(width, height))
                         }
@@ -180,7 +185,10 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
 
-    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use sap_ui::mouse::MouseKind;
 
     use super::*;
 
@@ -207,12 +215,21 @@ mod tests {
         }
     }
 
+    fn mouse(kind: MouseEventKind) -> Event {
+        Event::Mouse(MouseEvent {
+            kind,
+            column: 4,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
     fn key(c: char) -> Event {
         Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
     }
 
     #[test]
-    fn keys_and_resizes_are_sent_and_releases_dropped() {
+    fn keys_the_mouse_and_resizes_are_sent_and_the_rest_dropped() {
         let events = Arc::new(Mutex::new(VecDeque::from([
             key('a'),
             Event::Key(KeyEvent {
@@ -221,6 +238,9 @@ mod tests {
             }),
             Event::Resize(80, 24),
             Event::FocusGained,
+            mouse(MouseEventKind::Moved),
+            mouse(MouseEventKind::Down(MouseButton::Right)),
+            mouse(MouseEventKind::Down(MouseButton::Left)),
             key('c'),
         ])));
         let (sender, receiver) = mpsc::channel();
@@ -232,12 +252,16 @@ mod tests {
             },
             sender,
         );
-        let got: Vec<AppEvent> = (0..3)
+        let got: Vec<AppEvent> = (0..4)
             .map(|_| receiver.recv_timeout(Duration::from_secs(5)).unwrap())
             .collect();
         assert!(matches!(&got[0], AppEvent::Key(chord) if *chord == KeyChord::char('a')));
         assert!(matches!(got[1], AppEvent::Resize(size) if size == Size::new(80, 24)));
-        assert!(matches!(&got[2], AppEvent::Key(chord) if *chord == KeyChord::char('c')));
+        assert!(matches!(
+            got[2],
+            AppEvent::Mouse(mouse) if mouse == Mouse::new(MouseKind::Press, 4, 2)
+        ));
+        assert!(matches!(&got[3], AppEvent::Key(chord) if *chord == KeyChord::char('c')));
     }
 
     #[test]

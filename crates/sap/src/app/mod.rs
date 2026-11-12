@@ -35,6 +35,7 @@ use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
 use sap_ui::intent::ManagerMode;
 use sap_ui::keymap::{KeyChord, Keymap};
+use sap_ui::mouse::Mouse;
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
@@ -53,6 +54,8 @@ pub use settings::Settings;
 pub enum AppEvent {
     /// A key press.
     Key(KeyChord),
+    /// A click, a drag or the wheel, in full screen.
+    Mouse(Mouse),
     /// The terminal changed size, to this.
     Resize(Size),
     /// Time passed: the position bar may have moved.
@@ -332,6 +335,18 @@ impl App {
             AppEvent::Key(chord) => {
                 let ctx = view_ctx!(self, None);
                 let intent = self.screen.key(chord, &ctx);
+                intent.map_or_else(Vec::new, |intent| {
+                    self.executor.execute(
+                        intent,
+                        self.library.as_ref(),
+                        self.playlists.as_ref(),
+                        &mut self.state,
+                    )
+                })
+            }
+            AppEvent::Mouse(mouse) => {
+                let ctx = view_ctx!(self, None);
+                let intent = self.screen.mouse(mouse, &ctx);
                 intent.map_or_else(Vec::new, |intent| {
                     self.executor.execute(
                         intent,

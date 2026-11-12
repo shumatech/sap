@@ -15,10 +15,10 @@
 mod tests;
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
-use ratatui::layout::{Rect, Size};
+use ratatui::layout::{Position, Rect, Size};
 use ratatui::text::{Line, Span};
 use sap_core::model::ArtKey;
 use sap_core::text::ellipsize_end;
@@ -27,6 +27,7 @@ use crate::component::{Component, Handled, UiState, ViewCommand, ViewCtx};
 use crate::intent::{Intent, ManagerMode, PickerPurpose, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
 use crate::memory::ViewMemory;
+use crate::mouse::{Mouse, MouseKind};
 use crate::theme::StyleKey;
 use crate::toast::Toast;
 use crate::views::tilde;
@@ -141,6 +142,19 @@ pub struct Screen {
     pending: Vec<KeyChord>,
     /// Whether the last frame showed the manager: keys go to the view only when it's seen.
     manager_shown: bool,
+    /// Where the last frame drew what a click can hit.
+    hits: Hits,
+    /// The column a drag along the position bar last sought, while one is under way.
+    seeking: Option<u16>,
+}
+
+/// Where the last frame drew the screen's own clickable parts.
+#[derive(Debug, Clone, Default)]
+struct Hits {
+    /// Each mode's tab.
+    tabs: Vec<(Rect, ManagerMode)>,
+    /// The player's position bar.
+    bar: Option<Rect>,
 }
 
 impl Default for Screen {
@@ -169,6 +183,8 @@ impl Screen {
             help: None,
             pending: Vec::new(),
             manager_shown: true,
+            hits: Hits::default(),
+            seeking: None,
         }
     }
 
@@ -412,6 +428,48 @@ impl Screen {
         (!self.shows_view(ctx)).then_some(Intent::Show(ctx.ui.mode))
     }
 
+    /// What the mouse did, in full screen: a click on a tab shows its mode, and a click on the
+    /// position bar seeks there, as does dragging along it.
+    pub fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Option<Intent> {
+        if ctx.ui.inline {
+            return None;
+        }
+        let at = mouse.at;
+        match mouse.kind {
+            MouseKind::Press => {
+                self.seeking = None;
+                if let Some(bar) = self.hits.bar.filter(|bar| bar.contains(at)) {
+                    self.seeking = Some(at.x);
+                    return seek_to(bar, at, ctx);
+                }
+                // The help overlay lists the keys of what's under it, so that stays put.
+                if self.help.is_none()
+                    && let Some(&(_, mode)) =
+                        self.hits.tabs.iter().find(|(tab, _)| tab.contains(at))
+                {
+                    return Some(Intent::Show(mode));
+                }
+                None
+            }
+            // Off the bar too: the seek stays at its nearest end.
+            MouseKind::Drag => {
+                let bar = self.hits.bar?;
+                let last = self.seeking?;
+                let x = at.x.clamp(bar.x, bar.right() - 1);
+                if x == last {
+                    return None;
+                }
+                self.seeking = Some(x);
+                seek_to(bar, at, ctx)
+            }
+            MouseKind::Release => {
+                self.seeking = None;
+                None
+            }
+            MouseKind::ScrollUp | MouseKind::ScrollDown => None,
+        }
+    }
+
     /// Draws the screen for the display mode in `ctx`, arranged for the frame's size.
     pub fn render(&mut self, frame: &mut Frame<'_>, ctx: &ViewCtx<'_>) {
         let area = frame.area();
@@ -431,7 +489,10 @@ impl Screen {
                 height,
                 ..area
             };
-            render_player(frame, player, arranged.layout, ctx);
+            self.hits = Hits {
+                tabs: Vec::new(),
+                bar: render_player(frame, player, arranged.layout, ctx),
+            };
             // With no tab bar, a toast takes the help bar's row.
             match ctx.toasts.current(ctx.now) {
                 Some(toast) if arranged.help => render_toast(frame, help_row, toast, ctx),
@@ -459,7 +520,7 @@ impl Screen {
         // The view first: drawing reads what changed, which its status then counts.
         shown.render(frame, manager, ctx);
         let status = shown.status(ctx);
-        render_tabs(frame, tabs, crumb, status.as_deref(), &home, ctx);
+        let tabs = render_tabs(frame, tabs, crumb, status.as_deref(), &home, ctx);
         if let Some(errors) = &mut self.errors {
             errors.render(frame, manager, ctx);
         }
@@ -470,7 +531,8 @@ impl Screen {
             Some(overlay) => overlay.help(ctx),
             None => self.focused(ctx.ui.mode).help(ctx),
         });
-        render_player(frame, player, arranged.layout, ctx);
+        let bar = render_player(frame, player, arranged.layout, ctx);
+        self.hits = Hits { tabs, bar };
         if let Some(help) = help {
             render_help(frame, help_row, &help, ctx);
         }
@@ -530,8 +592,22 @@ pub(crate) fn key_label_in(ctx: &ViewCtx<'_>, context: KeyContext, action: Actio
         .unwrap_or_default()
 }
 
+/// How far into the track a click at `at` on the position `bar` is. Each cell is the part of
+/// the track that puts the knob there, and a click seeks to its middle, so the knob lands on
+/// that cell even when the seek lands a little short; the first cell is the start.
+fn seek_to(bar: Rect, at: Position, ctx: &ViewCtx<'_>) -> Option<Intent> {
+    let duration = ctx.status.duration.filter(|duration| !duration.is_zero())?;
+    let cell = u32::from(at.x.clamp(bar.x, bar.right() - 1) - bar.x);
+    let to = if cell == 0 {
+        Duration::ZERO
+    } else {
+        duration * (2 * cell + 1) / (2 * u32::from(bar.width))
+    };
+    Some(Intent::Transport(Transport::SeekTo(to)))
+}
+
 /// The tab bar: the modes (or the picker's breadcrumb), then a toast, else the scan under way,
-/// else the shown view's `status`.
+/// else the shown view's `status`. Returns where each mode's tab is.
 fn render_tabs(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -539,7 +615,7 @@ fn render_tabs(
     status: Option<&str>,
     home: &Path,
     ctx: &ViewCtx<'_>,
-) {
+) -> Vec<(Rect, ManagerMode)> {
     let keys = [
         Action::ShowLibrary,
         Action::ShowQueue,
@@ -573,12 +649,24 @@ fn render_tabs(
         .breadcrumb(crumb)
         .status(status)
         .progress_style(ctx.ui.progress);
+    let areas = bar
+        .tab_areas(area)
+        .into_iter()
+        .map(|(rect, index)| (rect, ManagerMode::ALL[index]))
+        .collect();
     frame.render_widget(bar, area);
+    areas
 }
 
-fn render_player(frame: &mut Frame<'_>, area: Rect, layout: PlayerLayout, ctx: &ViewCtx<'_>) {
+/// The player, returning where its position bar is.
+fn render_player(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    layout: PlayerLayout,
+    ctx: &ViewCtx<'_>,
+) -> Option<Rect> {
     if area.is_empty() {
-        return;
+        return None;
     }
     let entry = ctx.playing;
     let art = entry.map(|entry| ArtKey::File(entry.track.locator.clone()));
@@ -601,7 +689,9 @@ fn render_player(frame: &mut Frame<'_>, area: Rect, layout: PlayerLayout, ctx: &
     if let Some(painter) = ctx.art {
         panel = panel.artwork(painter);
     }
+    let bar = panel.bar_area(area);
     frame.render_widget(panel, area);
+    bar
 }
 
 fn global_help(ctx: &ViewCtx<'_>) -> Vec<HelpItem> {

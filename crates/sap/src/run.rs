@@ -133,7 +133,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
 
     install_panic_hook();
     let options = SessionOptions {
-        mouse: false,
+        mouse: config.ui.mouse,
         keyboard_enhancement: caps.keyboard,
         inline_exit: match config.ui.inline_exit {
             config::InlineExit::Clear => InlineExit::Clear,

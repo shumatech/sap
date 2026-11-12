@@ -48,6 +48,14 @@ pub enum TabStatus<'a> {
     },
 }
 
+/// A piece of the tab bar's text, and the tab it belongs to.
+#[derive(Debug, Clone)]
+struct Piece {
+    text: String,
+    style: Style,
+    tab: Option<usize>,
+}
+
 /// The scan bar's width, as in the mockup.
 const SCAN_BAR: u16 = 14;
 
@@ -108,39 +116,84 @@ impl<'a> TabBar<'a> {
         self
     }
 
-    /// The tabs as (text, style) pieces: `[1 Library]` for the active one, ` 2 Queue ` for the
-    /// others, or just their keys when `short`.
-    fn pieces(&self, short: bool) -> Vec<(String, Style)> {
-        let mut pieces = vec![(" sap ".to_owned(), self.theme.style(StyleKey::PaneTitle))];
+    /// The tabs as pieces: `[1 Library]` for the active one, ` 2 Queue ` for the others, or
+    /// just their keys when `short`.
+    fn pieces(&self, short: bool) -> Vec<Piece> {
+        let piece = |text: String, style, tab| Piece { text, style, tab };
+        let mut pieces = vec![piece(
+            " sap ".to_owned(),
+            self.theme.style(StyleKey::PaneTitle),
+            None,
+        )];
         if let (Some(crumb), Some(tab)) = (self.breadcrumb, self.tabs.get(self.active)) {
-            pieces.push(("  ".to_owned(), Style::new()));
-            pieces.push((
+            pieces.push(piece("  ".to_owned(), Style::new(), None));
+            pieces.push(piece(
                 format!("{} {} › {crumb}", tab.key, tab.name),
                 self.theme.style(StyleKey::TabActive),
+                None,
             ));
             return pieces;
         }
         for (index, tab) in self.tabs.iter().enumerate() {
             let gap = if index == 0 { " " } else { "  " };
-            pieces.push((gap.to_owned(), Style::new()));
-            if index == self.active {
-                pieces.push((
-                    format!("[{} {}]", tab.key, tab.name),
-                    self.theme.style(StyleKey::TabActive),
-                ));
+            pieces.push(piece(gap.to_owned(), Style::new(), None));
+            let (text, key) = if index == self.active {
+                (format!("[{} {}]", tab.key, tab.name), StyleKey::TabActive)
             } else if short {
-                pieces.push((
-                    format!(" {} ", tab.key),
-                    self.theme.style(StyleKey::TabInactive),
-                ));
+                (format!(" {} ", tab.key), StyleKey::TabInactive)
             } else {
-                pieces.push((
-                    format!(" {} {} ", tab.key, tab.name),
-                    self.theme.style(StyleKey::TabInactive),
-                ));
-            }
+                (format!(" {} {} ", tab.key, tab.name), StyleKey::TabInactive)
+            };
+            pieces.push(piece(text, self.theme.style(key), Some(index)));
         }
         pieces
+    }
+
+    /// The pieces that fit `area`'s row, each with its column: the tabs' names give way to
+    /// their keys when they and the status don't both fit.
+    fn placed(&self, area: Rect) -> Vec<(u16, Piece)> {
+        let tabs_width = |pieces: &[Piece]| {
+            let cells: usize = pieces.iter().map(|piece| width(&piece.text)).sum();
+            u16::try_from(cells).unwrap_or(u16::MAX)
+        };
+        // Tab names matter more than the scan bar, which goes first; then the names go. The
+        // status has a space either side.
+        let wanted = if self.status == TabStatus::None {
+            0
+        } else {
+            self.status_width(false).max(MIN_STATUS) + 2
+        };
+        let mut pieces = self.pieces(false);
+        if tabs_width(&pieces) + wanted > area.width {
+            pieces = self.pieces(true);
+        }
+        let mut x = area.x;
+        let mut placed = Vec::new();
+        for piece in pieces {
+            if x >= area.right() {
+                break;
+            }
+            let cells = u16::try_from(width(&piece.text)).unwrap_or(u16::MAX);
+            let at = x;
+            x = x.saturating_add(cells).min(area.right());
+            placed.push((at, piece));
+        }
+        placed
+    }
+
+    /// Where each tab is drawn in `area`, with its index: none while the picker's breadcrumb
+    /// shows.
+    #[must_use]
+    pub fn tab_areas(&self, area: Rect) -> Vec<(Rect, usize)> {
+        let area = Rect { height: 1, ..area };
+        self.placed(area)
+            .into_iter()
+            .filter_map(|(x, piece)| {
+                let cells = u16::try_from(width(&piece.text)).unwrap_or(u16::MAX);
+                let rect = Rect::new(x, area.y, cells, 1).intersection(area);
+                piece.tab.map(|tab| (rect, tab))
+            })
+            .collect()
     }
 
     /// The status area's natural width, with the scan bar or without.
@@ -213,28 +266,10 @@ impl Widget for TabBar<'_> {
             return;
         }
         let area = Rect { height: 1, ..area };
-        let tabs_width = |pieces: &[(String, Style)]| {
-            let cells: usize = pieces.iter().map(|(text, _)| width(text)).sum();
-            u16::try_from(cells).unwrap_or(u16::MAX)
-        };
-        // Tab names matter more than the scan bar, which goes first; then the names go. The
-        // status has a space either side.
-        let wanted = if self.status == TabStatus::None {
-            0
-        } else {
-            self.status_width(false).max(MIN_STATUS) + 2
-        };
-        let mut pieces = self.pieces(false);
-        if tabs_width(&pieces) + wanted > area.width {
-            pieces = self.pieces(true);
-        }
         let mut x = area.x;
-        for (text, style) in &pieces {
-            let room = usize::from(area.right().saturating_sub(x));
-            if room == 0 {
-                break;
-            }
-            let (end, _) = buf.set_stringn(x, area.y, text, room, *style);
+        for (at, piece) in self.placed(area) {
+            let room = usize::from(area.right() - at);
+            let (end, _) = buf.set_stringn(at, area.y, &piece.text, room, piece.style);
             x = end;
         }
         // A space after the tabs, and one at the right edge to match the one before `sap`.

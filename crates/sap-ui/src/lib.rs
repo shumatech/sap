@@ -11,6 +11,7 @@ pub mod graphics;
 pub mod intent;
 pub mod keymap;
 pub mod memory;
+pub mod mouse;
 pub mod screen;
 pub mod terminal;
 pub mod theme;
