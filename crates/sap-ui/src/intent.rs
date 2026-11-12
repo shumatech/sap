@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use sap_core::model::{PlaylistId, SourceId, TrackId};
 use sap_core::ports::{Browse, TrackSet};
-use sap_core::queue::{EntryId, Move, SortKey};
+use sap_core::queue::{EntryId, Move, RepeatMode, SortKey};
 
 /// The manager area's modes, in tab order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -82,6 +82,10 @@ pub enum Transport {
     Mute,
     /// Repeat off → all → one.
     CycleRepeat,
+    /// Repeat this way (a media controller's loop status).
+    SetRepeat(RepeatMode),
+    /// The volume to this, 0–100 % (a media controller's).
+    SetVolume(u8),
     /// Stop.
     Stop,
 }

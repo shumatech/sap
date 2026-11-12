@@ -11,6 +11,8 @@ ratatui = "ratatui"
 caf = "caf"
 # "ANDed", as in combining filter terms with AND.
 ded = "ded"
+# MPRIS's `Seeked` signal.
+seeked = "seeked"
 
 [default.extend-identifiers]
 # ID3v2 frame names (TPE1 = track artist, TPE2 = album artist).

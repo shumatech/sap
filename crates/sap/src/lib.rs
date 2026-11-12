@@ -11,6 +11,7 @@ pub mod config;
 #[cfg(test)]
 mod harness;
 pub mod input;
+pub mod media;
 pub mod play_paths;
 pub mod run;
 pub mod session;

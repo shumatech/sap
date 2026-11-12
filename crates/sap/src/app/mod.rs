@@ -28,7 +28,7 @@ use sap_audio::engine::{EventSink, PlayerEvent};
 use sap_core::model::Track;
 use sap_core::ports::{Clock, LibraryRead};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
-use sap_core::status::PlayerStatus;
+use sap_core::status::{PlayState, PlayerStatus};
 use sap_library::scanner::ScanError;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
@@ -36,6 +36,8 @@ use sap_ui::graphics::ArtPainter;
 use sap_ui::intent::ManagerMode;
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::mouse::Mouse;
+
+use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
@@ -56,6 +58,8 @@ pub enum AppEvent {
     Key(KeyChord),
     /// A click, a drag or the wheel, in full screen.
     Mouse(Mouse),
+    /// A media controller asked for something: MPRIS, the media keys.
+    Media(MediaEvent),
     /// The terminal changed size, to this.
     Resize(Size),
     /// Time passed: the position bar may have moved.
@@ -226,6 +230,11 @@ pub struct App {
     theme: Theme,
     icons: Icons,
     dirty: bool,
+    /// The desktop's media controls.
+    media: Box<dyn MediaControls>,
+    /// What they were last told.
+    media_shown: Option<MediaState>,
+    seeks: SeekWatch,
 }
 
 impl App {
@@ -287,7 +296,17 @@ impl App {
             theme,
             icons,
             dirty: true,
+            media: Box::new(NoopControls),
+            media_shown: None,
+            seeks: SeekWatch::default(),
         }
+    }
+
+    /// Tells `media` what's playing from now on, and takes its events as [`AppEvent::Media`].
+    pub fn set_media_controls(&mut self, media: Box<dyn MediaControls>) {
+        self.media = media;
+        self.media_shown = None;
+        self.follow_media();
     }
 
     /// The state.
@@ -356,6 +375,19 @@ impl App {
                     )
                 })
             }
+            AppEvent::Media(event) => {
+                let state = &self.state;
+                event
+                    .intent(&state.status, state.ui.inline)
+                    .map_or_else(Vec::new, |intent| {
+                        self.executor.execute(
+                            intent,
+                            self.library.as_ref(),
+                            self.playlists.as_ref(),
+                            &mut self.state,
+                        )
+                    })
+            }
             AppEvent::Player(event) => {
                 if let Some(message) = self.executor.on_player_event(event, &mut self.state) {
                     tracing::warn!("{message}");
@@ -381,6 +413,7 @@ impl App {
             }
         };
         self.follow_player();
+        self.follow_media();
         // A toast this update made starts its time now, and one whose time is up goes.
         self.state.toasts.tick(self.clock.now(), self.clock.wall());
         self.dirty = true;
@@ -491,6 +524,32 @@ impl App {
                 .cloned()
                 .or_else(|| state.playing.take().filter(|entry| entry.id == id))
         });
+    }
+
+    /// Tells the media controls what's changed, where playback is, and whether it jumped there.
+    fn follow_media(&mut self) {
+        let state = &self.state;
+        let current = state.queue.current().and_then(|id| state.queue.get(id));
+        let shown = MediaState::new(
+            &state.status,
+            state.playing.as_ref(),
+            current,
+            state.ui.repeat,
+            !state.queue.is_empty(),
+        );
+        if self.media_shown.as_ref() != Some(&shown) {
+            self.media.publish(&shown);
+            self.media_shown = Some(shown);
+        }
+        let status = &state.status;
+        self.media.position(status.position);
+        let playing = status.state == PlayState::Playing;
+        if self
+            .seeks
+            .jumped(status.entry, status.position, playing, self.clock.now())
+        {
+            self.media.seeked(status.position);
+        }
     }
 
     /// Follows the terminal's new size. Inline, the viewport changes height when the player's

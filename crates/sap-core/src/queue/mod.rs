@@ -36,6 +36,14 @@ pub const PREVIOUS_RESTARTS_AFTER: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EntryId(u64);
 
+impl EntryId {
+    /// Its number, for a media controller that names entries (MPRIS's track ids).
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// One entry in the queue. The same track can be queued more than once, as different entries.
 #[derive(Debug, Clone)]
 pub struct QueueEntry {

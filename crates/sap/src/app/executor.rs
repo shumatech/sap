@@ -565,6 +565,12 @@ impl IntentExecutor {
                 self.playback.refresh_next(&state.queue, state.ui.repeat);
                 return;
             }
+            Transport::SetRepeat(repeat) => {
+                state.ui.repeat = repeat;
+                self.playback.refresh_next(&state.queue, state.ui.repeat);
+                return;
+            }
+            Transport::SetVolume(volume) => PlayerCommand::SetVolume(volume.min(100)),
             // Nothing loaded: nothing to stop or seek.
             Transport::Stop
             | Transport::SeekForward
