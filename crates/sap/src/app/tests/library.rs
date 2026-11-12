@@ -9,7 +9,7 @@ use super::*;
 
 /// The app with Pink Floyd's *Animals* and Rush's *Moving Pictures*. The Library starts on
 /// the first artist, Pink Floyd.
-fn library_harness(config: &Config) -> AppHarness {
+pub(super) fn library_harness(config: &Config) -> AppHarness {
     let mut harness = AppHarness::with_config(config);
     let music = harness.library().source("Music", "/music");
     for (number, title) in [(1, "Pigs on the Wing"), (2, "Dogs")] {

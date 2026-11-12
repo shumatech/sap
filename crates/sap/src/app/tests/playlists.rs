@@ -251,6 +251,10 @@ fn w_saves_the_queue_as_a_new_playlist_that_is_then_listed() {
         "the files queued, the gone one too: {text}"
     );
     assert!(text.contains("01 Tom Sawyer.flac") && text.contains("/nowhere/Gone.flac"));
+    assert_eq!(
+        harness.toast(),
+        Some(("Saved 3 tracks as Summer".to_owned(), false))
+    );
     assert_eq!(serve(&mut harness), [LibraryCommand::AddPlaylists(saved)]);
     harness.keys("3");
     let screen = harness.snapshot(100, 16);
@@ -280,12 +284,20 @@ fn w_replaces_or_appends_to_a_playlist_after_asking() {
     );
     harness.keys("a");
     assert_eq!(entries(&road_trip), 5, "appended");
+    assert_eq!(
+        harness.toast(),
+        Some(("Added 1 track to Road Trip".to_owned(), false))
+    );
     harness.keys("3");
     let screen = harness.snapshot(100, 16);
     assert!(screen.contains("5 tracks"), "read again: {screen}");
 
     harness.keys("2 w down enter r");
     assert_eq!(entries(&road_trip), 1, "replaced");
+    assert_eq!(
+        harness.toast(),
+        Some(("Saved 1 track to Road Trip".to_owned(), false))
+    );
     assert_eq!(harness.library_commands(), [], "still the same playlist");
 }
 

@@ -358,10 +358,16 @@ impl IntentExecutor {
                     self.play(entry, state);
                 }
             }
-            Ok(_) => {}
-            // Toasts arrive with step 39.
+            Ok(added) => {
+                if !added.is_empty() {
+                    state.toasts.info(added_text(added.len(), at));
+                }
+            }
             Err(error) => {
                 tracing::warn!(%playlist, "can't read the playlist: {error}");
+                state
+                    .toasts
+                    .error(format!("Couldn't read the playlist: {error}"));
             }
         }
     }
@@ -375,26 +381,46 @@ impl IntentExecutor {
             .iter()
             .map(|entry| entry.track.as_ref().clone())
             .collect();
+        let count = tracks_text(tracks.len());
         let saved = match to {
-            SaveTo::New(name) => playlists
-                .save_new(&name, &tracks)
-                .map(|path| self.library.send(LibraryCommand::AddPlaylists(path))),
+            SaveTo::New(name) => playlists.save_new(&name, &tracks).map(|path| {
+                self.library.send(LibraryCommand::AddPlaylists(path));
+                format!("Saved {count} as {name}")
+            }),
             SaveTo::Update {
                 into: SaveInto::Playlist(playlist),
                 append,
-            } => playlists.update(playlist, &tracks, append),
+            } => playlists.update(playlist, &tracks, append).map(|()| {
+                let name = playlists
+                    .list()
+                    .ok()
+                    .and_then(|list| list.into_iter().find(|info| info.id == playlist))
+                    .map_or_else(|| "the playlist".to_owned(), |info| info.name);
+                saved_text(&count, &name, append)
+            }),
             // A file asked about that isn't listed yet: it is now.
             SaveTo::Update {
                 into: SaveInto::File(path),
                 append,
-            } => playlists
-                .update_file(&path, &tracks, append)
-                .map(|()| self.library.send(LibraryCommand::AddPlaylists(path))),
+            } => playlists.update_file(&path, &tracks, append).map(|()| {
+                let name = path
+                    .file_stem()
+                    .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+                self.library.send(LibraryCommand::AddPlaylists(path));
+                saved_text(&count, &name, append)
+            }),
         };
         match saved {
-            Ok(()) => state.playlists_version += 1,
-            // Toasts arrive with step 39.
-            Err(error) => tracing::warn!("can't save the queue: {error}"),
+            Ok(text) => {
+                state.playlists_version += 1;
+                state.toasts.info(text);
+            }
+            Err(error) => {
+                tracing::warn!("can't save the queue: {error}");
+                state
+                    .toasts
+                    .error(format!("Couldn't save the queue: {error}"));
+            }
         }
     }
 
@@ -412,8 +438,12 @@ impl IntentExecutor {
                     .send(LibraryCommand::MovePlaylist { playlist, path });
                 state.playlists_version += 1;
             }
-            // Toasts arrive with step 39.
-            Err(error) => tracing::warn!(%playlist, "can't rename the playlist: {error}"),
+            Err(error) => {
+                tracing::warn!(%playlist, "can't rename the playlist: {error}");
+                state
+                    .toasts
+                    .error(format!("Couldn't rename the playlist: {error}"));
+            }
         }
     }
 
@@ -455,12 +485,16 @@ impl IntentExecutor {
             Intent::ReorderSources(order) => {
                 self.library.send(LibraryCommand::ReorderSources(order));
             }
-            Intent::Enqueue { tracks, at } => {
-                if let Err(error) = self.enqueue(&tracks, at, library, state) {
-                    // Toasts arrive with step 39.
+            Intent::Enqueue { tracks, at } => match self.enqueue(&tracks, at, library, state) {
+                Ok(added) if added.is_empty() => {}
+                Ok(added) => state.toasts.info(added_text(added.len(), at)),
+                Err(error) => {
                     tracing::warn!("can't read the tracks to add: {error}");
+                    state
+                        .toasts
+                        .error(format!("Couldn't read the tracks to add: {error}"));
                 }
-            }
+            },
             Intent::Play { tracks, at, from } => match self.enqueue(&tracks, at, library, state) {
                 Ok(added) => {
                     let start = added
@@ -471,7 +505,12 @@ impl IntentExecutor {
                         self.play(entry, state);
                     }
                 }
-                Err(error) => tracing::warn!("can't read the tracks to play: {error}"),
+                Err(error) => {
+                    tracing::warn!("can't read the tracks to play: {error}");
+                    state
+                        .toasts
+                        .error(format!("Couldn't read the tracks to play: {error}"));
+                }
             },
             // The screen opens the picker; the rest aren't library intents.
             _ => {}
@@ -551,4 +590,33 @@ fn seek_by(status: &PlayerStatus, step: Duration, forward: bool) -> PlayerComman
         status.position.saturating_sub(step)
     };
     PlayerCommand::Seek(to)
+}
+
+/// *12 tracks*, or *1 track*.
+fn tracks_text(count: usize) -> String {
+    if count == 1 {
+        "1 track".to_owned()
+    } else {
+        format!("{count} tracks")
+    }
+}
+
+/// What adding `count` tracks `at` a place in the queue did, for its toast.
+fn added_text(count: usize, at: Where) -> String {
+    let tracks = tracks_text(count);
+    match at {
+        Where::End => format!("Added {tracks} to the queue"),
+        Where::Start => format!("Added {tracks} to the start of the queue"),
+        Where::Next => format!("Added {tracks} to play next"),
+        Where::Replace => format!("Replaced the queue with {tracks}"),
+    }
+}
+
+/// What saving `tracks` over `name`, or after its own if `append`, did, for its toast.
+fn saved_text(tracks: &str, name: &str, append: bool) -> String {
+    if append {
+        format!("Added {tracks} to {name}")
+    } else {
+        format!("Saved {tracks} to {name}")
+    }
 }

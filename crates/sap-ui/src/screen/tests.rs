@@ -589,3 +589,33 @@ fn the_tab_bar_shows_a_scan_under_way_over_the_views_status() {
     assert!(shown.contains("⟳ ~/Music"), "{shown}");
     assert!(shown.contains("42%"), "{shown}");
 }
+
+#[test]
+fn a_toast_shows_over_the_scan_and_inline_in_the_help_row() {
+    let mut out = String::new();
+    let mut world = World::playing();
+    world.scans = vec![crate::component::Scan {
+        source: sap_core::model::SourceId(1),
+        name: "/home/u/Music".to_owned(),
+        read: 21,
+        total: 50,
+    }];
+    world.toast = Some(Toast {
+        text: "Added 12 tracks to the queue".to_owned(),
+        error: false,
+    });
+    let mut screen = Screen::new();
+    let _ = writeln!(out, "full screen, over a scan");
+    out.push_str(&render(&mut screen, &world, 80, 12));
+
+    world.toast = Some(Toast {
+        text: "Couldn't play Black Dog — skipped (unsupported codec)".to_owned(),
+        error: true,
+    });
+    world.ui.inline = true;
+    let _ = writeln!(out, "inline, an error, in the help row");
+    out.push_str(&render(&mut screen, &world, 80, 5));
+    let _ = writeln!(out, "too narrow for the help row: not shown");
+    out.push_str(&render(&mut screen, &world, 28, 4));
+    insta::assert_snapshot!(out);
+}

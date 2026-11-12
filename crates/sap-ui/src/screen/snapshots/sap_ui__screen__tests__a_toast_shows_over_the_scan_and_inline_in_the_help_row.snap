@@ -1,0 +1,63 @@
+---
+source: crates/sap-ui/src/screen/tests.rs
+expression: out
+---
+full screen, over a scan
+│ sap  [1 Library]   2    3    4                    Added 12 tracks to the queue │
+│ Filter ▏                                                                       │
+│┏ Library ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃                                                                              ┃│
+│┃   Your library is empty.                                                     ┃│
+│┃   Press 4 to open Sources and add a music folder, or ⏎ to go there now.      ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures                                                       │
+│ Track 1  ·  1981  ·  FLAC                                                      │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ↑↓ move  ←→ pane  ⏎ play  a append  A prepend  i play next  / find  ? help     │
+│aaaaa.bbbbbbbbbbb..ccc..ccc..ccc...................dddddddddddddddddddddddddddd.│
+│ccccccccc.......................................................................│
+│ebbbbbbbbbeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│e..............................................................................e│
+│e..............................................................................e│
+│e..............................................................................e│
+│eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+│.bbbbbbbbbb.....................................................................│
+│.aaaaccccc......................................................................│
+│.ccccccccccccccccccccccccc......................................................│
+│.cccc.eeeeeeeeeeeeeeeacccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+│.bb.cccc..bb.cccc..b.cccc..b.cccccc..b.ccccccc..b.ccccccccc..b.cccc..b.cccc.....│
+a: bold
+b: fg Cyan, bold
+c: dim
+d: reversed
+e: fg Cyan
+inline, an error, in the help row
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush  ·  Moving Pictures                                                       │
+│ Track 1  ·  1981  ·  FLAC                                                      │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ Couldn't play Black Dog — skipped (unsupported codec)                          │
+│.aaaaaaaaaa.....................................................................│
+│.bbbbccccc......................................................................│
+│.ccccccccccccccccccccccccc......................................................│
+│.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+│.eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee..........................│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+e: fg Red, reversed
+too narrow for the help row: not shown
+│ Tom Sawyer          ▶  1/2 │
+│ Rush  ·  Moving Pictures   │
+│ Track 1  ·  1981  ·  FLAC  │
+│ 1:02 ━━━●············ 4:36 │
+│.aaaaaaaaaa.................│
+│.bbbbccccc..................│
+│.ccccccccccccccccccccccccc..│
+│.cccc.dddbcccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan

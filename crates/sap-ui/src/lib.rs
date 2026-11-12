@@ -13,6 +13,7 @@ pub mod keymap;
 pub mod screen;
 pub mod terminal;
 pub mod theme;
+pub mod toast;
 pub mod views;
 pub mod widgets;
 

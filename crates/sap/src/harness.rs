@@ -213,6 +213,12 @@ impl AppHarness {
         self.event(AppEvent::Tick)
     }
 
+    /// The toast showing now: its text, and whether it's an error.
+    pub(crate) fn toast(&self) -> Option<(String, bool)> {
+        let toast = self.app.state().toasts.current(self.clock.now())?;
+        Some((toast.text.clone(), toast.error))
+    }
+
     /// The commands sent to the library service since the last call.
     pub(crate) fn library_commands(&self) -> Vec<LibraryCommand> {
         self.library_control.take_commands()

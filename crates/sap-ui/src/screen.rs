@@ -19,11 +19,15 @@ use std::time::Instant;
 
 use ratatui::Frame;
 use ratatui::layout::{Rect, Size};
+use ratatui::text::{Line, Span};
 use sap_core::model::ArtKey;
+use sap_core::text::ellipsize_end;
 
 use crate::component::{Component, Handled, UiState, ViewCommand, ViewCtx};
 use crate::intent::{Intent, ManagerMode, PickerPurpose, PickerRequest, Transport};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Lookup};
+use crate::theme::StyleKey;
+use crate::toast::Toast;
 use crate::views::tilde;
 use crate::views::{FilePickerView, LibraryView, PickerOutcome, Places, QueueView, SourcesView};
 use crate::widgets::{
@@ -322,8 +326,11 @@ impl Screen {
                 ..area
             };
             render_player(frame, player, arranged.layout, ctx);
-            if arranged.help {
-                render_help(frame, help_row, &global_help(ctx), ctx);
+            // With no tab bar, a toast takes the help bar's row.
+            match ctx.toast {
+                Some(toast) if arranged.help => render_toast(frame, help_row, toast, ctx),
+                _ if arranged.help => render_help(frame, help_row, &global_help(ctx), ctx),
+                _ => {}
             }
             return;
         }
@@ -408,8 +415,8 @@ pub(crate) fn key_label_in(ctx: &ViewCtx<'_>, context: KeyContext, action: Actio
         .unwrap_or_default()
 }
 
-/// The tab bar: the modes (or the picker's breadcrumb), then the scan under way, or else the
-/// shown view's `status`.
+/// The tab bar: the modes (or the picker's breadcrumb), then a toast, else the scan under way,
+/// else the shown view's `status`.
 fn render_tabs(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -435,12 +442,16 @@ fn render_tabs(
         .collect();
     let scan = ctx.scans.first();
     let label = scan.map(|scan| tilde(Path::new(&scan.name), home));
-    let status = match (scan, &label, status) {
-        (Some(scan), Some(label), _) => TabStatus::Scan {
+    let status = match (ctx.toast, scan, &label, status) {
+        (Some(toast), ..) => TabStatus::Toast {
+            text: &toast.text,
+            error: toast.error,
+        },
+        (None, Some(scan), Some(label), _) => TabStatus::Scan {
             label,
             ratio: scan.ratio(),
         },
-        (_, _, Some(text)) => TabStatus::Text(text),
+        (None, _, _, Some(text)) => TabStatus::Text(text),
         _ => TabStatus::None,
     };
     let bar = TabBar::new(&tabs, ctx.ui.mode.index(), ctx.theme, ctx.icons)
@@ -484,4 +495,19 @@ fn global_help(ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
 
 fn render_help(frame: &mut Frame<'_>, area: Rect, items: &[HelpItem], ctx: &ViewCtx<'_>) {
     frame.render_widget(HelpBar::new(items, ctx.theme), area);
+}
+
+/// A toast in a row of its own, where the tab bar isn't shown.
+fn render_toast(frame: &mut Frame<'_>, area: Rect, toast: &Toast, ctx: &ViewCtx<'_>) {
+    let key = if toast.error {
+        StyleKey::ToastError
+    } else {
+        StyleKey::Toast
+    };
+    let text = ellipsize_end(&toast.text, usize::from(area.width.saturating_sub(1)));
+    let line = Line::from(vec![
+        Span::raw(" "),
+        Span::styled(text, ctx.theme.style(key)),
+    ]);
+    frame.render_widget(line, area);
 }

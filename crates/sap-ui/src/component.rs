@@ -17,6 +17,7 @@ use crate::graphics::ArtPainter;
 use crate::intent::{Intent, ManagerMode};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
 use crate::theme::{Icons, Theme};
+use crate::toast::Toast;
 use crate::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 /// What a component did with a key.
@@ -138,6 +139,8 @@ pub struct ViewCtx<'a> {
     pub wall: SystemTime,
     /// The scans under way.
     pub scans: &'a [Scan],
+    /// The toast showing.
+    pub toast: Option<&'a Toast>,
 }
 
 /// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.

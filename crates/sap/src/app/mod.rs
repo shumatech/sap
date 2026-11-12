@@ -28,6 +28,7 @@ use sap_core::model::Track;
 use sap_core::ports::{Clock, LibraryRead};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::PlayerStatus;
+use sap_library::scanner::ScanError;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
@@ -36,6 +37,7 @@ use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
+use sap_ui::toast::Toasts;
 use sap_ui::views::{LibraryView, PlaylistsView, SourcesView};
 
 pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
@@ -163,6 +165,8 @@ pub struct AppState {
     pub playlists_version: u64,
     /// The scans under way, from the library service's events.
     pub scans: Vec<Scan>,
+    /// The toast showing.
+    pub toasts: Toasts,
 }
 
 /// The services the app talks to.
@@ -198,6 +202,7 @@ macro_rules! view_ctx {
             now: $app.clock.now(),
             wall: $app.clock.wall(),
             scans: &$app.state.scans,
+            toast: $app.state.toasts.current($app.clock.now()),
         }
     };
 }
@@ -230,8 +235,15 @@ impl App {
             places,
             warnings,
         } = settings;
-        for warning in warnings {
+        let mut toasts = Toasts::default();
+        for warning in &warnings {
             tracing::warn!("{warning}");
+        }
+        if let Some(first) = warnings.first() {
+            toasts.error(match warnings.len() - 1 {
+                0 => first.clone(),
+                more => format!("{first} (and {more} more in the log)"),
+            });
         }
         let status = services.player.status();
         Self {
@@ -239,6 +251,7 @@ impl App {
                 status,
                 ui,
                 terminal: ASSUMED_TERMINAL,
+                toasts,
                 ..AppState::default()
             },
             screen: {
@@ -298,7 +311,10 @@ impl App {
     /// longer for an event.
     #[must_use]
     pub fn wake_in(&self) -> Option<Duration> {
-        let at = self.screen.wake_at()?;
+        let at = [self.screen.wake_at(), self.state.toasts.expires_at()]
+            .into_iter()
+            .flatten()
+            .min()?;
         Some(at.saturating_duration_since(self.clock.now()))
     }
 
@@ -324,8 +340,8 @@ impl App {
             }
             AppEvent::Player(event) => {
                 if let Some(message) = self.executor.on_player_event(event, &mut self.state) {
-                    // Toasts arrive with step 39.
                     tracing::warn!("{message}");
+                    self.state.toasts.error(message);
                 }
                 Vec::new()
             }
@@ -343,6 +359,8 @@ impl App {
             AppEvent::ArtReady => Vec::new(),
         };
         self.follow_player();
+        // A toast this update made starts its time now, and one whose time is up goes.
+        self.state.toasts.tick(self.clock.now());
         self.dirty = true;
         effects
     }
@@ -377,10 +395,22 @@ impl App {
                 }
             }
             LibraryEvent::ScanFinished { source, result } => {
-                scans.retain(|scan| scan.source != source);
-                if let Err(error) = result {
-                    // Toasts arrive with step 39.
-                    tracing::warn!(%error, "a scan stopped");
+                let name = scans
+                    .iter()
+                    .position(|scan| scan.source == source)
+                    .map(|at| scans.remove(at).name);
+                let name = name.as_deref().unwrap_or("the source");
+                match result {
+                    Err(ScanError::Cancelled) => {
+                        self.state.toasts.info(format!("Stopped scanning {name}"));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "a scan stopped");
+                        self.state
+                            .toasts
+                            .error(format!("The scan of {name} stopped: {error}"));
+                    }
+                    Ok(_) => {}
                 }
                 // A stopped scan keeps what it wrote.
                 return vec![Effect::RefreshArt];
@@ -393,7 +423,10 @@ impl App {
                     return vec![Effect::RefreshArt];
                 }
             }
-            LibraryEvent::Failed { error } => tracing::warn!("{error}"),
+            LibraryEvent::Failed { error } => {
+                tracing::warn!("{error}");
+                self.state.toasts.error(capitalized(&error));
+            }
             LibraryEvent::AddRefused { path, reason } => {
                 let merge = match &reason {
                     AddRefusal::WouldMerge(sources) => Some(sources.len()),
@@ -472,4 +505,12 @@ impl App {
         let ctx = view_ctx!(self, art);
         self.screen.render(frame, &ctx);
     }
+}
+
+/// `text` with its first letter a capital, for a message that starts a toast.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
