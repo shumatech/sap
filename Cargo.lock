@@ -2960,6 +2960,7 @@ dependencies = [
  "rustix 1.1.6",
  "sap-audio",
  "sap-core",
+ "sap-fixtures",
  "sap-library",
  "sap-ui",
  "serde",

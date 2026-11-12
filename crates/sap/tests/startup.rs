@@ -156,3 +156,30 @@ fn verbosity_and_sap_log() {
     let log = fs::read_to_string(&log_file).unwrap();
     assert!(log.contains(r#"SAP_LOG="sap=loud" ignored"#), "{log}");
 }
+
+#[test]
+fn a_dash_plays_the_paths_piped_in() {
+    let home = tempfile::tempdir().unwrap();
+    let song = sap_fixtures::path("audio/same-song.flac");
+    // Read and found: it gets as far as the terminal.
+    let output = run(sap(home.path())
+        .arg("-")
+        .write_stdin(format!("{}\n", song.display())));
+    assert_started(&output);
+    // What's wrong with them is said first, terminal or not.
+    let output = run(sap(home.path())
+        .arg("-")
+        .write_stdin("/nowhere/a.flac\n\n/nowhere/b.flac\n"));
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        text(&output.stderr),
+        "sap: /nowhere/a.flac: no such file or folder\n\
+         sap: /nowhere/b.flac: no such file or folder\n\
+         sap: nothing to play\n"
+    );
+    let output = run(sap(home.path()).arg("-").write_stdin(""));
+    assert_eq!(
+        text(&output.stderr),
+        "sap: nothing to play: no paths on stdin\n"
+    );
+}

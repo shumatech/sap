@@ -7,9 +7,13 @@
 //! contents). A folder adds every audio file under it, by extension, leaving out hidden files
 //! and folders. Each path's files are in natural order (`Disc 2` before `Disc 10`), and the
 //! paths keep the order they were given in.
+//!
+//! `-` stands for the paths on stdin, one a line, so `fd -e flac | sap -` plays what `fd` finds
+//! ([`with_stdin`]).
 
+use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
 use sap_core::text::natural_cmp;
@@ -22,6 +26,51 @@ pub struct PlayPaths {
     pub files: Vec<PathBuf>,
     /// One line per path that couldn't be read.
     pub problems: Vec<String>,
+}
+
+/// Whether `paths` asks for the paths on stdin: one of them is `-`.
+#[must_use]
+pub fn reads_stdin(paths: &[PathBuf]) -> bool {
+    paths.iter().any(|path| path.as_os_str() == "-")
+}
+
+/// `paths` with `-` replaced by the paths read from `input`, one a line, in place. Blank lines
+/// are skipped, and a line's `\r` before its newline is dropped. A second `-` finds nothing
+/// left to read.
+///
+/// # Errors
+///
+/// `input` can't be read.
+pub fn with_stdin(paths: &[PathBuf], mut input: impl BufRead) -> io::Result<Vec<PathBuf>> {
+    let mut expanded = Vec::new();
+    for path in paths {
+        if path.as_os_str() != "-" {
+            expanded.push(path.clone());
+            continue;
+        }
+        let mut line = Vec::new();
+        while input.read_until(b'\n', &mut line)? > 0 {
+            let text = line.strip_suffix(b"\n").unwrap_or(&line);
+            let text = text.strip_suffix(b"\r").unwrap_or(text);
+            if !text.is_empty() {
+                expanded.push(PathBuf::from(os_string(text)));
+            }
+            line.clear();
+        }
+    }
+    Ok(expanded)
+}
+
+/// A line's bytes as a path: as they are on Unix, where a path is any bytes.
+#[cfg(unix)]
+fn os_string(bytes: &[u8]) -> OsString {
+    use std::os::unix::ffi::OsStrExt as _;
+    std::ffi::OsStr::from_bytes(bytes).to_owned()
+}
+
+#[cfg(not(unix))]
+fn os_string(bytes: &[u8]) -> OsString {
+    String::from_utf8_lossy(bytes).into_owned().into()
 }
 
 /// The files under `paths`.
@@ -98,6 +147,49 @@ fn describe(error: &io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paths(names: &[&str]) -> Vec<PathBuf> {
+        names.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn a_dash_is_the_paths_on_stdin_in_place() {
+        let input = "Rush/YYZ.flac\n\n  spaced name.flac\r\nlast.flac".as_bytes();
+        assert_eq!(
+            with_stdin(&paths(&["first.flac", "-", "after"]), input).unwrap(),
+            paths(&[
+                "first.flac",
+                "Rush/YYZ.flac",
+                "  spaced name.flac",
+                "last.flac",
+                "after"
+            ]),
+            "blank lines skipped, a CRLF's CR dropped, no newline needed at the end"
+        );
+        assert_eq!(
+            with_stdin(&paths(&["-", "-"]), "a\nb\n".as_bytes()).unwrap(),
+            paths(&["a", "b"]),
+            "the second finds nothing left"
+        );
+        assert_eq!(
+            with_stdin(&paths(&["-"]), "".as_bytes()).unwrap(),
+            paths(&[])
+        );
+        assert!(reads_stdin(&paths(&["a", "-"])));
+        assert!(!reads_stdin(&paths(&["a", "-b", "./-"])));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_on_stdin_can_be_any_bytes() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let read = with_stdin(&paths(&["-"]), &b"caf\xe9.flac\n"[..]).unwrap();
+        assert_eq!(
+            read[0].as_os_str().as_bytes(),
+            b"caf\xe9.flac",
+            "Latin-1, as it was"
+        );
+    }
 
     fn touch(root: &Path, name: &str) {
         let path = root.join(name);

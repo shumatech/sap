@@ -30,7 +30,8 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # Raising SIGTSTP for Ctrl-Z, after the terminal is put back.
-rustix = { workspace = true, features = ["process"] }
+# Putting the terminal in stdin's place after reading paths from it (`sap -`).
+rustix = { workspace = true, features = ["process", "stdio"] }
 # Saving on SIGTERM and SIGHUP.
 signal-hook.workspace = true
 
@@ -45,6 +46,7 @@ mpris = ["dep:mpris-server"]
 [dev-dependencies]
 assert_cmd.workspace = true
 insta.workspace = true
+sap-fixtures.workspace = true
 sap-library = { workspace = true, features = ["test-support"] }
 sap-ui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

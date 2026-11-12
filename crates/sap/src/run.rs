@@ -59,14 +59,11 @@ const TICK_SLACK: Duration = Duration::from_millis(5);
 /// What stops sap from starting (printed before the terminal is taken over), or a terminal
 /// that stops working.
 pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        bail!("{NO_TERMINAL}");
-    }
+    let tracks = command_line_tracks(cli)?;
     let mut config = startup.config.clone();
     if let Some(theme) = &cli.theme {
         config.ui.theme.clone_from(theme);
     }
-    let tracks = tracks_to_play(&cli.paths)?;
 
     let caps = probe();
     tracing::info!("terminal: {}", caps.summary());
@@ -164,6 +161,51 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     drop(service);
     result?;
     closed.context("can't put the terminal back")
+}
+
+/// The tracks the command line's paths name, and the terminal checked. Without `-`, stdin and
+/// stdout must be the terminal before anything is read. With it, the paths are read from stdin
+/// first, so what's wrong with them is said even without a terminal; then stdout must be the
+/// terminal, which takes stdin's place for keys.
+fn command_line_tracks(cli: &Cli) -> anyhow::Result<Vec<Track>> {
+    if !play_paths::reads_stdin(&cli.paths) {
+        if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+            bail!("{NO_TERMINAL}");
+        }
+        return tracks_to_play(&cli.paths);
+    }
+    if io::stdin().is_terminal() {
+        bail!("`-` reads paths from stdin, but nothing is piped in");
+    }
+    let paths = play_paths::with_stdin(&cli.paths, io::stdin().lock())
+        .context("can't read the paths on stdin")?;
+    if paths.is_empty() {
+        bail!("nothing to play: no paths on stdin");
+    }
+    let tracks = tracks_to_play(&paths)?;
+    if !io::stdout().is_terminal() {
+        bail!("{NO_TERMINAL}");
+    }
+    attach_terminal()?;
+    Ok(tracks)
+}
+
+/// Puts the terminal in stdin's place, once the paths piped in have been read: keys, the probe
+/// and raw mode all use stdin.
+#[cfg(unix)]
+fn attach_terminal() -> anyhow::Result<()> {
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .map_err(|_| anyhow::anyhow!("{NO_TERMINAL}"))?;
+    rustix::stdio::dup2_stdin(&tty).context("can't read keys from the terminal")?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn attach_terminal() -> anyhow::Result<()> {
+    bail!("`-` isn't supported here yet")
 }
 
 /// Where playlists live and how they're written, from `[playlists]` and the resolved directory.
