@@ -21,6 +21,7 @@ use crate::harness::AppHarness;
 
 mod library;
 mod playlists;
+mod session;
 mod toasts;
 
 fn track(title: &str, seconds: u64) -> Track {

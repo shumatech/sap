@@ -205,10 +205,55 @@ impl PlaylistStore {
             .find(|path| path.exists())
     }
 
+    /// Writes `tracks` to the M3U file at `path`, whole, with paths written as `style` says:
+    /// for files that aren't playlists the library lists, such as the saved queue.
+    ///
+    /// # Errors
+    ///
+    /// The file can't be written.
+    pub fn write_tracks(
+        &self,
+        path: &Path,
+        tracks: &[Track],
+        style: PathStyle,
+    ) -> Result<(), PlaylistError> {
+        let m3u = M3u {
+            entries: tracks.iter().map(entry).collect(),
+        };
+        self.write_styled(path, &m3u, style)
+    }
+
+    /// What the M3U file at `path` plays, by entry, as [`PlaylistRead::tracks`] gives a listed
+    /// playlist's: `None` for a stream.
+    ///
+    /// # Errors
+    ///
+    /// The file can't be read, or the library can't be.
+    pub fn read_tracks(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {
+        self.each(path, |entry, plays| match plays {
+            Plays::Library(track) => Some(track.clone()),
+            Plays::File(path) => Some(self.tags.read(path).unwrap_or_else(|error| {
+                tracing::debug!(path = %path.display(), %error, "playlist entry unreadable");
+                let mut track = Track::untagged(
+                    Locator::File(path.to_owned()),
+                    AudioProperties::new(Codec::Other("unknown".to_owned())),
+                );
+                track.title.clone_from(&entry.title);
+                track.duration = entry.duration;
+                track
+            })),
+            Plays::Other(_) => None,
+        })
+    }
+
     fn write(&self, path: &Path, m3u: &M3u) -> Result<(), PlaylistError> {
+        self.write_styled(path, m3u, self.settings.paths)
+    }
+
+    fn write_styled(&self, path: &Path, m3u: &M3u, style: PathStyle) -> Result<(), PlaylistError> {
         let dir = parent(path);
         fs::create_dir_all(dir)?;
-        let text = playlist::write(m3u, dir, self.settings.paths);
+        let text = playlist::write(m3u, dir, style);
         let file_name = path.file_name().map_or_else(
             || "playlist".into(),
             |name| name.to_string_lossy().into_owned(),
@@ -414,20 +459,7 @@ impl PlaylistRead for PlaylistStore {
     }
 
     fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {
-        self.each(&self.file(playlist)?, |entry, plays| match plays {
-            Plays::Library(track) => Some(track.clone()),
-            Plays::File(path) => Some(self.tags.read(path).unwrap_or_else(|error| {
-                tracing::debug!(path = %path.display(), %error, "playlist entry unreadable");
-                let mut track = Track::untagged(
-                    Locator::File(path.to_owned()),
-                    AudioProperties::new(Codec::Other("unknown".to_owned())),
-                );
-                track.title.clone_from(&entry.title);
-                track.duration = entry.duration;
-                track
-            })),
-            Plays::Other(_) => None,
-        })
+        self.read_tracks(&self.file(playlist)?)
     }
 }
 

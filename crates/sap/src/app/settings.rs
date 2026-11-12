@@ -10,7 +10,7 @@ use sap_ui::component::UiState;
 use sap_ui::keymap::{Keymap, LabelStyle, Preset};
 use sap_ui::theme::{IconSet, Icons, Theme, no_color};
 use sap_ui::views::{Enter, LibraryOptions, Places};
-use sap_ui::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
+use sap_ui::widgets::{Borders, ProgressStyle, TimeRight};
 
 use crate::config::{self, Config};
 
@@ -64,10 +64,7 @@ impl Settings {
             config::Icons::Nerd => IconSet::Nerd,
         };
         let ui = UiState {
-            layout: match config.player.layout {
-                config::PlayerLayout::Compact => PlayerLayout::Compact,
-                config::PlayerLayout::Expanded => PlayerLayout::Expanded,
-            },
+            layout: config.player.layout.into(),
             progress: match config.ui.progress_style {
                 config::ProgressStyle::Dots => ProgressStyle::Dots,
                 config::ProgressStyle::Line => ProgressStyle::Line,

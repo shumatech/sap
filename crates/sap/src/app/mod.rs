@@ -13,6 +13,7 @@ mod library;
 mod playback;
 mod player;
 mod playlists;
+mod remember;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -62,6 +63,8 @@ pub enum AppEvent {
     Library(LibraryEvent),
     /// Artwork the screen asked for is ready.
     ArtReady,
+    /// `SIGTERM` or `SIGHUP`: quit, saving what's to be saved.
+    Terminate,
 }
 
 /// The terminal size the app assumes until it's told: the classic 80 × 24.
@@ -357,6 +360,10 @@ impl App {
                 Vec::new()
             }
             AppEvent::ArtReady => Vec::new(),
+            AppEvent::Terminate => {
+                self.state.quit = true;
+                vec![Effect::Quit]
+            }
         };
         self.follow_player();
         // A toast this update made starts its time now, and one whose time is up goes.

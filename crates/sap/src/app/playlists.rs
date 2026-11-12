@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use sap_core::model::{PlaylistId, Track};
-use sap_core::ports::PlaylistRead;
+use sap_core::playlist::PathStyle;
+use sap_core::ports::{LibraryError, PlaylistRead};
 use sap_library::playlists::{PlaylistError, PlaylistStore};
 
 /// The playlists, as the app sees them.
@@ -47,6 +48,21 @@ pub trait Playlists: PlaylistRead {
     /// The file can't be read or written.
     fn update_file(&self, path: &Path, tracks: &[Track], append: bool)
     -> Result<(), PlaylistError>;
+
+    /// The saved queue at `path`, by entry: `None` for one that can't be played (a stream).
+    ///
+    /// # Errors
+    ///
+    /// The file can't be read, or the library can't be.
+    fn read_queue(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError>;
+
+    /// Saves the queue's `tracks` to `path`, with absolute paths: the state directory is
+    /// nowhere near the music.
+    ///
+    /// # Errors
+    ///
+    /// The file can't be written.
+    fn write_queue(&self, path: &Path, tracks: &[Track]) -> Result<(), PlaylistError>;
 }
 
 impl Playlists for PlaylistStore {
@@ -79,5 +95,13 @@ impl Playlists for PlaylistStore {
         } else {
             self.replace(path, tracks)
         }
+    }
+
+    fn read_queue(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {
+        self.read_tracks(path)
+    }
+
+    fn write_queue(&self, path: &Path, tracks: &[Track]) -> Result<(), PlaylistError> {
+        self.write_tracks(path, tracks, PathStyle::Absolute)
     }
 }

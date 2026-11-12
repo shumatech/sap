@@ -50,6 +50,17 @@ impl PlaybackController {
 
     /// Plays `entry` from its start (held paused when `paused`), and makes it current.
     pub fn play(&mut self, queue: &mut PlayQueue, entry: EntryId, paused: bool) {
+        self.play_at(queue, entry, Duration::ZERO, paused);
+    }
+
+    /// Plays `entry` from `start_at` (held paused when `paused`), and makes it current.
+    pub fn play_at(
+        &mut self,
+        queue: &mut PlayQueue,
+        entry: EntryId,
+        start_at: Duration,
+        paused: bool,
+    ) {
         let Some(track) = queue.get(entry).map(|entry| Arc::clone(&entry.track)) else {
             return;
         };
@@ -58,7 +69,7 @@ impl PlaybackController {
             entry,
             locator: track.locator.clone(),
             gain: 1.0,
-            start_at: Duration::ZERO,
+            start_at,
             paused,
         });
         self.loading = Some(entry);

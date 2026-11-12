@@ -31,6 +31,8 @@ tracing-subscriber.workspace = true
 [target.'cfg(unix)'.dependencies]
 # Raising SIGTSTP for Ctrl-Z, after the terminal is put back.
 rustix = { workspace = true, features = ["process"] }
+# Saving on SIGTERM and SIGHUP.
+signal-hook.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true

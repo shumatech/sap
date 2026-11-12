@@ -59,6 +59,7 @@ symphonia = { version = "0.6.1", default-features = false, features = [
 symphonia-adapter-libopus = "0.3.0"
 # Reports the config keys sap doesn't know, so they warn instead of failing.
 serde_ignored = "0.1.14"
+signal-hook = "0.3.18"
 thiserror = "2.0.21"
 toml = "1.2.0"
 # The text field's editing (grapheme-aware); sap maps its own key chords to it.

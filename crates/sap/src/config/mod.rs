@@ -340,6 +340,24 @@ setting! {
     }
 }
 
+impl From<PlayerLayout> for sap_ui::widgets::PlayerLayout {
+    fn from(layout: PlayerLayout) -> Self {
+        match layout {
+            PlayerLayout::Compact => Self::Compact,
+            PlayerLayout::Expanded => Self::Expanded,
+        }
+    }
+}
+
+impl From<sap_ui::widgets::PlayerLayout> for PlayerLayout {
+    fn from(layout: sap_ui::widgets::PlayerLayout) -> Self {
+        match layout {
+            sap_ui::widgets::PlayerLayout::Compact => Self::Compact,
+            sap_ui::widgets::PlayerLayout::Expanded => Self::Expanded,
+        }
+    }
+}
+
 setting! {
     /// `player.time_right`: the time on the right of the progress bar.
     TimeRight {

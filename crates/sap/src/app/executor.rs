@@ -152,6 +152,11 @@ impl IntentExecutor {
         self.playback.play(&mut state.queue, entry, false);
     }
 
+    /// Loads `entry` at `at`, playing or held paused: the last session's position.
+    pub fn resume(&mut self, entry: EntryId, at: Duration, paused: bool, state: &mut AppState) {
+        self.playback.play_at(&mut state.queue, entry, at, paused);
+    }
+
     /// Follows what the engine reports. Returns a message worth showing, if any.
     pub fn on_player_event(&mut self, event: PlayerEvent, state: &mut AppState) -> Option<String> {
         self.playback

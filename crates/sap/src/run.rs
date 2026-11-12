@@ -40,6 +40,7 @@ use crate::cli::Cli;
 use crate::config::{self, Config};
 use crate::input::{self, InputReader};
 use crate::play_paths;
+use crate::session::{Display, SessionStore};
 
 /// Why sap won't start when it isn't in a terminal.
 pub const NO_TERMINAL: &str =
@@ -100,6 +101,16 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
         cache.configure(Some(Artwork::Ascii), &caps);
     }
+    // Preferences after every run; the session only after one without paths (C6).
+    let store = SessionStore::new(paths.state_dir.clone());
+    let remember = Remember {
+        store: &store,
+        config: &config,
+        session: cli.paths.is_empty(),
+    };
+    let preferences = store.load_preferences();
+    let saved = remember.session.then(|| store.load_session());
+    let saved_display = saved.as_ref().map(|session| session.value.display);
     let mut app = App::new(
         settings,
         ExecutorOptions::new(&config),
@@ -111,7 +122,8 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
             clock: Arc::new(SystemClock),
         },
     );
-    app.state_mut().ui.inline = starts_inline(cli, &config, &caps);
+    app.restore(&store, preferences, saved, &config);
+    app.state_mut().ui.inline = starts_inline(cli, &config, &caps, saved_display);
     if let Ok((width, height)) = ratatui::crossterm::terminal::size() {
         app.state_mut().terminal = Size::new(width, height);
     }
@@ -132,8 +144,12 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         .context("can't set up the terminal")?;
     follow_session(&mut app, &session);
     let input = InputReader::spawn(input::Terminal, bus.sender());
+    watch_signals(&bus);
 
     let result = event_loop(&mut app, &mut session, &mut cache, &bus, &input);
+    // Saved only on the way out (quitting, SIGTERM, SIGHUP), so nothing is written while sap
+    // runs. Before the terminal: after SIGHUP it may be gone.
+    remember.save(&app);
     let closed = session.close(&mut cache);
     drop(engine);
     drop(service);
@@ -260,16 +276,64 @@ impl sap_core::ports::ArtProvider for NoArt {
     }
 }
 
-/// Whether to start inline: the command line says, else paths mean inline, else `ui.start`.
-/// Inline needs a terminal that answered the probe (it asks for the cursor position).
-fn starts_inline(cli: &Cli, config: &Config, caps: &GraphicsCaps) -> bool {
+/// Where the state is saved, and whether the session is (C6: not after a launch with paths).
+struct Remember<'a> {
+    store: &'a SessionStore,
+    config: &'a Config,
+    session: bool,
+}
+
+impl Remember<'_> {
+    fn save(&self, app: &App) {
+        app.save(self.store, self.config, self.session);
+    }
+}
+
+/// Sends [`AppEvent::Terminate`] on `SIGTERM` and `SIGHUP` (the terminal window closing), so
+/// sap saves and quits.
+fn watch_signals(bus: &EventBus) {
+    #[cfg(unix)]
+    {
+        use signal_hook::consts::{SIGHUP, SIGTERM};
+        use signal_hook::iterator::Signals;
+        let mut signals = match Signals::new([SIGTERM, SIGHUP]) {
+            Ok(signals) => signals,
+            Err(error) => {
+                tracing::warn!(%error, "can't watch for SIGTERM and SIGHUP");
+                return;
+            }
+        };
+        let sender = bus.sender();
+        let spawned = std::thread::Builder::new()
+            .name("signals".to_owned())
+            .spawn(move || {
+                if let Some(signal) = signals.forever().next() {
+                    tracing::info!(signal, "quitting on a signal");
+                    let _ = sender.send(AppEvent::Terminate);
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "can't watch for SIGTERM and SIGHUP");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = bus;
+}
+
+/// Whether to start inline: the command line says, else paths mean inline, else `ui.start`,
+/// `last` being the saved session's display mode. Inline needs a terminal that answered the
+/// probe (it asks for the cursor position).
+fn starts_inline(cli: &Cli, config: &Config, caps: &GraphicsCaps, saved: Option<Display>) -> bool {
     let wanted = if cli.fullscreen {
         false
     } else if cli.inline || !cli.paths.is_empty() {
         true
     } else {
-        // `last` needs the saved session (step 40).
-        config.ui.start == config::Start::Inline
+        match config.ui.start {
+            config::Start::Inline => true,
+            config::Start::Fullscreen => false,
+            config::Start::Last => saved == Some(Display::Inline),
+        }
     };
     wanted && caps.outcome == ProbeOutcome::Answered
 }
@@ -389,31 +453,53 @@ mod tests {
             paths: vec!["album".into()],
             ..Cli::default()
         };
-        assert!(starts_inline(&with_paths, &config, &answered));
+        assert!(starts_inline(&with_paths, &config, &answered, None));
         let full = Cli {
             fullscreen: true,
             ..with_paths
         };
-        assert!(!starts_inline(&full, &config, &answered), "--fullscreen");
         assert!(
-            !starts_inline(&Cli::default(), &config, &answered),
+            !starts_inline(&full, &config, &answered, None),
+            "--fullscreen"
+        );
+        assert!(
+            !starts_inline(&Cli::default(), &config, &answered, None),
             "no paths: full screen"
         );
         let inline = Cli {
             inline: true,
             ..Cli::default()
         };
-        assert!(starts_inline(&inline, &config, &answered), "--inline");
+        assert!(starts_inline(&inline, &config, &answered, None), "--inline");
         let mut config = Config::default();
         config.ui.start = config::Start::Inline;
         assert!(
-            starts_inline(&Cli::default(), &config, &answered),
+            starts_inline(&Cli::default(), &config, &answered, None),
             "ui.start"
         );
         assert!(
-            !starts_inline(&inline, &config, &caps(ProbeOutcome::TimedOut)),
+            !starts_inline(&inline, &config, &caps(ProbeOutcome::TimedOut), None),
             "a terminal that didn't answer can't place an inline viewport"
         );
+        // `last`, the default: the saved display mode, unless paths or a flag say otherwise.
+        let config = Config::default();
+        let last = Some(Display::Inline);
+        assert!(starts_inline(&Cli::default(), &config, &answered, last));
+        assert!(!starts_inline(
+            &Cli::default(),
+            &config,
+            &answered,
+            Some(Display::Fullscreen)
+        ));
+        assert!(
+            !starts_inline(&Cli::default(), &config, &answered, None),
+            "nothing saved"
+        );
+        let fullscreen = Cli {
+            fullscreen: true,
+            ..Cli::default()
+        };
+        assert!(!starts_inline(&fullscreen, &config, &answered, last));
     }
 
     #[test]
