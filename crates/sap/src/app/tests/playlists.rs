@@ -577,3 +577,129 @@ fn a_line_that_changed_on_disk_is_not_saved_over_and_the_editing_goes_on() {
     let screen = harness.snapshot(100, 16);
     assert!(screen.contains("Editing ▏artist=Rush"), "{screen}");
 }
+
+/// Road Trip's file's entries, by their paths' file names.
+fn road_trip_files(harness: &AppHarness) -> Vec<String> {
+    fs::read_to_string(harness.playlist_dir().join("Road Trip.m3u8"))
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.rsplit('/').next().unwrap_or(line).to_owned())
+        .collect()
+}
+
+const ROAD_TRIP_FILES: [&str; 4] = ["01 Tom Sawyer.flac", "stream", "03 YYZ.flac", "Gone.flac"];
+
+#[test]
+fn d_deletes_a_track_held_until_the_cursor_leaves_the_playlist() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "artist=Rush\n");
+    harness.keys("3 right d");
+    assert_eq!(
+        harness.toast(),
+        Some((
+            "Deleted 1 Tom Sawyer — Rush from Road Trip".to_owned(),
+            false
+        ))
+    );
+    assert_eq!(
+        road_trip_files(&harness),
+        ROAD_TRIP_FILES,
+        "not written yet"
+    );
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("Road Trip ●"), "{screen}");
+    assert!(screen.contains("3 tracks"), "{screen}");
+    assert!(titles(&harness).is_empty(), "the queue isn't touched");
+
+    harness.keys("left down");
+    assert_eq!(
+        road_trip_files(&harness),
+        ["stream", "03 YYZ.flac", "Gone.flac"]
+    );
+    let screen = harness.snapshot(100, 16);
+    assert!(!screen.contains("●"), "{screen}");
+}
+
+#[test]
+fn held_deletes_are_written_when_the_playlists_view_goes_or_sap_quits() {
+    let (mut harness, _music) = playlist_harness();
+    harness.keys("3 right d d 2");
+    assert_eq!(
+        road_trip_files(&harness),
+        ["03 YYZ.flac", "Gone.flac"],
+        "a mode switch"
+    );
+    harness.keys("3 right end d");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("▌1  YYZ"),
+        "the cursor on the new last line: {screen}"
+    );
+    assert_eq!(
+        road_trip_files(&harness),
+        ["03 YYZ.flac", "Gone.flac"],
+        "held"
+    );
+    harness.keys("ctrl-z");
+    assert_eq!(road_trip_files(&harness), ["03 YYZ.flac"], "suspending");
+    harness.keys("3 right d");
+    harness.keys("q");
+    assert!(harness.app().state().quit);
+    assert!(road_trip_files(&harness).is_empty(), "quitting");
+}
+
+#[test]
+fn held_deletes_over_a_file_changed_on_disk_are_dropped_and_say_so() {
+    let (mut harness, _music) = playlist_harness();
+    harness.keys("3 right d");
+    let road_trip = harness.playlist_dir().join("Road Trip.m3u8");
+    fs::write(&road_trip, "/nowhere/Other.flac\n").unwrap();
+    harness.keys("1");
+    assert_eq!(
+        fs::read_to_string(&road_trip).unwrap(),
+        "/nowhere/Other.flac\n"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some((
+            "Road Trip changed on disk; your change wasn't saved".to_owned(),
+            true
+        ))
+    );
+}
+
+#[test]
+fn deleting_a_filter_moves_the_line_being_edited_or_ends_its_editing() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "title=YYZ\nartist=Rush\ntitle=Tom\n");
+    let rush = harness.playlist_dir().join("Rush.flt");
+    // Out of the filter bar, back to the preview, and the line before the one being edited.
+    harness.keys("3 down right down e enter 3 up d");
+    assert_eq!(
+        harness.toast(),
+        Some(("Deleted 1 title=YYZ from Rush".to_owned(), false))
+    );
+    harness.keys("1");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "artist=Rush\ntitle=Tom\n"
+    );
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("line 1 of 2 · Rush"), "{screen}");
+    harness.keys("tab");
+    type_text(&mut harness, " year<1990");
+    harness.keys("enter w enter");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "artist=Rush year<1990\ntitle=Tom\n",
+        "saved over the line where it is now"
+    );
+
+    harness.keys("e enter 3 d 1");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("Filter ▏artist=Rush year<1990"),
+        "deleting the line ends its editing: {screen}"
+    );
+}

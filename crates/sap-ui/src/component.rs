@@ -64,6 +64,16 @@ pub enum ViewCommand {
     EditLine(LineEdit),
     /// The Library: the line being edited was saved over; the editing is done.
     LineSaved,
+    /// The Library: a filter playlist's filter was deleted, which renumbers the line being
+    /// edited after it, or ends its editing.
+    LineDeleted {
+        /// The playlist.
+        playlist: PlaylistId,
+        /// Which of its filters it was, counting from 1.
+        number: usize,
+        /// Its line in the file.
+        line: usize,
+    },
     /// Playlists: show `playlist`'s preview, focused, with the cursor on its entry `index`.
     ShowLine {
         /// The playlist.

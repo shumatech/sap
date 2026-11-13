@@ -9,6 +9,7 @@
 //! here touches the file system.
 
 mod decode;
+mod edit;
 mod filters;
 
 #[cfg(test)]
@@ -18,6 +19,7 @@ use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+pub use edit::{remove_entry, remove_filter_line};
 pub use filters::{
     FILTERS_HEADER, FilterLine, FilterList, append_filter, read_filters, replace_filter_line,
     write_filters,

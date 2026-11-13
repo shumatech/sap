@@ -100,9 +100,10 @@ const PLAYLISTS: &[Spec] = &[
 
 const PLAYLIST_PREVIEW: &[Spec] = &[
     item(&[Action::Activate], "play from here", 9),
+    item(&[Action::Delete], "delete", 8),
     // A filter playlist's only.
     item(&[Action::EditLine], "edit", 7),
-    item(&[Action::FocusLeft], "playlists", 8),
+    item(&[Action::FocusLeft], "playlists", 6),
     HELP,
 ];
 

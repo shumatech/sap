@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sap_core::model::{PlaylistId, SourceId, TrackId};
-use sap_core::ports::{Browse, TrackSet};
+use sap_core::ports::{Browse, PreviewLine, TrackSet};
 use sap_core::queue::{EntryId, Move, RepeatMode, SortKey};
 
 /// The manager area's modes, in tab order.
@@ -335,6 +335,18 @@ pub enum Intent {
     /// Edit a filter playlist's line in the Library. The screen gives the Library the line, and
     /// the app shows it.
     EditFilterLine(LineEdit),
+    /// Delete a playlist's entry (an M3U's track, a filter playlist's filter): its file is
+    /// written when the Playlists view is done with it (DESIGN.md §3.8).
+    DeleteEntry {
+        /// The playlist.
+        playlist: PlaylistId,
+        /// The entry, counting from 0, as the preview shows it.
+        index: usize,
+        /// What the preview showed there.
+        was: PreviewLine,
+    },
+    /// Write a playlist's held changes to its file: the Playlists view's cursor left it.
+    WriteHeld(PlaylistId),
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
         /// The playlist.

@@ -49,6 +49,7 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use sap_core::model::{FilterEntry, PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind};
 use sap_core::playlist::valid_name;
+use sap_core::ports::PreviewLine;
 use sap_core::text::{
     count_noun, ellipsize_end, ellipsize_path, fmt_count, fmt_relative_time, fmt_total, width,
 };
@@ -362,6 +363,28 @@ impl PlaylistsView {
         }
     }
 
+    /// `d` in the preview: delete the line under the cursor, an M3U's track or a filter. The
+    /// file is written once the view is done with the playlist.
+    fn delete_line(&self) -> Option<Intent> {
+        let info = self.selected()?;
+        let index = self.preview.selected()?;
+        let was = match self.preview.entries.as_ref().ok()? {
+            Lines::Tracks(entries) => PreviewLine::Track(entries.get(index)?.clone()),
+            Lines::Filters(filters) => {
+                let filter = filters.get(index)?;
+                PreviewLine::Filter {
+                    line: filter.line,
+                    text: filter.text.clone(),
+                }
+            }
+        };
+        Some(Intent::DeleteEntry {
+            playlist: info.id,
+            index,
+            was,
+        })
+    }
+
     /// `e` in a filter playlist's preview: edit the line under the cursor in the Library.
     fn edit_line(&self) -> Option<Intent> {
         let info = self.selected()?;
@@ -648,6 +671,11 @@ impl PlaylistsView {
             Action::FocusLeft => self.leave_preview(),
             Action::EditLine => {
                 return self.edit_line().map_or(Handled::Consumed, Handled::Intent);
+            }
+            Action::Delete => {
+                return self
+                    .delete_line()
+                    .map_or(Handled::Consumed, Handled::Intent);
             }
             Action::QuickFind => {
                 let preview = &mut self.preview;
@@ -1216,6 +1244,100 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
     buf.set_stringn(area.x, area.y, ellipsize_end(text, room), room, style);
 }
 
+impl PlaylistsView {
+    /// The highlighted playlist, if it has line changes held.
+    fn unsaved(&self) -> Option<PlaylistId> {
+        self.selected()
+            .filter(|info| info.unsaved)
+            .map(|info| info.id)
+    }
+
+    /// After a key or the mouse: once the cursor has left a playlist with changes held, they're
+    /// written (DESIGN.md §3.8 *When the file is written*).
+    fn leaving(&self, before: Option<PlaylistId>, handled: Handled) -> Handled {
+        match (before, &handled) {
+            (Some(playlist), Handled::Consumed | Handled::Ignored)
+                if self.selected().map(|info| info.id) != Some(playlist) =>
+            {
+                Handled::Intent(Intent::WriteHeld(playlist))
+            }
+            _ => handled,
+        }
+    }
+
+    fn handle_action(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        self.refresh(ctx);
+        self.notice = None;
+        if self.dialog.is_some() {
+            return self.handle_dialog(action);
+        }
+        if self.focus == Focus::Preview {
+            self.refresh_preview(ctx);
+            if self.preview.len() == 0 {
+                self.leave_preview();
+            }
+        }
+        match self.focus {
+            Focus::List => self.handle_list(action, ctx),
+            Focus::Preview => self.handle_preview(action),
+        }
+    }
+
+    fn handle_key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        self.refresh(ctx);
+        if let Some(Dialog::Rename { dialog, .. }) = &mut self.dialog {
+            dialog.key(chord);
+            return Handled::Consumed;
+        }
+        match self.focus {
+            Focus::List if self.find.is_typing() => {
+                if bound(chord, ctx, KeyContext::Playlists, Action::FocusRight) {
+                    self.find.keep();
+                    self.focus_preview(ctx);
+                } else {
+                    let rows = findable(&self.names);
+                    self.find.handle(chord, &rows, &mut self.list);
+                }
+                Handled::Consumed
+            }
+            Focus::Preview if self.preview.find.is_typing() => {
+                if bound(chord, ctx, KeyContext::PlaylistPreview, Action::FocusLeft) {
+                    self.leave_preview();
+                } else {
+                    let preview = &mut self.preview;
+                    let rows = findable(&preview.texts);
+                    preview.find.handle(chord, &rows, &mut preview.list);
+                }
+                Handled::Consumed
+            }
+            Focus::List | Focus::Preview => Handled::Ignored,
+        }
+    }
+
+    fn handle_mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.dialog.is_some() {
+            return Handled::Consumed;
+        }
+        let wheel = match mouse.kind {
+            MouseKind::ScrollUp => Some(false),
+            MouseKind::ScrollDown => Some(true),
+            MouseKind::Press | MouseKind::DoubleClick => None,
+            MouseKind::Drag | MouseKind::Release => return Handled::Ignored,
+        };
+        let double = mouse.kind == MouseKind::DoubleClick;
+        let at = mouse.at;
+        self.refresh(ctx);
+        self.notice = None;
+        if self.list.contains(at) {
+            self.mouse_list(at, wheel, double, ctx)
+        } else if self.preview_area.contains(at) {
+            self.mouse_preview(at, wheel, double, ctx)
+        } else {
+            Handled::Ignored
+        }
+    }
+}
+
 impl Component for PlaylistsView {
     fn remember(&self, memory: &mut ViewMemory) {
         let playlists = &mut memory.playlists;
@@ -1250,75 +1372,24 @@ impl Component for PlaylistsView {
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(ctx);
-        self.notice = None;
-        if self.dialog.is_some() {
-            return self.handle_dialog(action);
-        }
-        if self.focus == Focus::Preview {
-            self.refresh_preview(ctx);
-            if self.preview.len() == 0 {
-                self.leave_preview();
-            }
-        }
-        match self.focus {
-            Focus::List => self.handle_list(action, ctx),
-            Focus::Preview => self.handle_preview(action),
-        }
+        let before = self.unsaved();
+        let handled = self.handle_action(action, ctx);
+        self.leaving(before, handled)
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(ctx);
-        if let Some(Dialog::Rename { dialog, .. }) = &mut self.dialog {
-            dialog.key(chord);
-            return Handled::Consumed;
-        }
-        match self.focus {
-            Focus::List if self.find.is_typing() => {
-                if bound(chord, ctx, KeyContext::Playlists, Action::FocusRight) {
-                    self.find.keep();
-                    self.focus_preview(ctx);
-                } else {
-                    let rows = findable(&self.names);
-                    self.find.handle(chord, &rows, &mut self.list);
-                }
-                Handled::Consumed
-            }
-            Focus::Preview if self.preview.find.is_typing() => {
-                if bound(chord, ctx, KeyContext::PlaylistPreview, Action::FocusLeft) {
-                    self.leave_preview();
-                } else {
-                    let preview = &mut self.preview;
-                    let rows = findable(&preview.texts);
-                    preview.find.handle(chord, &rows, &mut preview.list);
-                }
-                Handled::Consumed
-            }
-            Focus::List | Focus::Preview => Handled::Ignored,
-        }
+        let before = self.unsaved();
+        let handled = self.handle_key(chord, ctx);
+        self.leaving(before, handled)
     }
 
     /// The list or the preview under the pointer takes it. A dialog takes none of it.
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
-        if self.dialog.is_some() {
-            return Handled::Consumed;
-        }
-        let wheel = match mouse.kind {
-            MouseKind::ScrollUp => Some(false),
-            MouseKind::ScrollDown => Some(true),
-            MouseKind::Press | MouseKind::DoubleClick => None,
-            MouseKind::Drag | MouseKind::Release => return Handled::Ignored,
-        };
-        let double = mouse.kind == MouseKind::DoubleClick;
-        let at = mouse.at;
         self.refresh(ctx);
-        self.notice = None;
-        if self.list.contains(at) {
-            self.mouse_list(at, wheel, double, ctx)
-        } else if self.preview_area.contains(at) {
-            self.mouse_preview(at, wheel, double, ctx)
-        } else {
-            Handled::Ignored
-        }
+        let before = self.unsaved();
+        let handled = self.handle_mouse(mouse, ctx);
+        self.leaving(before, handled)
     }
 
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
@@ -1354,9 +1425,16 @@ impl Component for PlaylistsView {
         }
         let position = self.position();
         let query = self.find.label().unwrap_or_default();
+        // Changes held for the playlist, not written yet, mark it.
         let title = self
             .selected()
-            .map(|info| info.name.clone())
+            .map(|info| {
+                if info.unsaved {
+                    format!("{} ●", info.name)
+                } else {
+                    info.name.clone()
+                }
+            })
             .unwrap_or_default();
         let preview_status = self.preview.find.count().unwrap_or_else(|| {
             match (&self.preview.entries, self.selected()) {

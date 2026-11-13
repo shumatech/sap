@@ -621,6 +621,7 @@ impl Component for SourcesView {
             ViewCommand::Filter(_)
             | ViewCommand::EditLine(_)
             | ViewCommand::LineSaved
+            | ViewCommand::LineDeleted { .. }
             | ViewCommand::ShowLine { .. }
             | ViewCommand::PlaylistsAdded { .. } => return,
         };

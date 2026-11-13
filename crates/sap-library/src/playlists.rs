@@ -18,13 +18,21 @@
 //!
 //! Files are written whole, through a temporary file renamed over the old one, as UTF-8 extended
 //! M3U. The playlist directory is created on the first save.
+//!
+//! Deleting a line (DESIGN.md §3.8) doesn't write the file: the changed bytes are held, and
+//! every read of the playlist reads them, until [`PlaylistStore::write_held`] writes them once.
+//! They're written only over the file they were made from; a file changed on disk meanwhile
+//! keeps its changes and the held ones are dropped. Any other write to the file writes them
+//! first (or drops them, for a replace).
 
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::{Hash as _, Hasher as _};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -37,8 +45,8 @@ use sap_core::model::{
 };
 use sap_core::playlist::{self, FilterList, M3u, M3uEntry, PathStyle, Target};
 use sap_core::ports::{
-    ArtistScope, Browse, LibraryError, LibraryRead as _, PlaylistRead, PlaylistTracks, SkippedLine,
-    TrackSet,
+    ArtistScope, Browse, LibraryError, LibraryRead as _, PlaylistRead, PlaylistTracks, PreviewLine,
+    SkippedLine, TrackSet,
 };
 use sap_core::text::{SortKey, natural_cmp};
 
@@ -74,6 +82,15 @@ pub enum PlaylistError {
     /// The line being saved over isn't what it was: the file changed since it was read.
     #[error("the file has changed since (line {0} isn't what it was)")]
     LineChanged(usize),
+    /// A playlist's held changes weren't written: its file changed on disk since they were
+    /// made, so they were dropped.
+    #[error("{name} changed on disk; {}", unsaved_text(*.changes))]
+    ChangedOnDisk {
+        /// The playlist.
+        name: String,
+        /// How many changes were dropped.
+        changes: usize,
+    },
     /// A filter can only be saved to a filter playlist.
     #[error("a filter can't be saved to {0}, which isn't a filter playlist")]
     NotFilters(String),
@@ -85,11 +102,25 @@ pub enum PlaylistError {
     Library(#[from] LibraryError),
 }
 
-/// A file's size and modified time, which say whether it has changed.
+/// A file's size and modified time, which say whether it has changed, and the generation of
+/// the changes held for it (0 for none), which say whether they have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileStamp {
     size: u64,
     modified: SystemTime,
+    held: u64,
+}
+
+/// A playlist's changed bytes, held until they're written.
+#[derive(Debug)]
+struct Held {
+    bytes: Vec<u8>,
+    /// The digest of the file they were made from.
+    base: u64,
+    /// How many changes they hold.
+    changes: usize,
+    /// Goes up with each change, for the reads of them.
+    generation: u64,
 }
 
 /// A playlist file as read, and when.
@@ -140,6 +171,10 @@ pub struct PlaylistStore {
     filters: Cache<FilterList>,
     /// What each filter playlist read matched.
     matched: RefCell<HashMap<PathBuf, Rc<Matched>>>,
+    /// The changes held for each file, not written yet.
+    held: RefCell<HashMap<PathBuf, Held>>,
+    /// The last held change's generation.
+    generation: Cell<u64>,
 }
 
 impl PlaylistStore {
@@ -153,6 +188,8 @@ impl PlaylistStore {
             read: RefCell::new(HashMap::new()),
             filters: RefCell::new(HashMap::new()),
             matched: RefCell::new(HashMap::new()),
+            held: RefCell::new(HashMap::new()),
+            generation: Cell::new(0),
         }
     }
 
@@ -190,6 +227,7 @@ impl PlaylistStore {
     /// The file is a filter playlist's, or can't be written.
     pub fn replace(&self, path: &Path, tracks: &[Track]) -> Result<(), PlaylistError> {
         refuse_filters(path)?;
+        self.held.borrow_mut().remove(path);
         self.write(
             path,
             &M3u {
@@ -206,6 +244,7 @@ impl PlaylistStore {
     /// The file is a filter playlist's, or can't be read or written.
     pub fn append(&self, path: &Path, tracks: &[Track]) -> Result<(), PlaylistError> {
         refuse_filters(path)?;
+        self.write_held_at(path)?;
         let mut m3u = playlist::read(&fs::read(path)?, parent(path));
         m3u.entries.extend(tracks.iter().map(entry));
         self.write(path, &m3u)
@@ -236,6 +275,7 @@ impl PlaylistStore {
     /// The file isn't a filter playlist's, or can't be written.
     pub fn replace_filters(&self, path: &Path, filter: &str) -> Result<(), PlaylistError> {
         refuse_tracks(path)?;
+        self.held.borrow_mut().remove(path);
         self.write_file(path, playlist::write_filters([filter]).as_bytes())
     }
 
@@ -248,6 +288,7 @@ impl PlaylistStore {
     /// The file isn't a filter playlist's, or can't be read or written.
     pub fn append_filter(&self, path: &Path, filter: &str) -> Result<bool, PlaylistError> {
         refuse_tracks(path)?;
+        self.write_held_at(path)?;
         let bytes = fs::read(path)?;
         let filter = filter.trim();
         if playlist::read_filters(&bytes)
@@ -276,10 +317,136 @@ impl PlaylistStore {
         filter: &str,
     ) -> Result<(), PlaylistError> {
         refuse_tracks(path)?;
+        self.write_held_at(path)?;
         let bytes = fs::read(path)?;
         let replaced = playlist::replace_filter_line(&bytes, line, was, filter)
             .ok_or(PlaylistError::LineChanged(line))?;
         self.write_file(path, &replaced)
+    }
+
+    /// Deletes `playlist`'s entry `index` (counting from 0, as its preview shows them), which
+    /// the preview showed as `was`. Nothing is written: the change is held (see
+    /// [`write_held`](Self::write_held)).
+    ///
+    /// # Errors
+    ///
+    /// The playlist isn't listed, its file or the library can't be read, or the entry there
+    /// isn't `was` any more.
+    pub fn delete_entry(
+        &self,
+        playlist: PlaylistId,
+        index: usize,
+        was: &PreviewLine,
+    ) -> Result<(), PlaylistError> {
+        let (kind, path) = self.listed(playlist)?;
+        let bytes = self.bytes(&path)?;
+        let changed = || PlaylistError::LineChanged(index + 1);
+        let removed = match (kind, was) {
+            (PlaylistKind::M3u, PreviewLine::Track(entry)) => {
+                if self.file_entries(&path)?.get(index) != Some(entry) {
+                    return Err(changed());
+                }
+                let (m3u, _) = self.parsed(&path)?;
+                let entry = m3u.entries.get(index).ok_or_else(changed)?;
+                playlist::remove_entry(&bytes, index, entry, parent(&path))
+            }
+            (PlaylistKind::Filter, PreviewLine::Filter { line, text }) => {
+                playlist::remove_filter_line(&bytes, *line, text)
+            }
+            _ => None,
+        }
+        .ok_or_else(changed)?;
+        self.hold(&path, removed, &bytes);
+        Ok(())
+    }
+
+    /// Whether any playlist has changes held.
+    #[must_use]
+    pub fn has_held(&self) -> bool {
+        !self.held.borrow().is_empty()
+    }
+
+    /// Writes `playlist`'s held changes, if it has any. The answer is whether it had.
+    ///
+    /// # Errors
+    ///
+    /// The playlist isn't listed; its file changed on disk since the changes were made (they're
+    /// dropped); or it can't be written (they're kept).
+    pub fn write_held(&self, playlist: PlaylistId) -> Result<bool, PlaylistError> {
+        let (_, path) = self.listed(playlist)?;
+        self.write_held_at(&path)
+    }
+
+    /// Writes every playlist's held changes. The answer is what couldn't be.
+    #[must_use]
+    pub fn write_all_held(&self) -> Vec<PlaylistError> {
+        let paths: Vec<PathBuf> = self.held.borrow().keys().cloned().collect();
+        paths
+            .iter()
+            .filter_map(|path| self.write_held_at(path).err())
+            .collect()
+    }
+
+    /// Writes the changes held for the file at `path`, if any; whether there were.
+    fn write_held_at(&self, path: &Path) -> Result<bool, PlaylistError> {
+        let Some(base) = self.held.borrow().get(path).map(|held| held.base) else {
+            return Ok(false);
+        };
+        let on_disk = fs::read(path).ok().map(|bytes| digest(&bytes));
+        if on_disk != Some(base) {
+            let changes = self
+                .held
+                .borrow_mut()
+                .remove(path)
+                .map_or(0, |held| held.changes);
+            self.forget(path);
+            return Err(PlaylistError::ChangedOnDisk {
+                name: stem(path),
+                changes,
+            });
+        }
+        let bytes = self
+            .held
+            .borrow()
+            .get(path)
+            .map(|held| held.bytes.clone())
+            .unwrap_or_default();
+        self.write_file(path, &bytes)?;
+        self.held.borrow_mut().remove(path);
+        Ok(true)
+    }
+
+    /// Holds `bytes` as the file at `path`'s, changed from `before`.
+    fn hold(&self, path: &Path, bytes: Vec<u8>, before: &[u8]) {
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        let mut held = self.held.borrow_mut();
+        match held.get_mut(path) {
+            Some(held) => {
+                held.bytes = bytes;
+                held.changes += 1;
+                held.generation = generation;
+            }
+            None => {
+                held.insert(
+                    path.to_owned(),
+                    Held {
+                        bytes,
+                        base: digest(before),
+                        changes: 1,
+                        generation,
+                    },
+                );
+            }
+        }
+    }
+
+    /// The bytes of the file at `path`: the changes held for it, else what's on disk.
+    fn bytes(&self, path: &Path) -> io::Result<Vec<u8>> {
+        match self.held.borrow().get(path) {
+            Some(held) => Ok(held.bytes.clone()),
+            None => fs::read(path),
+        }
     }
 
     /// Renames the playlist at `path` to `name`, in its directory, keeping its extension.
@@ -309,6 +476,7 @@ impl PlaylistStore {
         if taken && !same_file {
             return Err(PlaylistError::Exists(name.to_owned()));
         }
+        self.write_held_at(path)?;
         fs::rename(path, &renamed)?;
         self.forget(path);
         Ok(renamed)
@@ -407,15 +575,49 @@ impl PlaylistStore {
 
     /// The M3U at `path`, read again only if it changed, and when it last changed.
     fn parsed(&self, path: &Path) -> io::Result<(Rc<M3u>, SystemTime)> {
-        cached(&self.read, path, |bytes| {
+        self.cached(&self.read, path, |bytes| {
             playlist::read(bytes, parent(path))
         })
         .map(|(m3u, stamp)| (m3u, stamp.modified))
     }
 
+    /// The file at `path` (or the changes held for it), read and parsed with `parse` unless
+    /// `cache` has it as it is now, and its stamp.
+    fn cached<T>(
+        &self,
+        cache: &Cache<T>,
+        path: &Path,
+        parse: impl FnOnce(&[u8]) -> T,
+    ) -> io::Result<(Rc<T>, FileStamp)> {
+        let metadata = fs::metadata(path)?;
+        let stamp = FileStamp {
+            size: metadata.len(),
+            modified: metadata.modified()?,
+            held: self
+                .held
+                .borrow()
+                .get(path)
+                .map_or(0, |held| held.generation),
+        };
+        if let Some(parsed) = cache.borrow().get(path)
+            && parsed.stamp == stamp
+        {
+            return Ok((Rc::clone(&parsed.content), stamp));
+        }
+        let content = Rc::new(parse(&self.bytes(path)?));
+        cache.borrow_mut().insert(
+            path.to_owned(),
+            Parsed {
+                stamp,
+                content: Rc::clone(&content),
+            },
+        );
+        Ok((content, stamp))
+    }
+
     /// The filter playlist at `path`, read again only if it changed, and its stamp.
     fn parsed_filters(&self, path: &Path) -> io::Result<(Rc<FilterList>, FileStamp)> {
-        cached(&self.filters, path, playlist::read_filters)
+        self.cached(&self.filters, path, playlist::read_filters)
     }
 
     /// The filter playlist at `path`, its lines with what they match in the library, worked
@@ -572,6 +774,7 @@ impl PlaylistStore {
             duration: Duration::ZERO,
             modified: None,
             problem: None,
+            unsaved: false,
         };
         let (Some(kind), Some(path)) = (playlist_kind(&row.kind), row.path) else {
             info.problem = Some(format!(
@@ -582,6 +785,7 @@ impl PlaylistStore {
         };
         info.kind = kind;
         info.name = stem(&path);
+        info.unsaved = self.held.borrow().contains_key(&path);
         info.elsewhere = parent(&path) != self.settings.dir;
         if kind == PlaylistKind::Filter {
             match self.parsed_filters(&path) {
@@ -742,32 +946,20 @@ fn entry(track: &Track) -> M3uEntry {
     }
 }
 
-/// The file at `path`, read and parsed with `parse` unless `cache` has it as it is now, and
-/// its stamp.
-fn cached<T>(
-    cache: &Cache<T>,
-    path: &Path,
-    parse: impl FnOnce(&[u8]) -> T,
-) -> io::Result<(Rc<T>, FileStamp)> {
-    let metadata = fs::metadata(path)?;
-    let stamp = FileStamp {
-        size: metadata.len(),
-        modified: metadata.modified()?,
-    };
-    if let Some(parsed) = cache.borrow().get(path)
-        && parsed.stamp == stamp
-    {
-        return Ok((Rc::clone(&parsed.content), stamp));
+/// A digest of a file's bytes, to tell whether it changed.
+fn digest(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// `your 3 changes weren't saved`.
+fn unsaved_text(changes: usize) -> String {
+    if changes == 1 {
+        "your change wasn't saved".to_owned()
+    } else {
+        format!("your {changes} changes weren't saved")
     }
-    let content = Rc::new(parse(&fs::read(path)?));
-    cache.borrow_mut().insert(
-        path.to_owned(),
-        Parsed {
-            stamp,
-            content: Rc::clone(&content),
-        },
-    );
-    Ok((content, stamp))
 }
 
 /// Why a playlist's file couldn't be read, as its row says it.

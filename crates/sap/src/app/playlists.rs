@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sap_core::model::{PlaylistId, Track};
 use sap_core::playlist::PathStyle;
-use sap_core::ports::{LibraryError, PlaylistRead};
+use sap_core::ports::{LibraryError, PlaylistRead, PreviewLine};
 use sap_library::playlists::{PlaylistError, PlaylistStore};
 
 /// The playlists, as the app sees them.
@@ -99,6 +99,32 @@ pub trait Playlists: PlaylistRead {
         filter: &str,
     ) -> Result<(), PlaylistError>;
 
+    /// Deletes `playlist`'s entry `index`, which its preview showed as `was`. The change is held
+    /// until [`write_held`](Self::write_held).
+    ///
+    /// # Errors
+    ///
+    /// The playlist or the library can't be read, or the entry isn't `was` any more.
+    fn delete_entry(
+        &self,
+        playlist: PlaylistId,
+        index: usize,
+        was: &PreviewLine,
+    ) -> Result<(), PlaylistError>;
+
+    /// Writes `playlist`'s held changes, if any; whether there were.
+    ///
+    /// # Errors
+    ///
+    /// The file changed on disk (the changes are dropped), or can't be written (they're kept).
+    fn write_held(&self, playlist: PlaylistId) -> Result<bool, PlaylistError>;
+
+    /// Whether any playlist has changes held.
+    fn has_held(&self) -> bool;
+
+    /// Writes every playlist's held changes; what couldn't be.
+    fn write_all_held(&self) -> Vec<PlaylistError>;
+
     /// The saved queue at `path`, by entry: `None` for one that can't be played (a stream).
     ///
     /// # Errors
@@ -181,6 +207,27 @@ impl Playlists for PlaylistStore {
         filter: &str,
     ) -> Result<(), PlaylistError> {
         PlaylistStore::replace_filter_line(self, &self.file(playlist)?, line, was, filter)
+    }
+
+    fn delete_entry(
+        &self,
+        playlist: PlaylistId,
+        index: usize,
+        was: &PreviewLine,
+    ) -> Result<(), PlaylistError> {
+        PlaylistStore::delete_entry(self, playlist, index, was)
+    }
+
+    fn write_held(&self, playlist: PlaylistId) -> Result<bool, PlaylistError> {
+        PlaylistStore::write_held(self, playlist)
+    }
+
+    fn has_held(&self) -> bool {
+        PlaylistStore::has_held(self)
+    }
+
+    fn write_all_held(&self) -> Vec<PlaylistError> {
+        PlaylistStore::write_all_held(self)
     }
 
     fn read_queue(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {

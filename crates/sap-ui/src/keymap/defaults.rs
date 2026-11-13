@@ -315,6 +315,12 @@ pub(super) const DEFAULTS: &[Default] = &[
     ),
     b(
         C::PlaylistPreview,
+        A::Delete,
+        &[c('d'), k(Delete)],
+        "Delete the line from the playlist (written when you leave it)",
+    ),
+    b(
+        C::PlaylistPreview,
         A::EditLine,
         &[c('e')],
         "Edit a filter playlist's line in the Library",

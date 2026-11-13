@@ -25,6 +25,20 @@ pub struct PlaylistTracks {
     pub skipped: Vec<SkippedLine>,
 }
 
+/// A line of a playlist's preview, as it was shown: what deleting it expects to find there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewLine {
+    /// An M3U's entry.
+    Track(PlaylistEntry),
+    /// A filter playlist's filter: its line in the file and its text.
+    Filter {
+        /// Its line in the file, counting from 1.
+        line: usize,
+        /// The filter.
+        text: String,
+    },
+}
+
 /// A filter playlist's line that was skipped because it doesn't parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedLine {

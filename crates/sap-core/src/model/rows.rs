@@ -201,6 +201,8 @@ pub struct PlaylistInfo {
     pub modified: Option<SystemTime>,
     /// Why it couldn't be read (`not found` when its file is gone).
     pub problem: Option<String>,
+    /// Whether it has line changes not written to its file yet (`●`, DESIGN.md §3.8).
+    pub unsaved: bool,
 }
 
 /// One filter of a filter playlist, as its preview shows it (DESIGN.md §3.8).

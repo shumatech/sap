@@ -9,6 +9,7 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::Position;
 use sap_core::filter::{ParseError, parse};
 use sap_core::model::{FilterEntry, PlaylistId, PlaylistKind, TrackId};
+use sap_core::ports::PreviewLine;
 
 use super::*;
 use crate::keymap::{Key, KeyChord};
@@ -76,6 +77,7 @@ fn info(name: &str, tracks: usize, minutes: u64, age: Duration, world: &World) -
         duration: Duration::from_secs(minutes * 60),
         modified: Some(world.wall - age),
         problem: None,
+        unsaved: false,
     }
 }
 
@@ -813,4 +815,72 @@ fn a_line_saved_shows_in_the_focused_preview() {
     assert_eq!(view.selected().map(|info| info.id), Some(seventies));
     assert_eq!(view.context(), KeyContext::PlaylistPreview);
     assert_eq!(view.preview.selected(), Some(2));
+}
+
+#[test]
+fn d_in_the_preview_deletes_the_line_it_shows() {
+    let world = with_seventies();
+    let road_trip = id(&world, 1);
+    let seventies = id(&world, 2);
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::FocusRight);
+    act(&mut view, &world, Action::Down);
+    let labels: Vec<&str> = view
+        .help(&world.ctx())
+        .into_iter()
+        .map(|item| item.label)
+        .collect();
+    assert!(labels.contains(&"delete"), "{labels:?}");
+    assert_eq!(
+        act(&mut view, &world, Action::Delete),
+        Handled::Intent(Intent::DeleteEntry {
+            playlist: road_trip,
+            index: 1,
+            was: PreviewLine::Track(entry("Go Your Own Way", "Fleetwood Mac", 2)),
+        })
+    );
+    act(&mut view, &world, Action::FocusLeft);
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::FocusRight);
+    act(&mut view, &world, Action::Bottom);
+    assert_eq!(
+        act(&mut view, &world, Action::Delete),
+        Handled::Intent(Intent::DeleteEntry {
+            playlist: seventies,
+            index: 3,
+            was: PreviewLine::Filter {
+                line: 5,
+                text: "yeer>1970".to_owned(),
+            },
+        }),
+        "a line that doesn't parse too"
+    );
+}
+
+#[test]
+fn a_playlist_with_changes_held_is_marked_and_written_when_the_cursor_leaves_it() {
+    let mut world = with_seventies();
+    world.playlists.playlists[1].0.unsaved = true;
+    let road_trip = id(&world, 1);
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    let screen = draw(&mut view, &world, 100, 6);
+    assert!(screen.contains("┌ Road Trip Classics ● ─"), "{screen}");
+    act(&mut view, &world, Action::FocusRight);
+    assert_eq!(
+        act(&mut view, &world, Action::Down),
+        Handled::Consumed,
+        "moving in its preview keeps it"
+    );
+    act(&mut view, &world, Action::FocusLeft);
+    assert_eq!(
+        act(&mut view, &world, Action::Down),
+        Handled::Intent(Intent::WriteHeld(road_trip))
+    );
+    assert_eq!(
+        act(&mut view, &world, Action::Down),
+        Handled::Consumed,
+        "Seventies Rock has none"
+    );
 }

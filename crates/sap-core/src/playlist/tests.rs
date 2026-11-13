@@ -445,3 +445,81 @@ fn replacing_a_line_of_a_file_that_isnt_utf8_writes_it_as_utf8() {
         "artist=Björk\ngenre=rock\n"
     );
 }
+
+#[test]
+fn removing_an_entry_takes_its_extinf_and_keeps_everything_else() {
+    let text = "#EXTM3U\r\n#PLAYLIST:Road Trip\r\n#EXTINF:281,Rush - Tom Sawyer\r\nTom Sawyer.flac\r\n# note\r\n/abs/YYZ.flac\r\n#EXTINF:-1,Radio\r\nhttp://radio.example/stream\r\n";
+    let playlist = read(text.as_bytes(), &dir());
+    let cut = |index: usize| {
+        String::from_utf8(
+            remove_entry(text.as_bytes(), index, &playlist.entries[index], &dir()).unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        cut(0),
+        "#EXTM3U\r\n#PLAYLIST:Road Trip\r\n# note\r\n/abs/YYZ.flac\r\n#EXTINF:-1,Radio\r\nhttp://radio.example/stream\r\n"
+    );
+    assert_eq!(
+        cut(1),
+        "#EXTM3U\r\n#PLAYLIST:Road Trip\r\n#EXTINF:281,Rush - Tom Sawyer\r\nTom Sawyer.flac\r\n# note\r\n#EXTINF:-1,Radio\r\nhttp://radio.example/stream\r\n",
+        "a bare path"
+    );
+    assert_eq!(
+        cut(2),
+        "#EXTM3U\r\n#PLAYLIST:Road Trip\r\n#EXTINF:281,Rush - Tom Sawyer\r\nTom Sawyer.flac\r\n# note\r\n/abs/YYZ.flac\r\n",
+        "the last"
+    );
+    let after = cut(1);
+    assert_eq!(
+        read(after.as_bytes(), &dir()).entries,
+        [playlist.entries[0].clone(), playlist.entries[2].clone()]
+    );
+}
+
+#[test]
+fn an_entry_that_moved_is_not_removed() {
+    let text = b"a.flac\nb.flac\n";
+    let playlist = read(text, &dir());
+    assert_eq!(remove_entry(text, 0, &playlist.entries[1], &dir()), None);
+    assert_eq!(
+        remove_entry(text, 2, &playlist.entries[1], &dir()),
+        None,
+        "past the end"
+    );
+}
+
+#[test]
+fn removing_from_a_legacy_file_keeps_its_bytes() {
+    let text = b"\xEF\xBB\xBFBj\xF6rk.mp3\nYYZ.flac\n";
+    let bom = b"\xEF\xBB\xBF";
+    let legacy = b"Bj\xF6rk.mp3\nYYZ.flac\n";
+    let playlist = read(legacy, &dir());
+    assert_eq!(
+        remove_entry(legacy, 1, &playlist.entries[1], &dir()).as_deref(),
+        Some(&b"Bj\xF6rk.mp3\n"[..]),
+        "Windows-1252 left as it is"
+    );
+    let with_bom = read(text, &dir());
+    let removed = remove_entry(text, 0, &with_bom.entries[0], &dir()).unwrap();
+    assert_eq!(removed, [&bom[..], b"YYZ.flac\n"].concat(), "the BOM stays");
+}
+
+#[test]
+fn removing_a_filter_line_keeps_the_rest() {
+    let text = b"# mine\ngenre=rock\n\nartist=Rush\n# end\n";
+    assert_eq!(
+        remove_filter_line(text, 4, " artist=Rush ").as_deref(),
+        Some(&b"# mine\ngenre=rock\n\n# end\n"[..])
+    );
+    assert_eq!(
+        remove_filter_line(b"genre=rock", 1, "genre=rock").as_deref(),
+        Some(&b""[..]),
+        "the only line, without a line end"
+    );
+    assert_eq!(remove_filter_line(text, 4, "artist=Yes"), None, "changed");
+    assert_eq!(remove_filter_line(text, 1, "# mine"), None, "a comment");
+    assert_eq!(remove_filter_line(text, 3, ""), None, "a blank line");
+    assert_eq!(remove_filter_line(text, 9, "x"), None);
+    assert_eq!(remove_filter_line(text, 0, "x"), None);
+}

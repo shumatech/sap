@@ -1776,6 +1776,7 @@ fn saving(filter: &str) -> (LibraryView, World) {
             duration: Duration::ZERO,
             modified: None,
             problem: None,
+            unsaved: false,
         }
     };
     world.playlists.playlists = vec![
@@ -2069,4 +2070,57 @@ fn editing_another_line_asks_first_when_this_one_changed() {
     act(&mut view, &world, &[Action::Discard]);
     assert_eq!(view.editing.as_ref().map(|line| line.number), Some(3));
     assert_eq!(view.filter.value(), "album=\"dark side\"");
+}
+
+#[test]
+fn deleting_a_line_renumbers_the_one_being_edited_or_ends_its_editing() {
+    let (mut view, _world) = saving("");
+    view.command(ViewCommand::EditLine(seventies_line(
+        3,
+        "album=\"dark side\"",
+    )));
+    let other = sap_core::model::PlaylistId(9);
+    view.command(ViewCommand::LineDeleted {
+        playlist: other,
+        number: 1,
+        line: 2,
+    });
+    assert_eq!(
+        view.editing.as_ref().map(|line| line.number),
+        Some(3),
+        "another playlist"
+    );
+    view.command(ViewCommand::LineDeleted {
+        playlist: sap_core::model::PlaylistId(2),
+        number: 1,
+        line: 2,
+    });
+    let editing = view.editing.clone().unwrap();
+    assert_eq!(
+        (editing.number, editing.count, editing.line),
+        (2, 3, 3),
+        "after the line deleted"
+    );
+    assert_eq!(editing.label(), "line 2 of 3 · Seventies Rock");
+    view.command(ViewCommand::LineDeleted {
+        playlist: sap_core::model::PlaylistId(2),
+        number: 3,
+        line: 4,
+    });
+    assert_eq!(
+        view.editing.as_ref().map(|line| line.number),
+        Some(2),
+        "before it"
+    );
+    view.command(ViewCommand::LineDeleted {
+        playlist: sap_core::model::PlaylistId(2),
+        number: 2,
+        line: 3,
+    });
+    assert!(view.editing.is_none(), "the line itself");
+    assert_eq!(
+        view.filter.value(),
+        "album=\"dark side\"",
+        "its filter stays"
+    );
 }

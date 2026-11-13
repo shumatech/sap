@@ -909,3 +909,169 @@ fn saving_over_a_line_keeps_the_rest_and_is_refused_when_it_changed() {
         Err(PlaylistError::NotFilters(_))
     ));
 }
+
+/// What the preview shows of `playlist`'s entry `index`, for deleting it.
+fn shown(store: &PlaylistStore, playlist: PlaylistId, index: usize) -> PreviewLine {
+    match store.filters(playlist).unwrap().get(index) {
+        Some(filter) => PreviewLine::Filter {
+            line: filter.line,
+            text: filter.text.clone(),
+        },
+        None => PreviewLine::Track(store.entries(playlist).unwrap()[index].clone()),
+    }
+}
+
+const ROAD_TRIP: &str = "#EXTM3U\n#EXTINF:60,Rush - Tom Sawyer\n/nowhere/a.mp3\n# note\n\
+                         #EXTINF:60,Yes - Roundabout\n/nowhere/b.mp3\n/nowhere/c.mp3\n";
+
+#[test]
+fn deletes_are_held_and_read_until_they_are_written_once() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.delete_entry(id, 1, &shown(&store, id, 1)).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        ROAD_TRIP,
+        "nothing written yet"
+    );
+    let titles: Vec<String> = store
+        .entries(id)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.title)
+        .collect();
+    assert_eq!(titles, ["Yes - Roundabout"], "reads see the held changes");
+    let info = &store.list().unwrap()[0];
+    assert!(info.unsaved);
+    assert_eq!(info.tracks, 1);
+    assert!(store.has_held());
+
+    assert!(store.write_held(id).unwrap());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "#EXTM3U\n# note\n#EXTINF:60,Yes - Roundabout\n/nowhere/b.mp3\n"
+    );
+    assert!(!store.has_held() && !store.list().unwrap()[0].unsaved);
+    assert!(!store.write_held(id).unwrap(), "nothing more to write");
+}
+
+#[test]
+fn a_delete_of_an_entry_that_isnt_what_was_shown_is_refused() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    let first = shown(&store, id, 0);
+    assert!(matches!(
+        store.delete_entry(id, 1, &first),
+        Err(PlaylistError::LineChanged(2))
+    ));
+    let (_, filters) = setup.playlist("Rock.flt", "genre=rock\n");
+    assert!(
+        matches!(
+            store.delete_entry(filters, 0, &first),
+            Err(PlaylistError::LineChanged(1))
+        ),
+        "a track isn't a filter"
+    );
+    assert!(!store.has_held());
+    assert_eq!(fs::read_to_string(&path).unwrap(), ROAD_TRIP);
+}
+
+#[test]
+fn a_filter_playlist_can_be_left_with_no_filters_and_keeps_its_file() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Rock.flt", "# mine\ngenre=rock\nartist=Rush\n");
+    let store = setup.relative();
+    store.delete_entry(id, 1, &shown(&store, id, 1)).unwrap();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    assert_eq!(store.filters(id).unwrap(), []);
+    assert_eq!(store.write_all_held().len(), 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# mine\n");
+}
+
+#[test]
+fn held_changes_over_a_file_changed_on_disk_are_dropped() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    fs::write(&path, "/nowhere/z.mp3\n").unwrap();
+    let error = store.write_held(id).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Road Trip changed on disk; your 2 changes weren't saved"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "/nowhere/z.mp3\n");
+    assert!(!store.has_held());
+    assert_eq!(
+        store.entries(id).unwrap().len(),
+        1,
+        "the file is read again"
+    );
+}
+
+#[test]
+fn held_changes_that_cant_be_written_are_kept() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    let dir = setup.dir();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let failed = store.write_held(id);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(failed, Err(PlaylistError::Io(_))), "{failed:?}");
+    assert!(store.has_held(), "kept, to try again");
+    assert!(store.write_held(id).unwrap());
+    assert_eq!(store.entries(id).unwrap().len(), 2);
+    assert_ne!(fs::read_to_string(&path).unwrap(), ROAD_TRIP);
+}
+
+#[test]
+fn other_writes_to_the_file_take_its_held_changes_first() {
+    let mut setup = Setup::new();
+    let tom = setup.add("Rush/01.flac", "Tom Sawyer", 276, false);
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    let tracks = setup
+        .library
+        .reader()
+        .tracks(&TrackSet::Tracks(vec![tom]), &Browse::default())
+        .unwrap();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.append(&path, &tracks).unwrap();
+    let titles: Vec<String> = store
+        .entries(id)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.title)
+        .collect();
+    assert_eq!(
+        titles,
+        ["Yes - Roundabout", "c.mp3", "Tom Sawyer"],
+        "the delete kept"
+    );
+    assert!(!store.has_held());
+
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.replace(&path, &tracks).unwrap();
+    assert_eq!(store.entries(id).unwrap().len(), 1, "a replace drops them");
+    assert!(!store.has_held());
+
+    let (rock, filters) = setup.playlist("Rock.flt", "genre=rock\nartist=Rush\nartist=Yes\n");
+    store
+        .delete_entry(filters, 0, &shown(&store, filters, 0))
+        .unwrap();
+    store
+        .replace_filter_line(&rock, 1, "artist=Rush", "artist=Rush year<1990")
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&rock).unwrap(),
+        "artist=Rush year<1990\nartist=Yes\n",
+        "the line numbered as the held changes have it"
+    );
+}

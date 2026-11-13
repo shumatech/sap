@@ -418,6 +418,7 @@ impl App {
         for (mode, command) in std::mem::take(&mut self.state.view_commands) {
             self.screen.command(mode, command);
         }
+        self.write_held(&effects);
         self.follow_player();
         self.follow_media();
         // A toast this update made starts its time now, and one whose time is up goes.
@@ -517,6 +518,24 @@ impl App {
             LibraryEvent::Changed => {}
         }
         Vec::new()
+    }
+
+    /// Writes the playlists' held line changes once the Playlists view is done with them
+    /// (DESIGN.md §3.8 *When the file is written*): it isn't showing (another mode, or inline),
+    /// or sap is quitting or being suspended.
+    fn write_held(&mut self, effects: &[Effect]) {
+        if !self.playlists.has_held() {
+            return;
+        }
+        let state = &self.state;
+        let shown = state.ui.mode == ManagerMode::Playlists && !state.ui.inline;
+        if shown && !state.quit && !effects.contains(&Effect::Suspend) {
+            return;
+        }
+        for error in self.playlists.write_all_held() {
+            executor::held_failed(&error, &mut self.state);
+        }
+        self.state.playlists_version += 1;
     }
 
     /// Reads the player's status, and remembers the entry being heard.

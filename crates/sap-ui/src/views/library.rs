@@ -42,7 +42,7 @@ use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::Line;
 use sap_core::filter::{self, ParseError};
-use sap_core::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, TrackId, TrackRow};
+use sap_core::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, PlaylistId, TrackId, TrackRow};
 use sap_core::ports::{ArtistScope, ArtistView, Browse, LibraryError, Totals, TrackSet};
 use sap_core::status::PlayState;
 use sap_core::text::{count_noun, fmt_count, width};
@@ -1312,6 +1312,11 @@ impl Component for LibraryView {
             }
             ViewCommand::EditLine(line) => self.edit_line(line),
             ViewCommand::LineSaved => self.editing = None,
+            ViewCommand::LineDeleted {
+                playlist,
+                number,
+                line,
+            } => self.line_deleted(playlist, number, line),
             ViewCommand::AddRefused { .. }
             | ViewCommand::SourceAdded(_)
             | ViewCommand::ShowLine { .. }
@@ -1440,6 +1445,31 @@ impl LibraryView {
         self.draft = None;
         self.apply_filter();
         self.editing = Some(line);
+    }
+
+    /// A filter of `playlist` was deleted, its `number` on the file's `line`: the line being
+    /// edited after it moves up, and the line itself isn't there to edit any more (the filter
+    /// stays in the bar).
+    fn line_deleted(&mut self, playlist: PlaylistId, number: usize, line: usize) {
+        let Some(editing) = self
+            .editing
+            .as_mut()
+            .filter(|edit| edit.playlist == playlist)
+        else {
+            return;
+        };
+        if editing.number == number {
+            self.editing = None;
+            self.stopping = None;
+            return;
+        }
+        editing.count = editing.count.saturating_sub(1);
+        if number < editing.number {
+            editing.number -= 1;
+        }
+        if line < editing.line {
+            editing.line -= 1;
+        }
     }
 
     /// Whether the bar's filter isn't what the line being edited holds.

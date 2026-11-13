@@ -12,7 +12,7 @@ use std::time::Duration;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 
 use sap_core::model::{PlaylistId, PlaylistKind, Track, TrackId};
-use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead, SkippedLine};
+use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead, PreviewLine, SkippedLine};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
 use sap_library::scanner::ScanMode;
@@ -32,6 +32,7 @@ use super::player::Player;
 use super::playlists::Playlists;
 use super::{AppState, Effect};
 use crate::config::Config;
+use sap_library::playlists::PlaylistError;
 
 /// How much the volume keys change the volume, in percent.
 const VOLUME_STEP: u8 = 5;
@@ -302,6 +303,8 @@ impl IntentExecutor {
             | Intent::RemovePlaylist(_)
             | Intent::SaveQueue(_)
             | Intent::SaveFilter { .. }
+            | Intent::DeleteEntry { .. }
+            | Intent::WriteHeld(_)
             | Intent::EnqueuePlaylist { .. }
             | Intent::PlayPlaylist { .. } => {
                 self.playlist_intent(intent, playlists, state);
@@ -375,7 +378,21 @@ impl IntentExecutor {
                 return;
             }
             Intent::RemovePlaylist(playlist) => {
+                // Its held changes are the file's: they're written first.
+                write_held(playlist, playlists, state);
                 self.library.send(LibraryCommand::RemovePlaylist(playlist));
+                return;
+            }
+            Intent::DeleteEntry {
+                playlist,
+                index,
+                was,
+            } => {
+                delete_entry(playlist, index, &was, playlists, state);
+                return;
+            }
+            Intent::WriteHeld(playlist) => {
+                write_held(playlist, playlists, state);
                 return;
             }
             Intent::SaveQueue(to) => {
@@ -746,6 +763,80 @@ fn save_line(filter: &str, line: &LineEdit, playlists: &dyn Playlists, state: &m
             ));
         }
     }
+}
+
+/// Deletes `playlist`'s entry `index`, shown as `was`, saying what went: *Deleted 4 Tom Sawyer —
+/// Rush from Road Trip Classics*. A filter's tells the Library, whose line being edited may
+/// follow it.
+fn delete_entry(
+    playlist: PlaylistId,
+    index: usize,
+    was: &PreviewLine,
+    playlists: &dyn Playlists,
+    state: &mut AppState,
+) {
+    let name = playlist_name(playlist, playlists);
+    let deleted = playlists.delete_entry(playlist, index, was);
+    // Read again either way: the preview was out of date if it failed.
+    state.playlists_version += 1;
+    if let Err(error) = deleted {
+        tracing::warn!(%playlist, "can't delete the entry: {error}");
+        state
+            .toasts
+            .error(format!("Couldn't delete it from {name}: {error}"));
+        return;
+    }
+    let what = match was {
+        PreviewLine::Track(entry) => match &entry.artist {
+            Some(artist) => format!("{} — {artist}", entry.title),
+            None => entry.title.clone(),
+        },
+        PreviewLine::Filter { line, text } => {
+            state.view_commands.push((
+                ManagerMode::Library,
+                ViewCommand::LineDeleted {
+                    playlist,
+                    number: index + 1,
+                    line: *line,
+                },
+            ));
+            text.clone()
+        }
+    };
+    state
+        .toasts
+        .info(format!("Deleted {} {what} from {name}", index + 1));
+}
+
+/// Writes `playlist`'s held changes, saying so when they couldn't be.
+fn write_held(playlist: PlaylistId, playlists: &dyn Playlists, state: &mut AppState) {
+    match playlists.write_held(playlist) {
+        Ok(true) => state.playlists_version += 1,
+        Ok(false) => {}
+        Err(error) => {
+            state.playlists_version += 1;
+            held_failed(&error, state);
+        }
+    }
+}
+
+/// Says why held changes weren't written.
+pub(super) fn held_failed(error: &PlaylistError, state: &mut AppState) {
+    tracing::warn!("can't write a playlist's changes: {error}");
+    let text = match error {
+        PlaylistError::ChangedOnDisk { .. } => error.to_string(),
+        _ => format!("Couldn't save the playlist's changes: {error}"),
+    };
+    state.toasts.error(text);
+}
+
+/// `playlist`'s name, as listed.
+fn playlist_name(playlist: PlaylistId, playlists: &dyn PlaylistRead) -> String {
+    playlists
+        .list()
+        .ok()
+        .and_then(|list| list.into_iter().find(|info| info.id == playlist))
+        .map_or_else(|| "the playlist".to_owned(), |info| info.name)
 }
 
 /// Says what loading `playlist` left out: each of a filter playlist's lines that doesn't parse,
