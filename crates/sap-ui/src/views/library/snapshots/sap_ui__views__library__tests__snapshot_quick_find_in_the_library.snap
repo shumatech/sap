@@ -6,20 +6,20 @@ Full
 │ Filter ▏                                                         all 21 tracks │
 │┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
 │┃▌Pink Floyd           ┃│ All albums           ││▸ 1  One of These Days        ││
-│┃ Led Zeppelin         ┃│ 4 albums             ││     5:57 · FLAC/16·44.1k     ││
-│┃                      ┃│ 11 tracks · 1h 50m   ││  6  Echoes                   ││
-│┃                      ┃│▸Meddle               ││     23:31 · FLAC/16·44.1k    ││
-│┃                      ┃│ 1971                 ││                              ││
-│┃                      ┃│ 2 tracks · 29:28     ││                              ││
+│┃ Led Zeppelin         ┃│ 4 albums · 11 tracks…││     5:57 · FLAC/16·44.1k     ││
+│┃                      ┃│▸Meddle               ││  6  Echoes                   ││
+│┃                      ┃│ 1971 · 2 tracks · 29…││     23:31 · FLAC/16·44.1k    ││
+│┃                      ┃│ The Dark Side of the…││                              ││
+│┃                      ┃│ 1973 · 2 tracks · 9:…││                              ││
 │┗ /pi▏ ━━━━━━━ 2 of 5 ━┛└──────────────── 1/4 ─┘└─────────────────── 2 tracks ─┘│
 │aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
 │bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
 │bbeefffffffffffffffffffba.gggggggggg...........aabbhbbbbbbbbbbbbbbbbbbbbbbbbbbba│
-│b........i..i..........ba.aaaaaaaa.............aa.bbbbhhhhhhhhhhhhhhhhhhhhbbbbba│
-│b......................ba.aaaaaaaaaaaaaaaaaa...aa..a...........................a│
-│b......................babccccccbbbbbbbbbbbbbbbaa.....aaaaaaaaaaaaaaaaaaaaa....a│
-│b......................ba.hhhhbbbbbbbbbbbbbbbbbaa..............................a│
-│b......................ba.hhhhhhhhhhhhhhhhbbbbbaa..............................a│
+│b........i..i..........ba.aaaaaaaaaaaaaaaaaaaaaaa.bbbbhhhhhhhhhhhhhhhhhhhhbbbbba│
+│b......................babccccccbbbbbbbbbbbbbbbaa..a...........................a│
+│b......................ba.hhhhhhhhhhhhhhhhhhhhhaa.....aaaaaaaaaaaaaaaaaaaaa....a│
+│b......................ba.gggggggggggggggggggggaa..............................a│
+│b......................ba.aaaaaaaaaaaaaaaaaaaaaaa..............................a│
 │bjjjjjjbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: dim
 b: fg Cyan
@@ -36,21 +36,21 @@ Minimal
 │ Filter ▏                                                         all 21 tracks │
 │ Artists  /pi▏  2 of 5 │ Albums             1/4 │ Tracks               2 tracks │
 │▌Pink Floyd            │ All albums             │▸ 1  One of These Days         │
-│ Led Zeppelin          │ 4 albums               │     5:57 · FLAC/16·44.1k      │
-│                       │ 11 tracks · 1h 50m     │  6  Echoes                    │
-│                       │▸Meddle                 │     23:31 · FLAC/16·44.1k     │
-│                       │ 1971                   │                               │
-│                       │ 2 tracks · 29:28       │                               │
+│ Led Zeppelin          │ 4 albums · 11 tracks ·…│     5:57 · FLAC/16·44.1k      │
+│                       │▸Meddle                 │  6  Echoes                    │
+│                       │ 1971 · 2 tracks · 29:28│     23:31 · FLAC/16·44.1k     │
 │                       │ The Dark Side of the M…│                               │
+│                       │ 1973 · 2 tracks · 9:36 │                               │
+│                       │ Wish You Were Here     │                               │
 │aaaaaaaaa.........................................................aaaaaaaaaaaaa.│
 │.bbbbbbb..cccc.........a.aaaaaa.................a.aaaaaa........................│
 │deeffffffffffffffffffffa.gggggggggg.............addhdddddddddddddddddddddddddddd│
-│........i..i...........a.aaaaaaaa...............a.ddddhhhhhhhhhhhhhhhhhhhhdddddd│
-│.......................a.aaaaaaaaaaaaaaaaaa.....a..a............................│
-│.......................adbbbbbbddddddddddddddddda.....aaaaaaaaaaaaaaaaaaaaa.....│
-│.......................a.hhhhddddddddddddddddddda...............................│
-│.......................a.hhhhhhhhhhhhhhhhddddddda...............................│
+│........i..i...........a.aaaaaaaaaaaaaaaaaaaaaaaa.ddddhhhhhhhhhhhhhhhhhhhhdddddd│
+│.......................adbbbbbbddddddddddddddddda..a............................│
+│.......................a.hhhhhhhhhhhhhhhhhhhhhhha.....aaaaaaaaaaaaaaaaaaaaa.....│
 │.......................a.ggggggggggggggggggggggga...............................│
+│.......................a.aaaaaaaaaaaaaaaaaaaaaa.a...............................│
+│.......................a.gggggggggggggggggg.....a...............................│
 a: dim
 b: fg Cyan, bold
 c: fg Yellow, bold

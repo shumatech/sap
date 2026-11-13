@@ -1083,12 +1083,19 @@ fn entries<'a>(
 
 /// How an artist or album pane `inner` wide draws its entries in `style`.
 fn look(style: EntryStyle, inner: Rect, borders: u16, ctx: &ViewCtx<'_>) -> Look {
-    let tall = style != EntryStyle::Text && inner.width + borders >= TALL_MIN_WIDTH;
+    let wide = inner.width + borders >= TALL_MIN_WIDTH;
     let art = ctx
         .art
-        .filter(|painter| tall && style == EntryStyle::Artwork && painter.shows_artwork())
+        .filter(|painter| wide && style == EntryStyle::Artwork && painter.shows_artwork())
         .map_or(0, |painter| painter.cols(TALL_LINES));
-    Look { tall, art }
+    let lines = if !wide || style == EntryStyle::Text {
+        1
+    } else if art > 0 {
+        TALL_LINES
+    } else {
+        2
+    };
+    Look { lines, art }
 }
 
 /// Where a pinned pane's cursor goes to recall `pick`: the row if it's still there, else the

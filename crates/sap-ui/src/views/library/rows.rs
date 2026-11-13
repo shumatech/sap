@@ -8,12 +8,15 @@
 //!          ▓▓▓▓▓▓ 15 albums                 Wish You Were Here (1975)
 //!          ▓▓▓▓▓▓ 165 tracks                ▶4  Wish You Were Here
 //!
+//! details  Pink Floyd
+//!          15 albums · 165 tracks
+//!
 //! tracks    4  Wish You Were Here            all albums   Shine On You Crazy Diamond
 //!              5:34 · 1975 · Rock · FLAC/16·44.1k              Wish You Were Here (1975) · 13:38
 //! ```
 //!
-//! Artists and albums take three lines with artwork, three without, or one; tracks take two
-//! lines, or one.
+//! Artists and albums take three lines beside their artwork, two (the details on one line), or
+//! one; tracks take two lines, or one.
 //! The pinned *All artists* and *All albums* entries show totals where the others show counts,
 //! and under *All albums* a track shows its album where it would show its number.
 
@@ -32,19 +35,20 @@ use crate::widgets::{ListRow, RowContext, put_found};
 /// How a pane's entries look (`v` cycles them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EntryStyle {
-    /// Artists and albums in three lines with artwork, tracks in two.
+    /// Artists and albums in three lines beside their artwork, or as [`EntryStyle::Details`]
+    /// when there's no artwork; tracks in two lines.
     #[default]
     Artwork,
-    /// Artists and albums in three lines without artwork, tracks in two.
+    /// Artists and albums in two lines, the name and then its details; tracks in two lines.
     Details,
     /// One line an entry.
     Text,
 }
 
 impl EntryStyle {
-    /// The style after this one: one line, then three without artwork, then three with it
-    /// when the pane shows `artwork`, then one line again. Without artwork, and in the Tracks
-    /// pane, it's one line or more.
+    /// The style after this one: one line, then two, then three beside the artwork when the
+    /// pane shows `artwork`, then one line again. Without artwork, and in the Tracks pane, it's
+    /// one line or two.
     #[must_use]
     pub const fn next(self, artwork: bool) -> Self {
         match self {
@@ -55,7 +59,7 @@ impl EntryStyle {
     }
 }
 
-/// Lines in a tall artist or album entry: as tall as its artwork.
+/// Lines in an artist or album entry beside its artwork: as tall as the artwork.
 pub(super) const TALL_LINES: u16 = 3;
 
 /// Columns between a track's number and its title.
@@ -67,9 +71,9 @@ const DETAIL_INDENT: u16 = 4;
 /// How an artist or album pane's entries are drawn this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Look {
-    /// Three lines, or one.
-    pub(super) tall: bool,
-    /// The artwork's width, or 0 for none.
+    /// One line, two, or [`TALL_LINES`].
+    pub(super) lines: u16,
+    /// The artwork's width, or 0 for none: only in [`TALL_LINES`].
     pub(super) art: u16,
 }
 
@@ -117,7 +121,8 @@ impl EntryRow<'_> {
         }
     }
 
-    /// The three lines of the artwork style: the name, then two of details.
+    /// The name and two lines of details, for the artwork style; the details style puts the two
+    /// on one line.
     fn lines(&self) -> [Cow<'_, str>; 3] {
         match self.entry {
             Entry::AllArtists(totals) => [
@@ -158,14 +163,14 @@ impl EntryRow<'_> {
 
 impl ListRow for EntryRow<'_> {
     fn height(&self) -> u16 {
-        if self.look.tall { TALL_LINES } else { 1 }
+        self.look.lines
     }
 
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
         let theme = context.theme;
         let text = theme.style(StyleKey::Text);
         let matched = theme.style(StyleKey::ListMatch);
-        if !self.look.tall {
+        if self.look.lines == 1 {
             let line = self.line();
             put_found(
                 buf,
@@ -191,8 +196,15 @@ impl ListRow for EntryRow<'_> {
         }
         let secondary = theme.style(StyleKey::ListSecondary);
         let styles = [text.add_modifier(Modifier::BOLD), secondary, secondary];
-        for (n, ((line, style), y)) in self
-            .lines()
+        let mut lines = self.lines().to_vec();
+        if self.look.lines < TALL_LINES {
+            let details: Vec<Cow<'_, str>> = lines
+                .drain(1..)
+                .filter(|detail| !detail.is_empty())
+                .collect();
+            lines.push(details.join(" · ").into());
+        }
+        for (n, ((line, style), y)) in lines
             .iter()
             .zip(styles)
             .zip(area.y..area.bottom())
@@ -205,7 +217,7 @@ impl ListRow for EntryRow<'_> {
     }
 
     fn art_width(&self) -> u16 {
-        if self.look.tall { self.look.art } else { 0 }
+        self.look.art
     }
 
     fn search_text(&self) -> &str {

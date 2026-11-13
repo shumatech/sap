@@ -34,21 +34,21 @@ f: fg Black, bg Cyan
 │ Filter ▏                                    all 21 tracks │
 │┏ Artists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃ All artists                                             ┃│
-│┃ 5 artists                                               ┃│
-│┃ 21 tracks                                               ┃│
+│┃ 5 artists · 21 tracks                                   ┃│
+│┃ Led Zeppelin                                            ┃│
+│┃ 2 albums · 4 tracks                                     ┃│
 │┃▌Pink Floyd                                              ┃│
-│┃▌4 albums                                                ┃│
-│┃▌11 tracks                                               ┃│
+│┃▌4 albums · 11 tracks                                    ┃│
 │┃ Rush                                                    ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/5 ━┛│
 │aaaaaaaaa....................................aaaaaaaaaaaaa.│
 │bcccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │b.ddddddddddd.............................................b│
-│b.aaaaaaaaa...............................................b│
-│b.aaaaaaaaa...............................................b│
+│b.aaaaaaaaaaaaaaaaaaaaa...................................b│
+│b.dddddddddddd............................................b│
+│b.aaaaaaaaaaaaaaaaaaa.....................................b│
 │bbeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffb│
-│bbggggggggffffffffffffffffffffffffffffffffffffffffffffffffb│
-│bbgggggggggfffffffffffffffffffffffffffffffffffffffffffffffb│
+│bbggggggggggggggggggggffffffffffffffffffffffffffffffffffffb│
 │b.dddd....................................................b│
 │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 a: dim
@@ -63,21 +63,21 @@ g: fg Black, bg Cyan, dim
 │ Filter ▏                                    all 21 tracks │
 │┏ Pink Floyd ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃ All albums                                              ┃│
-│┃ 4 albums                                                ┃│
-│┃ 11 tracks · 1h 50m                                      ┃│
+│┃ 4 albums · 11 tracks · 1h 50m                           ┃│
+│┃ The Dark Side of the Moon                               ┃│
+│┃ 1973 · 2 tracks · 9:36                                  ┃│
 │┃▌Wish You Were Here                                      ┃│
-│┃▌1975                                                    ┃│
-│┃▌5 tracks · 44:20                                        ┃│
+│┃▌1975 · 5 tracks · 44:20                                 ┃│
 │┃ Animals                                                 ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛│
 │aaaaaaaaa....................................aaaaaaaaaaaaa.│
 │bccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │b.dddddddddd..............................................b│
-│b.aaaaaaaa................................................b│
-│b.aaaaaaaaaaaaaaaaaa......................................b│
+│b.aaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................b│
+│b.ddddddddddddddddddddddddd...............................b│
+│b.aaaaaaaaaaaaaaaaaaaaaa..................................b│
 │bbeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffb│
-│bbggggffffffffffffffffffffffffffffffffffffffffffffffffffffb│
-│bbggggggggggggggggffffffffffffffffffffffffffffffffffffffffb│
+│bbgggggggggggggggggggggggfffffffffffffffffffffffffffffffffb│
 │b.ddddddd.................................................b│
 │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 a: dim
