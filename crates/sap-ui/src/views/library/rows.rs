@@ -9,7 +9,7 @@
 //!          ▓▓▓▓▓▓ 165 tracks                ▶4  Wish You Were Here
 //!
 //! tracks    4  Wish You Were Here            all albums   Shine On You Crazy Diamond
-//!              5:34 · FLAC/16·44.1k · +1 copy                  Wish You Were Here (1975) · 13:38
+//!              5:34 · 1975 · Rock · FLAC/16·44.1k              Wish You Were Here (1975) · 13:38
 //! ```
 //!
 //! Artists and albums take three lines with artwork, three without, or one; tracks take two
@@ -273,29 +273,55 @@ impl TrackEntry<'_> {
         }
     }
 
-    /// The second line in `room` columns: `5:34 · FLAC/16·44.1k`, or under *All albums*
-    /// `Wish You Were Here (1975) · 13:38 · FLAC/16·44.1k`, the format dropped first.
+    /// The second line in `room` columns: `5:34 · 1975 · Progressive Rock · FLAC/16·44.1k`, the
+    /// track's own year; or under *All albums*, where the album shows its year,
+    /// `Wish You Were Here (1975) · 13:38 · Progressive Rock · FLAC/16·44.1k`, the track's year
+    /// shown only when it's another. What doesn't fit
+    /// is left out whole: the genre first, then the year, then the format.
     fn details(&self, room: usize) -> String {
         let row = self.row;
-        let album = self.look.all_albums.then(|| match row.year {
+        let all_albums = self.look.all_albums;
+        let album = all_albums.then(|| match row.album_year {
             Some(year) => format!("{} ({year})", row.album),
             None => row.album.clone(),
         });
         let time = row.duration.map(fmt_duration);
+        // Under *All albums*, only when the album's year doesn't already say it.
+        let year = row
+            .year
+            .filter(|&year| !all_albums || row.album_year != Some(year))
+            .map(|year| year.to_string());
+        let genre = row.genre.clone().filter(|genre| !genre.is_empty());
         let format = Some(row.audio.short()).filter(|format| !format.is_empty());
-        let join = |format: Option<String>| {
-            [album.clone(), time.clone(), format, self.copies()]
-                .into_iter()
-                .flatten()
+        // In the order shown, each with the round it goes in: 0 for never.
+        let mut fields = [
+            (album, 0),
+            (time, 0),
+            (year, 2),
+            (genre, 1),
+            (format, 3),
+            (self.copies(), 0),
+        ];
+        let join = |fields: &[(Option<String>, u8)]| {
+            fields
+                .iter()
+                .filter_map(|(field, _)| field.as_deref())
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
-        let full = join(format);
-        if self.look.all_albums && width(&full) > room {
-            join(None)
-        } else {
-            full
+        let mut line = join(&fields);
+        for drop in 1..=3 {
+            if width(&line) <= room {
+                break;
+            }
+            for (field, when) in &mut fields {
+                if *when == drop {
+                    *field = None;
+                }
+            }
+            line = join(&fields);
         }
+        line
     }
 }
 

@@ -111,6 +111,24 @@ impl LibraryFixture {
         id
     }
 
+    /// Adds `tracks` as the scanner adds a folder: their album worked out from all of them, so
+    /// its year is the newest of theirs.
+    pub fn add_album(&mut self, source: SourceId, tracks: &[Track]) -> Vec<TrackId> {
+        let albums = album::resolve(tracks);
+        let token = ChangeToken {
+            size: 0,
+            modified: SystemTime::UNIX_EPOCH,
+        };
+        let write = ok(self.db.write());
+        let ids = tracks
+            .iter()
+            .zip(&albums)
+            .map(|(track, album)| ok(write.put_track(source, track, token, album)))
+            .collect();
+        ok(write.commit());
+        ids
+    }
+
     /// A write transaction, for changes the fixture doesn't wrap. Committing it re-ranks the
     /// duplicates it touched.
     pub fn write(&mut self) -> WriteConn<'_> {

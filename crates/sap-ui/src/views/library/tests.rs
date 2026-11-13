@@ -1658,3 +1658,95 @@ fn only_what_was_drawn_can_be_clicked() {
         Handled::Ignored
     );
 }
+
+/// The second line of the track whose details hold `marker`, at each width from 60 to 220
+/// columns: each distinct line, narrowest first.
+fn details_by_width(view: &mut LibraryView, world: &World, marker: &str) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for width in 60..=220 {
+        let lines = text(view, world, width, 30);
+        let Some(line) = lines.iter().find(|line| line.contains(marker)) else {
+            continue;
+        };
+        let start = line.find(marker).unwrap();
+        let details = line[start..]
+            .split(['│', '┃'])
+            .next()
+            .unwrap()
+            .trim_end()
+            .to_owned();
+        if !details.ends_with('…') && seen.last() != Some(&details) {
+            seen.push(details);
+        }
+    }
+    seen
+}
+
+#[test]
+fn track_details_leave_out_the_genre_then_the_year_then_the_format() {
+    let world = world();
+    let mut view = LibraryView::default();
+    select(
+        &mut view,
+        &world,
+        ("Pink Floyd", Some("Wish You Were Here"), None),
+    );
+    assert_eq!(
+        details_by_width(&mut view, &world, "5:34 ·"),
+        [
+            "5:34 · +1 copy",
+            "5:34 · FLAC/16·44.1k · +1 copy",
+            "5:34 · 1975 · FLAC/16·44.1k · +1 copy",
+            "5:34 · 1975 · Progressive Rock · FLAC/16·44.1k · +1 copy",
+        ]
+    );
+}
+
+#[test]
+fn under_all_albums_the_album_has_the_year_and_the_genre_goes_before_the_format() {
+    let world = world();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    assert_eq!(
+        details_by_width(&mut view, &world, "Wish You Were Here (1975) · 5:34"),
+        [
+            "Wish You Were Here (1975) · 5:34 · +1 copy",
+            "Wish You Were Here (1975) · 5:34 · FLAC/16·44.1k · +1 copy",
+            "Wish You Were Here (1975) · 5:34 · Progressive Rock · FLAC/16·44.1k · +1 copy",
+        ]
+    );
+}
+
+#[test]
+fn a_track_shows_its_own_year_and_under_all_albums_only_when_it_is_another() {
+    let mut world = world();
+    world.library.set_year("Have a Cigar", 1974);
+    let mut view = LibraryView::default();
+    select(
+        &mut view,
+        &world,
+        ("Pink Floyd", Some("Wish You Were Here"), None),
+    );
+    let lines = text(&mut view, &world, 200, 30);
+    let find = |lines: &[String], marker: &str| lines.iter().any(|line| line.contains(marker));
+    assert!(find(&lines, "5:08 · 1974 ·"), "{lines:#?}");
+    assert!(find(&lines, "5:34 · 1975 ·"), "{lines:#?}");
+
+    // Wide enough for every field.
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    let lines = text(&mut view, &world, 300, 30);
+    assert!(
+        find(
+            &lines,
+            "Wish You Were Here (1975) · 5:08 · 1974 · Progressive Rock"
+        ),
+        "{lines:#?}"
+    );
+    assert!(
+        find(
+            &lines,
+            "Wish You Were Here (1975) · 5:34 · Progressive Rock"
+        ),
+        "{lines:#?}"
+    );
+}

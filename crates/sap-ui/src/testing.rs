@@ -115,6 +115,9 @@ impl FakeLibrary {
             ],
         );
         library.tracks[wish + 3].row.alternates = 1;
+        for track in &mut library.tracks[wish..wish + 5] {
+            track.row.genre = Some("Progressive Rock".to_owned());
+        }
         library.add(
             "Pink Floyd",
             "Animals",
@@ -181,7 +184,9 @@ impl FakeLibrary {
                     title: name.to_owned(),
                     artist: None,
                     album: title.to_owned(),
+                    album_year: Some(year),
                     year: Some(year),
+                    genre: None,
                     disc_no: None,
                     track_no: Some(number),
                     duration: Some(Duration::from_secs(seconds)),
@@ -193,6 +198,15 @@ impl FakeLibrary {
             });
         }
         first
+    }
+
+    /// Gives the track called `title` a year of its own.
+    pub(crate) fn set_year(&mut self, title: &str, year: i32) {
+        for track in &mut self.tracks {
+            if track.row.title == title {
+                track.row.year = Some(year);
+            }
+        }
     }
 
     /// Takes every track's credits away, as if no file had an artist tag.

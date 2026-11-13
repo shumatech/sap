@@ -169,6 +169,7 @@ fn add_others(fixture: &mut LibraryFixture, music: SourceId) -> TrackId {
             .album_artist("Daft Punk")
             .album("Random Access Memories")
             .year(2013)
+            .genre("Disco")
             .number(8)
             .title("Get Lucky"),
     );
@@ -356,7 +357,10 @@ fn album_tracks_in_order_with_their_details() {
         Some("Daft Punk feat. Pharrell Williams")
     );
     assert_eq!(rows[1].album, "Random Access Memories");
+    assert_eq!(rows[1].album_year, Some(2013));
     assert_eq!(rows[1].year, Some(2013));
+    assert_eq!(rows[1].genre.as_deref(), Some("Disco"));
+    assert_eq!(rows[0].genre, None);
     assert_eq!(rows[1].track_no, Some(8));
 
     let wywh = library.album("Wish You Were Here");
@@ -504,6 +508,45 @@ fn every_track_field_survives_the_database() {
         .tracks(&TrackSet::Tracks(vec![id]), &ALL)
         .unwrap();
     assert_eq!(read, [original]);
+}
+
+#[test]
+fn a_greatest_hits_track_keeps_its_own_year() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let hit = |path: &str, number: u32, title: &str| {
+        track(path)
+            .artist("Blondie")
+            .album("Greatest Hits")
+            .number(number)
+            .title(title)
+    };
+    fixture.add_album(
+        music,
+        &[
+            hit("/music/gh/1.flac", 1, "Heart of Glass")
+                .year(1978)
+                .into(),
+            hit("/music/gh/2.flac", 2, "Good Boys").year(2003).into(),
+            hit("/music/gh/3.flac", 3, "Untagged").into(),
+        ],
+    );
+    let rows = fixture
+        .reader()
+        .track_rows(&TrackSet::AllAlbums(ArtistScope::All), &ALL)
+        .unwrap();
+    let years: Vec<_> = rows
+        .iter()
+        .map(|row| (row.title.as_str(), row.album_year, row.year))
+        .collect();
+    assert_eq!(
+        years,
+        [
+            ("Heart of Glass", Some(2003), Some(1978)),
+            ("Good Boys", Some(2003), Some(2003)),
+            ("Untagged", Some(2003), Some(2003)),
+        ]
+    );
 }
 
 #[test]

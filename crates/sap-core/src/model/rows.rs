@@ -79,8 +79,13 @@ pub struct TrackRow {
     pub artist: Option<String>,
     /// The album, with its year, shown under *All albums*.
     pub album: String,
-    /// The album's year.
+    /// The album's year, shown with it under *All albums*; the track's when the album has none.
+    pub album_year: Option<i32>,
+    /// The track's own year, which can be older than the album's (a greatest-hits album, a
+    /// reissue); the album's when the track has none.
     pub year: Option<i32>,
+    /// The genre.
+    pub genre: Option<String>,
     /// The disc number.
     pub disc_no: Option<u32>,
     /// The track number.

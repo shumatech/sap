@@ -6,15 +6,15 @@ Full: artwork style
 │ Filter ▏                                                                             all 21 tracks │
 │┌ Artists ───────────────────┐┏ Albums ━━━━━━━━━━━━━━━━━━━━┓┌ Tracks ──────────────────────────────┐│
 ││ All artists                │┃ All albums                 ┃│▸ 1  Shine On You Crazy Diamond (Part…││
-││ 5 artists                  │┃ 4 albums                   ┃│     13:38 · FLAC/16·44.1k            ││
+││ 5 artists                  │┃ 4 albums                   ┃│     13:38 · 1975 · FLAC/16·44.1k     ││
 ││ 21 tracks                  │┃ 11 tracks · 1h 50m         ┃│  2  Welcome to the Machine           ││
-││ Daft Punk                  │┃ Meddle                     ┃│     7:31 · FLAC/16·44.1k             ││
+││ Daft Punk                  │┃ Meddle                     ┃│     7:31 · 1975 · FLAC/16·44.1k      ││
 ││ 1 album                    │┃ 1971                       ┃│  3  Have a Cigar                     ││
-││ 2 tracks                   │┃ 2 tracks · 29:28           ┃│     5:08 · FLAC/16·44.1k             ││
+││ 2 tracks                   │┃ 2 tracks · 29:28           ┃│     5:08 · 1975 · FLAC/16·44.1k      ││
 ││ Led Zeppelin               │┃ The Dark Side of the Moon  ┃│ ▶4  Wish You Were Here               ││
 ││ 2 albums                   │┃ 1973                       ┃│     5:34 · FLAC/16·44.1k · +1 copy   ││
 ││ 4 tracks                   │┃ 2 tracks · 9:36            ┃│  5  Shine On You Crazy Diamond (Part…││
-││▸Pink Floyd                 │┃▌Wish You Were Here         ┃│     12:29 · FLAC/16·44.1k            ││
+││▸Pink Floyd                 │┃▌Wish You Were Here         ┃│     12:29 · 1975 · FLAC/16·44.1k     ││
 ││ 4 albums                   │┃▌1975                       ┃│                                      ││
 ││ 11 tracks                  │┃▌5 tracks · 44:20           ┃│                                      ││
 ││ Rush                       │┃ Animals                    ┃│                                      ││
@@ -26,15 +26,15 @@ Full: artwork style
 │aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
 │abbbbbbbbbaaaaaaaaaaaaaaaaaaaacddddddddcccccccccccccccccccccabbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a.eeeeeeeeeee................ac.eeeeeeeeee.................caccfccccccccccccccccccccccccccccccccccca│
-│a.aaaaaaaaa..................ac.aaaaaaaa...................ca.ccccfffffffffffffffffffffcccccccccccca│
+│a.aaaaaaaaa..................ac.aaaaaaaa...................ca.ccccffffffffffffffffffffffffffffccccca│
 │a.aaaaaaaaa..................ac.aaaaaaaaaaaaaaaaaa.........ca..a...................................a│
-│a.eeeeeeeee..................ac.eeeeee.....................ca.....aaaaaaaaaaaaaaaaaaaa.............a│
+│a.eeeeeeeee..................ac.eeeeee.....................ca.....aaaaaaaaaaaaaaaaaaaaaaaaaaa......a│
 │a.aaaaaaa....................ac.aaaa.......................ca..a...................................a│
-│a.aaaaaaaa...................ac.aaaaaaaaaaaaaaaa...........ca.....aaaaaaaaaaaaaaaaaaaa.............a│
+│a.aaaaaaaa...................ac.aaaaaaaaaaaaaaaa...........ca.....aaaaaaaaaaaaaaaaaaaaaaaaaaa......a│
 │a.eeeeeeeeeeee...............ac.eeeeeeeeeeeeeeeeeeeeeeeee..ca.dd..dddddddddddddddddd...............a│
 │a.aaaaaaaa...................ac.aaaa.......................ca.....dddddddddddddddddddddddddddddd...a│
 │a.aaaaaaaa...................ac.aaaaaaaaaaaaaaa............ca..a...................................a│
-│acddddddddddcccccccccccccccccaccgggggggggggggggggghhhhhhhhhca.....aaaaaaaaaaaaaaaaaaaaa............a│
+│acddddddddddcccccccccccccccccaccgggggggggggggggggghhhhhhhhhca.....aaaaaaaaaaaaaaaaaaaaaaaaaaaa.....a│
 │a.ffffffffcccccccccccccccccccacciiiihhhhhhhhhhhhhhhhhhhhhhhca......................................a│
 │a.fffffffffccccccccccccccccccacciiiiiiiiiiiiiiiihhhhhhhhhhhca......................................a│
 │a.eeee.......................ac.eeeeeee....................ca......................................a│
@@ -125,15 +125,15 @@ Minimal: artwork style
 │ Filter ▏                                                                             all 21 tracks │
 │ Artists                 3/5 │ Albums                   3/4 │ Tracks                       5 tracks │
 │ All artists                 │ All albums                   │▸ 1  Shine On You Crazy Diamond (Parts…│
-│ 5 artists                   │ 4 albums                     │     13:38 · FLAC/16·44.1k             │
+│ 5 artists                   │ 4 albums                     │     13:38 · 1975 · FLAC/16·44.1k      │
 │ 21 tracks                   │ 11 tracks · 1h 50m           │  2  Welcome to the Machine            │
-│ Daft Punk                   │ Meddle                       │     7:31 · FLAC/16·44.1k              │
+│ Daft Punk                   │ Meddle                       │     7:31 · 1975 · FLAC/16·44.1k       │
 │ 1 album                     │ 1971                         │  3  Have a Cigar                      │
-│ 2 tracks                    │ 2 tracks · 29:28             │     5:08 · FLAC/16·44.1k              │
+│ 2 tracks                    │ 2 tracks · 29:28             │     5:08 · 1975 · FLAC/16·44.1k       │
 │ Led Zeppelin                │ The Dark Side of the Moon    │ ▶4  Wish You Were Here                │
 │ 2 albums                    │ 1973                         │     5:34 · FLAC/16·44.1k · +1 copy    │
 │ 4 tracks                    │ 2 tracks · 9:36              │  5  Shine On You Crazy Diamond (Parts…│
-│▸Pink Floyd                  │▌Wish You Were Here           │     12:29 · FLAC/16·44.1k             │
+│▸Pink Floyd                  │▌Wish You Were Here           │     12:29 · 1975 · FLAC/16·44.1k      │
 │ 4 albums                    │▌1975                         │                                       │
 │ 11 tracks                   │▌5 tracks · 44:20             │                                       │
 │ Rush                        │ Animals                      │                                       │
@@ -145,15 +145,15 @@ Minimal: artwork style
 │aaaaaaaaa.............................................................................aaaaaaaaaaaaa.│
 │.aaaaaaa.....................a.bbbbbb.......................a.aaaaaa................................│
 │.ccccccccccc.................a.cccccccccc...................addedddddddddddddddddddddddddddddddddddd│
-│.aaaaaaaaa...................a.aaaaaaaa.....................a.ddddeeeeeeeeeeeeeeeeeeeeeddddddddddddd│
+│.aaaaaaaaa...................a.aaaaaaaa.....................a.ddddeeeeeeeeeeeeeeeeeeeeeeeeeeeedddddd│
 │.aaaaaaaaa...................a.aaaaaaaaaaaaaaaaaa...........a..a....................................│
-│.ccccccccc...................a.cccccc.......................a.....aaaaaaaaaaaaaaaaaaaa..............│
+│.ccccccccc...................a.cccccc.......................a.....aaaaaaaaaaaaaaaaaaaaaaaaaaa.......│
 │.aaaaaaa.....................a.aaaa.........................a..a....................................│
-│.aaaaaaaa....................a.aaaaaaaaaaaaaaaa.............a.....aaaaaaaaaaaaaaaaaaaa..............│
+│.aaaaaaaa....................a.aaaaaaaaaaaaaaaa.............a.....aaaaaaaaaaaaaaaaaaaaaaaaaaa.......│
 │.cccccccccccc................a.ccccccccccccccccccccccccc....a.bb..bbbbbbbbbbbbbbbbbb................│
 │.aaaaaaaa....................a.aaaa.........................a.....bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb....│
 │.aaaaaaaa....................a.aaaaaaaaaaaaaaa..............a..a....................................│
-│dbbbbbbbbbbddddddddddddddddddadffffffffffffffffffggggggggggga.....aaaaaaaaaaaaaaaaaaaaa.............│
+│dbbbbbbbbbbddddddddddddddddddadffffffffffffffffffggggggggggga.....aaaaaaaaaaaaaaaaaaaaaaaaaaaa......│
 │.eeeeeeeeddddddddddddddddddddadhhhhggggggggggggggggggggggggga.......................................│
 │.eeeeeeeeedddddddddddddddddddadhhhhhhhhhhhhhhhhggggggggggggga.......................................│
 │.cccc........................a.ccccccc......................a.......................................│

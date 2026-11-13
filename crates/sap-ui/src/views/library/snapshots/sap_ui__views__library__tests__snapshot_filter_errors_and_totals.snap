@@ -6,13 +6,13 @@ filtered
 │ Filter ▏floyd                                                                 1 artist · 11 tracks │
 │┏ Artists ━━━━━━━━━━━━━━━━━━━┓┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
 │┃ All artists                ┃│ All albums                 ││▸ 1  One of These Days                ││
-│┃ 1 artist                   ┃│ 4 albums                   ││     5:57 · FLAC/16·44.1k             ││
+│┃ 1 artist                   ┃│ 4 albums                   ││     5:57 · 1971 · FLAC/16·44.1k      ││
 │┃ 11 tracks                  ┃│ 11 tracks · 1h 50m         ││  6  Echoes                           ││
 │┗━━━━━━━━━━━━━━━━━━━━━━ 1/1 ━┛└────────────────────── 1/4 ─┘└─────────────────────────── 2 tracks ─┘│
 │aaaaaaaaa......................................................................aaaaaaaaaaaaaaaaaaaa.│
 │bcccccccccbbbbbbbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │b.eeeeeeeeeee................ba.eeeeeeeeee.................aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba│
-│b.aaaaaaaa...................ba.aaaaaaaa...................aa.bbbbffffffffffffffffffffbbbbbbbbbbbbba│
+│b.aaaaaaaa...................ba.aaaaaaaa...................aa.bbbbfffffffffffffffffffffffffffbbbbbba│
 │b.aaaaaaaaa..................ba.aaaaaaaaaaaaaaaaaa.........aa..a...................................a│
 │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: dim
@@ -26,13 +26,13 @@ an error: the last results stay
 │ Filter ▏floyd yeer>1970                                unknown field 'yeer' — did you mean 'year'? │
 │┌ Artists ───────────────────┐┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
 ││ All artists                ││ All albums                 ││▸ 1  One of These Days                ││
-││ 1 artist                   ││ 4 albums                   ││     5:57 · FLAC/16·44.1k             ││
+││ 1 artist                   ││ 4 albums                   ││     5:57 · 1971 · FLAC/16·44.1k      ││
 ││ 11 tracks                  ││ 11 tracks · 1h 50m         ││  6  Echoes                           ││
 │└────────────────────── 1/1 ─┘└────────────────────── 1/4 ─┘└─────────────────────────── 2 tracks ─┘│
 │aaaaaaaaa......bbbb.....................................ccccccccccccccccccccccccccccccccccccccccccc.│
 │deeeeeeeeedddddddddddddddddddddeeeeeeeeddddddddddddddddddddddeeeeeeeeddddddddddddddddddddddddddddddd│
 │d.fffffffffff................dd.ffffffffff.................ddgghgggggggggggggggggggggggggggggggggggd│
-│d.dddddddd...................dd.dddddddd...................dd.gggghhhhhhhhhhhhhhhhhhhhgggggggggggggd│
+│d.dddddddd...................dd.dddddddd...................dd.gggghhhhhhhhhhhhhhhhhhhhhhhhhhhggggggd│
 │d.ddddddddd..................dd.dddddddddddddddddd.........dd..d...................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 a: fg Cyan, bold
