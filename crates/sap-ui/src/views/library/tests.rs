@@ -1777,6 +1777,7 @@ fn saving(filter: &str) -> (LibraryView, World) {
             modified: None,
             problem: None,
             unsaved: false,
+            undoable: false,
         }
     };
     world.playlists.playlists = vec![

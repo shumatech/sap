@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use sap_core::model::{PlaylistId, Track};
 use sap_core::playlist::PathStyle;
 use sap_core::ports::{LibraryError, PlaylistRead, PreviewLine};
-use sap_library::playlists::{PlaylistError, PlaylistStore};
+use sap_library::playlists::{PlaylistError, PlaylistStore, Undone};
 
 /// The playlists, as the app sees them.
 pub trait Playlists: PlaylistRead {
@@ -119,6 +119,21 @@ pub trait Playlists: PlaylistRead {
     /// The file changed on disk (the changes are dropped), or can't be written (they're kept).
     fn write_held(&self, playlist: PlaylistId) -> Result<bool, PlaylistError>;
 
+    /// Undoes `playlist`'s last line change; what came back, or `None` with nothing to undo.
+    /// The undo is held like a delete.
+    ///
+    /// # Errors
+    ///
+    /// The playlist can't be read, or its file changed on disk (the history is dropped).
+    fn undo_line_change(&self, playlist: PlaylistId) -> Result<Option<Undone>, PlaylistError>;
+
+    /// Ends `playlist`'s line history: it's leaving the list.
+    ///
+    /// # Errors
+    ///
+    /// The playlist can't be read.
+    fn end_line_history(&self, playlist: PlaylistId) -> Result<(), LibraryError>;
+
     /// Whether any playlist has changes held.
     fn has_held(&self) -> bool;
 
@@ -220,6 +235,14 @@ impl Playlists for PlaylistStore {
 
     fn write_held(&self, playlist: PlaylistId) -> Result<bool, PlaylistError> {
         PlaylistStore::write_held(self, playlist)
+    }
+
+    fn undo_line_change(&self, playlist: PlaylistId) -> Result<Option<Undone>, PlaylistError> {
+        PlaylistStore::undo_line_change(self, playlist)
+    }
+
+    fn end_line_history(&self, playlist: PlaylistId) -> Result<(), LibraryError> {
+        PlaylistStore::end_line_history(self, playlist)
     }
 
     fn has_held(&self) -> bool {

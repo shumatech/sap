@@ -305,6 +305,7 @@ impl IntentExecutor {
             | Intent::SaveFilter { .. }
             | Intent::DeleteEntry { .. }
             | Intent::WriteHeld(_)
+            | Intent::UndoLineChange(_)
             | Intent::EnqueuePlaylist { .. }
             | Intent::PlayPlaylist { .. } => {
                 self.playlist_intent(intent, playlists, state);
@@ -378,8 +379,11 @@ impl IntentExecutor {
                 return;
             }
             Intent::RemovePlaylist(playlist) => {
-                // Its held changes are the file's: they're written first.
+                // Its held changes are the file's: they're written first. Its history ends.
                 write_held(playlist, playlists, state);
+                if let Err(error) = playlists.end_line_history(playlist) {
+                    tracing::warn!(%playlist, "can't end the line history: {error}");
+                }
                 self.library.send(LibraryCommand::RemovePlaylist(playlist));
                 return;
             }
@@ -393,6 +397,10 @@ impl IntentExecutor {
             }
             Intent::WriteHeld(playlist) => {
                 write_held(playlist, playlists, state);
+                return;
+            }
+            Intent::UndoLineChange(playlist) => {
+                undo_line_change(playlist, playlists, state);
                 return;
             }
             Intent::SaveQueue(to) => {
@@ -786,26 +794,64 @@ fn delete_entry(
             .error(format!("Couldn't delete it from {name}: {error}"));
         return;
     }
-    let what = match was {
+    if let PreviewLine::Filter { line, .. } = was {
+        state.view_commands.push((
+            ManagerMode::Library,
+            ViewCommand::LineDeleted {
+                playlist,
+                number: index + 1,
+                line: *line,
+            },
+        ));
+    }
+    state.toasts.info(format!(
+        "Deleted {} {} from {name} · u undo",
+        index + 1,
+        line_text(was)
+    ));
+}
+
+/// Undoes `playlist`'s last line change, saying what came back (*Restored 4 Tom Sawyer — Rush ·
+/// u undo* while there's more) and putting the preview's cursor on it.
+fn undo_line_change(playlist: PlaylistId, playlists: &dyn Playlists, state: &mut AppState) {
+    match playlists.undo_line_change(playlist) {
+        Ok(Some(undone)) => {
+            state.playlists_version += 1;
+            let more = if undone.more { " · u undo" } else { "" };
+            state.toasts.info(format!(
+                "Restored {} {}{more}",
+                undone.index + 1,
+                line_text(&undone.line)
+            ));
+            state.view_commands.push((
+                ManagerMode::Playlists,
+                ViewCommand::ShowLine {
+                    playlist,
+                    index: undone.index,
+                },
+            ));
+        }
+        Ok(None) => state.toasts.info("Nothing to undo".to_owned()),
+        Err(error) => {
+            state.playlists_version += 1;
+            tracing::warn!(%playlist, "can't undo the line change: {error}");
+            state.toasts.error(match error {
+                PlaylistError::HistoryGone(_) => error.to_string(),
+                _ => format!("Couldn't undo: {error}"),
+            });
+        }
+    }
+}
+
+/// A preview line as a toast names it: *Tom Sawyer — Rush*, or a filter.
+fn line_text(line: &PreviewLine) -> String {
+    match line {
         PreviewLine::Track(entry) => match &entry.artist {
             Some(artist) => format!("{} — {artist}", entry.title),
             None => entry.title.clone(),
         },
-        PreviewLine::Filter { line, text } => {
-            state.view_commands.push((
-                ManagerMode::Library,
-                ViewCommand::LineDeleted {
-                    playlist,
-                    number: index + 1,
-                    line: *line,
-                },
-            ));
-            text.clone()
-        }
-    };
-    state
-        .toasts
-        .info(format!("Deleted {} {what} from {name}", index + 1));
+        PreviewLine::Filter { text, .. } => text.clone(),
+    }
 }
 
 /// Writes `playlist`'s held changes, saying so when they couldn't be.

@@ -203,6 +203,8 @@ pub struct PlaylistInfo {
     pub problem: Option<String>,
     /// Whether it has line changes not written to its file yet (`●`, DESIGN.md §3.8).
     pub unsaved: bool,
+    /// Whether it has a line change to undo (`u` in its preview).
+    pub undoable: bool,
 }
 
 /// One filter of a filter playlist, as its preview shows it (DESIGN.md §3.8).

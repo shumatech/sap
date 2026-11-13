@@ -598,7 +598,7 @@ fn d_deletes_a_track_held_until_the_cursor_leaves_the_playlist() {
     assert_eq!(
         harness.toast(),
         Some((
-            "Deleted 1 Tom Sawyer — Rush from Road Trip".to_owned(),
+            "Deleted 1 Tom Sawyer — Rush from Road Trip · u undo".to_owned(),
             false
         ))
     );
@@ -678,7 +678,7 @@ fn deleting_a_filter_moves_the_line_being_edited_or_ends_its_editing() {
     harness.keys("3 down right down e enter 3 up d");
     assert_eq!(
         harness.toast(),
-        Some(("Deleted 1 title=YYZ from Rush".to_owned(), false))
+        Some(("Deleted 1 title=YYZ from Rush · u undo".to_owned(), false))
     );
     harness.keys("1");
     assert_eq!(
@@ -701,5 +701,71 @@ fn deleting_a_filter_moves_the_line_being_edited_or_ends_its_editing() {
     assert!(
         screen.contains("Filter ▏artist=Rush year<1990"),
         "deleting the line ends its editing: {screen}"
+    );
+}
+
+#[test]
+fn u_undoes_deletes_and_the_history_outlasts_the_write() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "artist=Rush\n");
+    harness.keys("3 right d d");
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("u undo"), "the help bar: {screen}");
+    harness.keys("down u");
+    assert_eq!(
+        harness.toast(),
+        Some(("Restored 1 Radio · u undo".to_owned(), false))
+    );
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("▌1  ! Radio"), "the cursor on it: {screen}");
+    harness.keys("u");
+    assert_eq!(
+        harness.toast(),
+        Some(("Restored 1 Tom Sawyer — Rush".to_owned(), false))
+    );
+    let screen = harness.snapshot(100, 16);
+    assert!(!screen.contains("●"), "back as the file is: {screen}");
+    assert!(!screen.contains("u undo"), "nothing more: {screen}");
+    harness.keys("u");
+    assert_eq!(
+        harness.toast(),
+        Some(("Restored 1 Tom Sawyer — Rush".to_owned(), false)),
+        "no new toast"
+    );
+
+    harness.keys("d left down");
+    assert_eq!(
+        road_trip_files(&harness),
+        ["stream", "03 YYZ.flac", "Gone.flac"],
+        "written"
+    );
+    harness.keys("up right u");
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("Road Trip ●"), "held again: {screen}");
+    harness.keys("left down");
+    assert_eq!(road_trip_files(&harness), ROAD_TRIP_FILES, "and written");
+}
+
+#[test]
+fn u_puts_back_a_line_saved_over() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "title=YYZ\nartist=Rush\n");
+    let rush = harness.playlist_dir().join("Rush.flt");
+    harness.keys("3 down right down e");
+    type_text(&mut harness, " year<1990");
+    harness.keys("enter w enter");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "title=YYZ\nartist=Rush year<1990\n"
+    );
+    harness.keys("u");
+    assert_eq!(
+        harness.toast(),
+        Some(("Restored 2 artist=Rush".to_owned(), false))
+    );
+    harness.keys("1");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "title=YYZ\nartist=Rush\n"
     );
 }

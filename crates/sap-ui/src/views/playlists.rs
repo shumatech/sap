@@ -677,6 +677,14 @@ impl PlaylistsView {
                     .delete_line()
                     .map_or(Handled::Consumed, Handled::Intent);
             }
+            Action::Undo => {
+                return self
+                    .selected()
+                    .filter(|info| info.undoable)
+                    .map_or(Handled::Consumed, |info| {
+                        Handled::Intent(Intent::UndoLineChange(info.id))
+                    });
+            }
             Action::QuickFind => {
                 let preview = &mut self.preview;
                 preview
@@ -1509,11 +1517,15 @@ impl Component for PlaylistsView {
         }
     }
 
-    /// The help bar: `e edit` only in a filter playlist's preview.
+    /// The help bar: `e edit` only in a filter playlist's preview, and `u undo` only with
+    /// something to undo.
     fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
         let mut items = ctx.keymap.help_bar(self.context(), ctx.ui.keys);
         if !matches!(self.preview.entries, Ok(Lines::Filters(_))) {
             items.retain(|item| item.label != "edit");
+        }
+        if !self.selected().is_some_and(|info| info.undoable) {
+            items.retain(|item| item.label != "undo");
         }
         items
     }

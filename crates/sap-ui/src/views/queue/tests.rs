@@ -476,6 +476,7 @@ fn with_playlists() -> World {
             modified: None,
             problem: None,
             unsaved: false,
+            undoable: false,
         }
     };
     let mut lost = playlist(4, "Road Trip Lost", 0, false);

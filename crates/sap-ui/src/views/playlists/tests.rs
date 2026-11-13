@@ -78,6 +78,7 @@ fn info(name: &str, tracks: usize, minutes: u64, age: Duration, world: &World) -
         modified: Some(world.wall - age),
         problem: None,
         unsaved: false,
+        undoable: false,
     }
 }
 
@@ -882,5 +883,38 @@ fn a_playlist_with_changes_held_is_marked_and_written_when_the_cursor_leaves_it(
         act(&mut view, &world, Action::Down),
         Handled::Consumed,
         "Seventies Rock has none"
+    );
+}
+
+#[test]
+fn u_in_the_preview_undoes_a_line_change_when_there_is_one() {
+    let mut world = with_seventies();
+    let road_trip = id(&world, 1);
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::FocusRight);
+    let labels = |view: &PlaylistsView, world: &World| -> Vec<&'static str> {
+        view.help(&world.ctx())
+            .into_iter()
+            .map(|item| item.label)
+            .collect()
+    };
+    assert!(!labels(&view, &world).contains(&"undo"));
+    assert_eq!(
+        act(&mut view, &world, Action::Undo),
+        Handled::Consumed,
+        "nothing to undo"
+    );
+
+    world.playlists.playlists[1].0.undoable = true;
+    world.library_version += 1;
+    draw(&mut view, &world, 100, 6);
+    assert_eq!(
+        labels(&view, &world),
+        ["play from here", "delete", "undo", "playlists", "help"]
+    );
+    assert_eq!(
+        act(&mut view, &world, Action::Undo),
+        Handled::Intent(Intent::UndoLineChange(road_trip))
     );
 }

@@ -1075,3 +1075,154 @@ fn other_writes_to_the_file_take_its_held_changes_first() {
         "the line numbered as the held changes have it"
     );
 }
+
+/// Undoes `playlist`'s last line change, returning the line's number and text.
+fn undo(store: &PlaylistStore, playlist: PlaylistId) -> Option<(usize, String, bool)> {
+    store.undo_line_change(playlist).unwrap().map(|undone| {
+        let text = match undone.line {
+            PreviewLine::Track(entry) => entry.title,
+            PreviewLine::Filter { text, .. } => text,
+        };
+        (undone.index + 1, text, undone.more)
+    })
+}
+
+#[test]
+fn deletes_are_undone_in_order_byte_for_byte() {
+    let mut setup = Setup::new();
+    let crlf = ROAD_TRIP.replace('\n', "\r\n");
+    let (path, id) = setup.playlist("Road Trip.m3u8", &crlf);
+    let store = setup.relative();
+    assert_eq!(undo(&store, id), None, "nothing to undo");
+    assert!(!store.list().unwrap()[0].undoable);
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.delete_entry(id, 1, &shown(&store, id, 1)).unwrap();
+    assert!(store.list().unwrap()[0].undoable);
+
+    assert_eq!(undo(&store, id), Some((2, "c.mp3".to_owned(), true)));
+    assert_eq!(store.entries(id).unwrap().len(), 2, "held");
+    assert!(store.has_held());
+    assert_eq!(
+        undo(&store, id),
+        Some((1, "Rush - Tom Sawyer".to_owned(), false))
+    );
+    assert!(!store.has_held(), "back as the file is: nothing to write");
+    let info = &store.list().unwrap()[0];
+    assert!(!info.unsaved && !info.undoable);
+    assert_eq!(info.tracks, 3);
+    assert!(!store.write_held(id).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), crlf);
+}
+
+#[test]
+fn an_undo_after_the_write_is_held_and_written_like_a_delete() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    assert!(store.write_held(id).unwrap());
+    assert_ne!(fs::read_to_string(&path).unwrap(), ROAD_TRIP);
+    assert!(
+        store.list().unwrap()[0].undoable,
+        "the history outlasts the write"
+    );
+
+    assert_eq!(
+        undo(&store, id),
+        Some((1, "Rush - Tom Sawyer".to_owned(), false))
+    );
+    let info = &store.list().unwrap()[0];
+    assert!(info.unsaved && !info.undoable);
+    assert_eq!(info.tracks, 3);
+    assert_ne!(fs::read_to_string(&path).unwrap(), ROAD_TRIP, "held");
+    assert!(store.write_held(id).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), ROAD_TRIP);
+}
+
+#[test]
+fn a_line_saved_over_is_undone() {
+    let mut setup = Setup::new();
+    let text = "# mine\ngenre=rock\nartist=Rush\n";
+    let (path, id) = setup.playlist("Rock.flt", text);
+    let store = setup.relative();
+    store
+        .replace_filter_line(&path, 3, "artist=Rush", "artist=Yes")
+        .unwrap();
+    assert_eq!(undo(&store, id), Some((2, "artist=Rush".to_owned(), false)));
+    assert!(store.list().unwrap()[0].unsaved);
+    assert!(store.write_held(id).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}
+
+#[test]
+fn the_history_keeps_the_last_50_changes() {
+    let mut setup = Setup::new();
+    let text = (1..=60)
+        .map(|n| format!("year={n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let (_, id) = setup.playlist("Years.flt", &text);
+    let store = setup.relative();
+    for _ in 0..=lines::HISTORY {
+        store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    }
+    for _ in 0..lines::HISTORY {
+        assert!(undo(&store, id).is_some());
+    }
+    assert_eq!(undo(&store, id), None);
+    let first = store.filters(id).unwrap()[0].text.clone();
+    assert_eq!(first, "year=2", "the first delete fell off");
+}
+
+#[test]
+fn the_history_follows_a_rename_and_ends_when_the_file_is_changed_otherwise() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Road Trip.m3u8", ROAD_TRIP);
+    let store = setup.relative();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    let renamed = store.rename(&path, "Driving").unwrap();
+    let id = setup.list(&renamed);
+    assert_eq!(
+        undo(&store, id),
+        Some((1, "Rush - Tom Sawyer".to_owned(), false)),
+        "a rename keeps it"
+    );
+    assert!(store.write_held(id).unwrap());
+
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    assert!(store.write_held(id).unwrap());
+    fs::write(&renamed, "/nowhere/z.mp3\n").unwrap();
+    let error = store.undo_line_change(id).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Driving changed on disk, so there's nothing to undo"
+    );
+    assert_eq!(undo(&store, id), None, "dropped");
+
+    fs::write(&renamed, ROAD_TRIP).unwrap();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.append(&renamed, &[]).unwrap();
+    assert_eq!(undo(&store, id), None, "an append ends it");
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.replace(&renamed, &[]).unwrap();
+    assert_eq!(undo(&store, id), None, "a replace ends it");
+
+    fs::write(&renamed, ROAD_TRIP).unwrap();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    store.end_line_history(id).unwrap();
+    assert_eq!(undo(&store, id), None, "leaving the list ends it");
+    assert!(!store.has_held());
+}
+
+#[test]
+fn a_delete_after_the_file_changed_on_disk_starts_a_new_history() {
+    let mut setup = Setup::new();
+    let (path, id) = setup.playlist("Rock.flt", "genre=rock\nartist=Rush\n");
+    let store = setup.relative();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    assert!(store.write_held(id).unwrap());
+    fs::write(&path, "artist=Yes\nartist=Rush\n").unwrap();
+    store.delete_entry(id, 0, &shown(&store, id, 0)).unwrap();
+    assert_eq!(undo(&store, id), Some((1, "artist=Yes".to_owned(), false)));
+    assert_eq!(undo(&store, id), None, "the old history went with the file");
+}

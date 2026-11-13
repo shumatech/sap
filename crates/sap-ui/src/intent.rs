@@ -347,6 +347,8 @@ pub enum Intent {
     },
     /// Write a playlist's held changes to its file: the Playlists view's cursor left it.
     WriteHeld(PlaylistId),
+    /// Undo a playlist's last line change, a delete or a line saved over (DESIGN.md §3.8).
+    UndoLineChange(PlaylistId),
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
         /// The playlist.

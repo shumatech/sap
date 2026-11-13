@@ -325,6 +325,12 @@ pub(super) const DEFAULTS: &[Default] = &[
         &[c('e')],
         "Edit a filter playlist's line in the Library",
     ),
+    b(
+        C::PlaylistPreview,
+        A::Undo,
+        &[c('u')],
+        "Undo the last change to the playlist's lines",
+    ),
     // §3.9
     b(
         C::Sources,

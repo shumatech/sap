@@ -103,6 +103,8 @@ const PLAYLIST_PREVIEW: &[Spec] = &[
     item(&[Action::Delete], "delete", 8),
     // A filter playlist's only.
     item(&[Action::EditLine], "edit", 7),
+    // Only with something to undo.
+    item(&[Action::Undo], "undo", 7),
     item(&[Action::FocusLeft], "playlists", 6),
     HELP,
 ];
