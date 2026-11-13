@@ -695,19 +695,27 @@ fn each_line_adds_the_tracks_the_lines_above_it_didnt() {
 fn a_line_that_doesnt_parse_is_skipped_and_reported_and_the_rest_kept() {
     let mut setup = Setup::new();
     rock_library(&mut setup);
-    let (_, id) = setup.playlist("Seventies.flt", "artist=abba\nyeer>1970\nartist=2112\n");
+    let (_, id) = setup.playlist(
+        "Seventies.flt",
+        "# mine\nartist=abba\nyeer>1970\nartist=2112\n",
+    );
     let store = setup.relative();
     let tracks = store.tracks(id).unwrap();
     assert_eq!(titles(&tracks), ["Dancing Queen"]);
     assert_eq!(tracks.starts, [0, 1, 1]);
-    let skipped: Vec<(usize, String)> = tracks
+    let skipped: Vec<(usize, usize, String)> = tracks
         .skipped
         .iter()
-        .map(|skipped| (skipped.line, skipped.error.to_string()))
+        .map(|skipped| (skipped.number, skipped.line, skipped.error.to_string()))
         .collect();
     assert_eq!(
         skipped,
-        [(2, "unknown field 'yeer' — did you mean 'year'?".to_owned())]
+        [(
+            2,
+            3,
+            "unknown field 'yeer' — did you mean 'year'?".to_owned()
+        )],
+        "the second filter, on the file's third line"
     );
     let filters = store.filters(id).unwrap();
     assert_eq!(filters[1].adds, Err(tracks.skipped[0].error.clone()));

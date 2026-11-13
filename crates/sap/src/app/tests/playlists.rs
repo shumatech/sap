@@ -324,14 +324,19 @@ fn saving_over_a_file_that_is_not_listed_asks_then_lists_it() {
     assert_eq!(serve(&mut harness), [LibraryCommand::AddPlaylists(old)]);
 }
 
+/// Lists a filter playlist called `name` in the playlist directory, holding `text`.
+fn add_filters(harness: &mut AppHarness, name: &str, text: &str) {
+    let path = harness.playlist_dir().join(format!("{name}.flt"));
+    fs::write(&path, text).unwrap();
+    let write = harness.library().write();
+    write.add_playlist_file(&path, SystemTime::now()).unwrap();
+    write.commit().unwrap();
+}
+
 #[test]
 fn enter_on_a_filter_playlist_queues_what_its_lines_match_each_once() {
     let (mut harness, _music) = playlist_harness();
-    let rush = harness.playlist_dir().join("Rush.flt");
-    fs::write(&rush, "title=YYZ\nartist=Rush\n").unwrap();
-    let write = harness.library().write();
-    write.add_playlist_file(&rush, SystemTime::now()).unwrap();
-    write.commit().unwrap();
+    add_filters(&mut harness, "Rush", "title=YYZ\nartist=Rush\n");
     harness.keys("3 down enter");
     assert_eq!(
         titles(&harness),
@@ -339,4 +344,73 @@ fn enter_on_a_filter_playlist_queues_what_its_lines_match_each_once() {
         "YYZ from the first line isn't queued again by the second"
     );
     assert_eq!(told(&harness)[0], "load 03 YYZ");
+}
+
+#[test]
+fn enter_on_a_filter_line_plays_from_its_first_track_and_skipped_lines_say_why() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(
+        &mut harness,
+        "Rush",
+        "# a comment isn't numbered\ntitle=YYZ\nyeer>1970\nartist=Rush\n",
+    );
+    harness.keys("3 down right down down enter");
+    assert_eq!(titles(&harness), ["YYZ", "Tom Sawyer", "Red Barchetta"]);
+    assert_eq!(
+        told(&harness)[0],
+        "load 01 Tom Sawyer",
+        "the third line's first"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some((
+            "Rush: line 2 skipped: unknown field 'yeer' — did you mean 'year'?".to_owned(),
+            true
+        ))
+    );
+
+    harness.keys("left");
+    harness.queue(Vec::new());
+    harness.keys("right down enter");
+    assert_eq!(
+        told(&harness)[0],
+        "load 01 Tom Sawyer",
+        "a line that adds nothing plays from the next one's first"
+    );
+}
+
+#[test]
+fn a_filter_playlist_that_matches_nothing_says_so_and_queues_nothing() {
+    let (mut harness, _music) = playlist_harness();
+    harness.queue(vec![track("Limelight", 259)]);
+    add_filters(&mut harness, "Jazz", "genre=jazz\n");
+    harness.keys("3 a");
+    assert_eq!(titles(&harness), ["Limelight"]);
+    assert_eq!(
+        harness.toast(),
+        Some(("Jazz matches no tracks".to_owned(), false))
+    );
+}
+
+#[test]
+fn appending_a_filter_playlist_says_how_many_were_added_then_what_was_skipped() {
+    let (mut harness, _music) = playlist_harness();
+    harness.queue(vec![track("Limelight", 259)]);
+    add_filters(&mut harness, "Rush", "artist=Rush\nyeer>1970\n");
+    harness.keys("3 down a");
+    assert_eq!(
+        titles(&harness),
+        ["Limelight", "Tom Sawyer", "Red Barchetta", "YYZ"]
+    );
+    let errors: Vec<String> = harness
+        .app()
+        .state()
+        .toasts
+        .errors()
+        .map(|error| error.text.clone())
+        .collect();
+    assert_eq!(
+        errors,
+        ["Rush: line 2 skipped: unknown field 'yeer' — did you mean 'year'?"]
+    );
 }

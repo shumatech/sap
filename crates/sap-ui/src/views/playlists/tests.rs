@@ -7,7 +7,8 @@ use std::time::Duration;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Position;
-use sap_core::model::{PlaylistId, PlaylistKind, TrackId};
+use sap_core::filter::{ParseError, parse};
+use sap_core::model::{FilterEntry, PlaylistId, PlaylistKind, TrackId};
 
 use super::*;
 use crate::keymap::{Key, KeyChord};
@@ -101,6 +102,33 @@ fn mockup() -> World {
         (info("Running", 61, 245, DAY * 14, &world), entries(&[], 61)),
         (summer, summer_entries),
     ];
+    world
+}
+
+/// The §3.8 filter playlists mockup: *Running* is now *Seventies Rock*, four filters, the last
+/// of which doesn't parse.
+fn with_seventies() -> World {
+    let mut world = mockup();
+    let mut seventies = info("Seventies Rock", 1_242, 4_570, DAY + DAY / 4, &world);
+    seventies.kind = PlaylistKind::Filter;
+    seventies.file = Some(PathBuf::from("/home/u/Music/Playlists/Seventies Rock.flt"));
+    seventies.filters = 4;
+    let id = seventies.id;
+    world.playlists.playlists[2] = (seventies, Vec::new());
+    let filter = |line: usize, text: &str, adds: Result<usize, ParseError>| FilterEntry {
+        line,
+        text: text.to_owned(),
+        adds,
+    };
+    world.playlists.filters = vec![(
+        id,
+        vec![
+            filter(2, "genre=rock year=1970..1979", Ok(1_204)),
+            filter(3, "artist==\"Pink Floyd\"", Ok(38)),
+            filter(4, "album=\"dark side\" -t=live", Ok(0)),
+            filter(5, "yeer>1970", Err(parse("yeer>1970").unwrap_err())),
+        ],
+    )];
     world
 }
 
@@ -265,7 +293,7 @@ fn the_preview_follows_the_cursor_and_starts_at_the_top() {
     let world = mockup();
     let mut view = PlaylistsView::new(home());
     draw(&mut view, &world, 100, 10);
-    assert_eq!(view.preview.entries().len(), 24);
+    assert_eq!(view.preview.len(), 24);
     act(&mut view, &world, Action::Down);
     act(&mut view, &world, Action::FocusRight);
     act(&mut view, &world, Action::Bottom);
@@ -273,7 +301,7 @@ fn the_preview_follows_the_cursor_and_starts_at_the_top() {
     act(&mut view, &world, Action::FocusLeft);
     act(&mut view, &world, Action::Down);
     act(&mut view, &world, Action::FocusRight);
-    assert_eq!(view.preview.entries().len(), 61, "Running");
+    assert_eq!(view.preview.len(), 61, "Running");
     assert_eq!(view.preview.selected(), Some(0));
     let reads = world.playlists.previews.get();
     draw(&mut view, &world, 100, 10);
@@ -323,11 +351,7 @@ fn a_library_change_reads_the_list_again_keeping_the_cursor() {
         Some("Running"),
         "the cursor stays on its playlist"
     );
-    assert_eq!(
-        view.preview.entries().len(),
-        62,
-        "the preview is read again"
-    );
+    assert_eq!(view.preview.len(), 62, "the preview is read again");
     assert_eq!(view.preview.selected(), Some(2), "keeping its cursor");
 
     world.playlists.playlists.clear();
@@ -674,4 +698,64 @@ fn a_dialog_takes_no_clicks() {
         Handled::Consumed
     );
     assert_eq!(view.selected().map(|info| info.id), Some(id(&world, 0)));
+}
+
+#[test]
+fn snapshot_a_filter_playlist() {
+    let world = with_seventies();
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    let listed = draw(&mut view, &world, 100, 14);
+    act(&mut view, &world, Action::FocusRight);
+    act(&mut view, &world, Action::Bottom);
+    let bad_line = draw(&mut view, &world, 100, 14);
+    act(&mut view, &world, Action::Up);
+    let good_line = draw(&mut view, &world, 100, 8);
+    let narrow = draw(&mut view, &world, 40, 8);
+    insta::assert_snapshot!(format!(
+        "listed\n{listed}\nfocused on the line that doesn't parse\n{bad_line}\n\
+         on a line that does\n{good_line}\nnarrow\n{narrow}"
+    ));
+}
+
+#[test]
+fn a_filter_playlists_keys_load_it_and_play_from_a_line() {
+    let world = with_seventies();
+    let seventies = id(&world, 2);
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    assert_eq!(
+        act(&mut view, &world, Action::Append),
+        Handled::Intent(Intent::EnqueuePlaylist {
+            playlist: seventies,
+            at: Where::End,
+        })
+    );
+    act(&mut view, &world, Action::FocusRight);
+    act(&mut view, &world, Action::Down);
+    assert_eq!(
+        act(&mut view, &world, Action::Activate),
+        Handled::Intent(Intent::PlayPlaylist {
+            playlist: seventies,
+            at: Where::Replace,
+            from: Some(1),
+        }),
+        "from its second line"
+    );
+}
+
+#[test]
+fn quick_find_in_a_filter_playlists_preview_matches_the_filters() {
+    let world = with_seventies();
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::FocusRight);
+    act(&mut view, &world, Action::QuickFind);
+    type_in(&mut view, &world, "floyd");
+    let found = draw(&mut view, &world, 100, 8);
+    assert!(found.contains("1 of 4"), "{found}");
+    assert_eq!(view.preview.selected(), Some(1));
 }

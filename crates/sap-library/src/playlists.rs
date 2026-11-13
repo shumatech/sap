@@ -626,9 +626,11 @@ impl PlaylistRead for PlaylistStore {
             .lines
             .iter()
             .zip(&matched.adds)
-            .filter_map(|(line, adds)| {
+            .enumerate()
+            .filter_map(|(index, (line, adds))| {
                 let error = adds.as_ref().err()?.clone();
                 Some(SkippedLine {
+                    number: index + 1,
                     line: line.line,
                     error,
                 })

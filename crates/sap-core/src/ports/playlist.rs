@@ -28,7 +28,9 @@ pub struct PlaylistTracks {
 /// A filter playlist's line that was skipped because it doesn't parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedLine {
-    /// Its line in the file, counting from 1.
+    /// Its number among the filters, counting from 1, as the preview numbers it.
+    pub number: usize,
+    /// Its line in the file, counting from 1, comments and blank lines included.
     pub line: usize,
     /// Why.
     pub error: ParseError,

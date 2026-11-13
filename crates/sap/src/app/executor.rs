@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 
-use sap_core::model::{PlaylistId, Track, TrackId};
-use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead};
+use sap_core::model::{PlaylistId, PlaylistKind, Track, TrackId};
+use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead, SkippedLine};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
 use sap_library::scanner::ScanMode;
@@ -107,6 +107,8 @@ struct Enqueued {
     added: Vec<(usize, EntryId)>,
     /// Where the tracks of the preview's entry asked for start, if one was.
     from: Option<usize>,
+    /// A filter playlist's lines that don't parse.
+    skipped: Vec<SkippedLine>,
 }
 
 /// Intents to state changes and service commands.
@@ -207,16 +209,16 @@ impl IntentExecutor {
             .enumerate()
             .filter_map(|(index, track)| Some((index, track?)))
             .unzip();
-        if tracks.is_empty() {
-            return Ok(Enqueued {
-                added: Vec::new(),
-                from,
-            });
-        }
-        let entries = self.add(tracks, at, state);
+        let added = if tracks.is_empty() {
+            Vec::new()
+        } else {
+            let entries = self.add(tracks, at, state);
+            indices.into_iter().zip(entries).collect()
+        };
         Ok(Enqueued {
-            added: indices.into_iter().zip(entries).collect(),
+            added,
             from,
+            skipped: read.skipped,
         })
     }
 
@@ -370,20 +372,21 @@ impl IntentExecutor {
             _ => return,
         };
         match self.enqueue_playlist(playlist, at, from, playlists, state) {
-            Ok(Enqueued { added, from }) if play => {
-                // The entry asked for, or the next that could be queued.
-                let start = added
-                    .iter()
-                    .find(|&&(index, _)| from.is_some_and(|from| index >= from))
-                    .or_else(|| added.first());
-                if let Some(&(_, entry)) = start {
-                    self.play(entry, state);
-                }
-            }
-            Ok(Enqueued { added, .. }) => {
-                if !added.is_empty() {
+            Ok(enqueued) => {
+                let added = &enqueued.added;
+                if play {
+                    // The entry asked for, or the next that could be queued.
+                    let start = added
+                        .iter()
+                        .find(|&&(index, _)| enqueued.from.is_some_and(|from| index >= from))
+                        .or_else(|| added.first());
+                    if let Some(&(_, entry)) = start {
+                        self.play(entry, state);
+                    }
+                } else if !added.is_empty() {
                     state.toasts.info(added_text(added.len(), at));
                 }
+                report_playlist(playlist, &enqueued, playlists, state);
             }
             Err(error) => {
                 tracing::warn!(%playlist, "can't read the playlist: {error}");
@@ -630,6 +633,38 @@ fn tracks_text(count: usize) -> String {
         "1 track".to_owned()
     } else {
         format!("{count} tracks")
+    }
+}
+
+/// Says what loading `playlist` left out: each of a filter playlist's lines that doesn't parse,
+/// as an error (*Seventies Rock: line 4 skipped: unknown field 'yeer'*), and that a filter
+/// playlist matched nothing.
+fn report_playlist(
+    playlist: PlaylistId,
+    enqueued: &Enqueued,
+    playlists: &dyn PlaylistRead,
+    state: &mut AppState,
+) {
+    if enqueued.skipped.is_empty() && !enqueued.added.is_empty() {
+        return;
+    }
+    let info = playlists
+        .list()
+        .ok()
+        .and_then(|list| list.into_iter().find(|info| info.id == playlist));
+    let Some(info) = info.filter(|info| info.kind == PlaylistKind::Filter) else {
+        return;
+    };
+    if enqueued.added.is_empty() {
+        state
+            .toasts
+            .info(format!("{} matches no tracks", info.name));
+    }
+    for skipped in &enqueued.skipped {
+        state.toasts.error(format!(
+            "{}: line {} skipped: {}",
+            info.name, skipped.number, skipped.error
+        ));
     }
 }
 

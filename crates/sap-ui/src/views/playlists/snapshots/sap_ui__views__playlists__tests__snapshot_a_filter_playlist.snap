@@ -1,0 +1,128 @@
+---
+source: crates/sap-ui/src/views/playlists/tests.rs
+expression: "format!(\"listed\\n{listed}\\nfocused on the line that doesn't parse\\n{bad_line}\\n\\\n         on a line that does\\n{good_line}\\nnarrow\\n{narrow}\")"
+---
+listed
+│┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Seventies Rock ───────────────────────────┐│
+│┃ Late Night Ambient                                  ┃│ 1  genre=rock year=1970..1979      +1,204 ││
+│┃     24 tracks · 1h 42m · modified 3 days ago        ┃│ 2  artist=="Pink Floyd"               +38 ││
+│┃ Road Trip Classics                                  ┃│ 3  album="dark side" -t=live           +0 ││
+│┃     38 tracks · 2h 51m · modified yesterday         ┃│ 4  ! yeer>1970                            ││
+│┃▌Seventies Rock                                      ┃│                                           ││
+│┃▌    4 filters · 1,242 tracks · 76h 10m · modified y…┃│                                           ││
+│┃ ↗ summer-mix.m3u                                    ┃│                                           ││
+│┃     ~/Downloads · 17 tracks (2 missing) · 1h 03m ·… ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┃                                                     ┃│                                           ││
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛└──────────────── 4 filters · 1,242 tracks ─┘│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddcccccccccccccccccccccccccccc│
+│a.....................................................ac.c..................................cccccc.c│
+│a.....cccccccccccccccccccccccccccccccccccccccc........ac.c.....................................ccc.c│
+│a.....................................................ac.c......................................cc.c│
+│a.....ccccccccccccccccccccccccccccccccccccccc.........ac.c..e.ccccccccc............................c│
+│aaffffffffffffffffffffffffffffffffffffffffffffffffffffac...........................................c│
+│aaffffggggggggggggggggggggggggggggggggggggggggggggggggac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....ccccccccccccccccccccccccccccccccccccccccccccccc.ac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....................................................ac...........................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: bold, dim
+e: fg Red
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, dim
+
+focused on the line that doesn't parse
+│┌ Playlists ──────────────────────────────────────────┐┏ Seventies Rock ━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+││ Late Night Ambient                                  │┃ 1  genre=rock year=1970..1979      +1,204 ┃│
+││     24 tracks · 1h 42m · modified 3 days ago        │┃ 2  artist=="Pink Floyd"               +38 ┃│
+││ Road Trip Classics                                  │┃ 3  album="dark side" -t=live           +0 ┃│
+││     38 tracks · 2h 51m · modified yesterday         │┃▌4  ! yeer>1970                            ┃│
+││▸Seventies Rock                                      │┃                                           ┃│
+││     4 filters · 1,242 tracks · 76h 10m · modified y…│┃                                           ┃│
+││ ↗ summer-mix.m3u                                    │┃                                           ┃│
+││     ~/Downloads · 17 tracks (2 missing) · 1h 03m ·… │┃                                           ┃│
+││                                                     │┃                                           ┃│
+││                                                     │┃                                           ┃│
+││                                                     │┃                                           ┃│
+││                                                     │┃ unknown field 'yeer' — did you mean 'year…┃│
+│└─────────────────────────────────────────────── 3/4 ─┘┗━━━━━━━━━━━━━━━━ 4 filters · 1,242 tracks ━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddcccccccccccccccccccccccccccc│
+│a.....................................................ac.a..................................aaaaaa.c│
+│a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........ac.a.....................................aaa.c│
+│a.....................................................ac.a......................................aa.c│
+│a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.........acceffffeeeeeeeeeffffffffffffffffffffffffffffc│
+│acccccccccccccccccccccccccccccccccccccccccccccccccccccac...........................................c│
+│a.ccccggggggggggggggggggggggggggggggggggggggggggggggggac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....................................................ac...........................................c│
+│a.....................................................ac.hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhc│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+e: fg Black, bg Cyan, dim
+f: fg Black, bg Cyan
+g: fg Cyan, dim
+h: fg Red
+
+on a line that does
+│┌ Playlists ──────────────────────────────────────────┐┏ Seventies Rock ━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+││ Late Night Ambient                                  │┃ 1  genre=rock year=1970..1979      +1,204 ┃│
+││     24 tracks · 1h 42m · modified 3 days ago        │┃ 2  artist=="Pink Floyd"               +38 ┃│
+││ Road Trip Classics                                  │┃▌3  album="dark side" -t=live           +0 ┃│
+││     38 tracks · 2h 51m · modified yesterday         │┃ 4  ! yeer>1970                            ┃│
+││▸Seventies Rock                                      │┃                                           ┃│
+││     4 filters · 1,242 tracks · 76h 10m · modified y…│┃                                           ┃│
+│└─────────────────────────────────────────────── 3/4 ─┘┗━━━━━━━━━━━━━━━━ 4 filters · 1,242 tracks ━┛│
+│abbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddddddddddcccccccccccccccccccccccccccc│
+│a.....................................................ac.a..................................aaaaaa.c│
+│a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........ac.a.....................................aaa.c│
+│a.....................................................acceffffffffffffffffffffffffffffffffffffffeefc│
+│a.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.........ac.a..g.aaaaaaaaa............................c│
+│acccccccccccccccccccccccccccccccccccccccccccccccccccccac...........................................c│
+│a.cccchhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhac...........................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccccccccccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+e: fg Black, bg Cyan, dim
+f: fg Black, bg Cyan
+g: fg Red
+h: fg Cyan, dim
+
+narrow
+│┏ Seventies Rock ━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ 1  genre=rock year=1970..1979 +1,204 ┃│
+│┃ 2  artist=="Pink Floyd"          +38 ┃│
+│┃▌3  album="dark side" -t=live      +0 ┃│
+│┃ 4  ! yeer>1970                       ┃│
+│┃                                      ┃│
+│┃                                      ┃│
+│┗━━━━━━━━━━━ 4 filters · 1,242 tracks ━┛│
+│abbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaa│
+│a.c.............................cccccc.a│
+│a.c................................ccc.a│
+│aadeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeddea│
+│a.c..f.ccccccccc.......................a│
+│a......................................a│
+│a......................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Black, bg Cyan, dim
+e: fg Black, bg Cyan
+f: fg Red

@@ -20,9 +20,13 @@
 //! entries and play from one, and `←` goes back (ending its quick-find, its cursor back at the
 //! top). `v` hides it, and `→` shows it again. Below [`PANES_MIN_WIDTH`] only the focused pane shows.
 //!
+//! A filter playlist's second line counts its filters too, and its preview lists them, each with
+//! the tracks it adds after the lines above it (`+1,204`); a filter that doesn't parse is marked
+//! and dimmed, and says why at the foot of the focused preview while the cursor is on it.
+//!
 //! `⏎` replaces the queue with the playlist and plays it, and `a` `A` `i` add it to the end, the
 //! start, or after the current track. In the preview `⏎` replaces the queue and plays from the
-//! highlighted entry.
+//! highlighted entry (a filter playlist: from that line's first track).
 //!
 //! `o` opens a playlist file, or every playlist in a folder, with the picker; once the library
 //! has listed them the cursor goes to the first, and a folder's count shows at the foot of the
@@ -43,7 +47,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
-use sap_core::model::{PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind};
+use sap_core::model::{FilterEntry, PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind};
 use sap_core::playlist::valid_name;
 use sap_core::text::{
     count_noun, ellipsize_end, ellipsize_path, fmt_count, fmt_relative_time, fmt_total, width,
@@ -108,14 +112,38 @@ enum Dialog {
     },
 }
 
-/// The preview: one playlist's entries, as last read.
+/// What the preview lists: an M3U's tracks, or a filter playlist's filters.
+#[derive(Debug)]
+enum Lines {
+    Tracks(Vec<PlaylistEntry>),
+    Filters(Vec<FilterEntry>),
+}
+
+impl Lines {
+    fn len(&self) -> usize {
+        match self {
+            Self::Tracks(entries) => entries.len(),
+            Self::Filters(filters) => filters.len(),
+        }
+    }
+
+    /// Each line as shown and matched: `Baba O'Riley — The Who`, or the filter.
+    fn texts(&self) -> Vec<String> {
+        match self {
+            Self::Tracks(entries) => entries.iter().map(text).collect(),
+            Self::Filters(filters) => filters.iter().map(|filter| filter.text.clone()).collect(),
+        }
+    }
+}
+
+/// The preview: one playlist's lines, as last read.
 #[derive(Debug)]
 struct Preview {
     /// The playlist it was read for, and the versions then.
     read: Option<(PlaylistId, Stamp)>,
-    /// The entries, or why they can't be read.
-    entries: Result<Vec<PlaylistEntry>, String>,
-    /// Each entry as shown and matched: `Baba O'Riley — The Who`.
+    /// The lines, or why they can't be read.
+    entries: Result<Lines, String>,
+    /// Each line as shown and matched.
     texts: Vec<String>,
     list: ListState,
     find: QuickFind,
@@ -125,7 +153,7 @@ impl Default for Preview {
     fn default() -> Self {
         Self {
             read: None,
-            entries: Ok(Vec::new()),
+            entries: Ok(Lines::Tracks(Vec::new())),
             texts: Vec::new(),
             list: ListState::default(),
             find: QuickFind::new(),
@@ -134,39 +162,40 @@ impl Default for Preview {
 }
 
 impl Preview {
-    fn entries(&self) -> &[PlaylistEntry] {
-        self.entries.as_deref().unwrap_or_default()
+    /// How many lines there are.
+    fn len(&self) -> usize {
+        self.entries.as_ref().map_or(0, Lines::len)
     }
 
-    /// Entries shown: the matches while narrowed.
+    /// Lines shown: the matches while narrowed.
     fn shown(&self) -> usize {
         self.find
             .matches()
-            .map_or_else(|| self.entries().len(), <[usize]>::len)
+            .map_or_else(|| self.len(), <[usize]>::len)
     }
 
-    /// The index of the entry under the cursor.
+    /// The index of the line under the cursor.
     fn selected(&self) -> Option<usize> {
         self.find
             .row_at(&self.list)
-            .filter(|&index| index < self.entries().len())
+            .filter(|&index| index < self.len())
+    }
+
+    /// Why the filter under the cursor doesn't parse, if it doesn't.
+    fn selected_error(&self) -> Option<String> {
+        let Ok(Lines::Filters(filters)) = &self.entries else {
+            return None;
+        };
+        let filter = filters.get(self.selected()?)?;
+        filter.adds.as_ref().err().map(ToString::to_string)
     }
 
     /// Takes `entries`, read for `read`: the cursor stays where it was if it's the same playlist
     /// read again, else goes to the top, quick-find closed.
-    fn set(
-        &mut self,
-        entries: Result<Vec<PlaylistEntry>, String>,
-        read: Option<(PlaylistId, Stamp)>,
-    ) {
+    fn set(&mut self, entries: Result<Lines, String>, read: Option<(PlaylistId, Stamp)>) {
         let same = matches!((&self.read, &read), (Some((was, _)), Some((now, _))) if was == now);
         let at = self.selected().unwrap_or(0);
-        self.texts = entries
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .map(text)
-            .collect();
+        self.texts = entries.as_ref().map(Lines::texts).unwrap_or_default();
         self.entries = entries;
         self.read = read;
         if !same {
@@ -298,18 +327,24 @@ impl PlaylistsView {
     /// changed. A playlist that can't be read shows why.
     fn refresh_preview(&mut self, ctx: &ViewCtx<'_>) {
         let Some(info) = self.selected() else {
-            self.preview.set(Ok(Vec::new()), None);
+            self.preview.set(Ok(Lines::Tracks(Vec::new())), None);
             return;
         };
         let read = (info.id, stamp(ctx));
         if self.preview.read.as_ref() == Some(&read) {
             return;
         }
-        let entries = match &info.problem {
-            Some(problem) => Err(problem.clone()),
-            None => ctx
+        let entries = match (&info.problem, info.kind) {
+            (Some(problem), _) => Err(problem.clone()),
+            (None, PlaylistKind::M3u) => ctx
                 .playlists
                 .entries(info.id)
+                .map(Lines::Tracks)
+                .map_err(|error| error.to_string()),
+            (None, PlaylistKind::Filter) => ctx
+                .playlists
+                .filters(info.id)
+                .map(Lines::Filters)
                 .map_err(|error| error.to_string()),
         };
         self.preview.set(entries, Some(read));
@@ -319,7 +354,7 @@ impl PlaylistsView {
     fn focus_preview(&mut self, ctx: &ViewCtx<'_>) {
         self.previewing = true;
         self.refresh_preview(ctx);
-        if !self.preview.entries().is_empty() {
+        if self.preview.len() > 0 {
             self.focus = Focus::Preview;
         }
     }
@@ -656,10 +691,11 @@ impl PlaylistsView {
         frame.render_stateful_widget(list, area, &mut self.list);
     }
 
-    fn render_preview(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+    fn render_preview(&mut self, frame: &mut Frame<'_>, mut area: Rect, ctx: &ViewCtx<'_>) {
+        let focused = self.focus == Focus::Preview;
         let preview = &mut self.preview;
-        let entries = match &preview.entries {
-            Ok(entries) => entries,
+        let lines = match &preview.entries {
+            Ok(lines) => lines,
             Err(error) => {
                 let lines = [(
                     format!("Can't read this playlist: {error}"),
@@ -669,46 +705,95 @@ impl PlaylistsView {
                 return;
             }
         };
-        if entries.is_empty() {
-            let lines = [(
-                "This playlist is empty.".to_owned(),
-                StyleKey::ListSecondary,
-            )];
+        if lines.len() == 0 {
+            let empty = match lines {
+                Lines::Tracks(_) => "This playlist is empty.",
+                Lines::Filters(_) => "This playlist has no filters.",
+            };
+            let lines = [(empty.to_owned(), StyleKey::ListSecondary)];
             render_lines(frame.buffer_mut(), area, &lines, ctx);
             return;
         }
-        let digits = u16::try_from(entries.len().to_string().len()).unwrap_or(u16::MAX);
-        let rows: Vec<EntryRow<'_>> = entries
-            .iter()
-            .zip(&preview.texts)
-            .enumerate()
-            .map(|(index, (entry, text))| EntryRow {
-                number: index + 1,
-                digits,
-                text,
-                missing: entry.missing,
-            })
-            .collect();
-        if self.focus == Focus::Preview {
-            let find = &preview.find;
-            let highlights = |row: usize| find.highlights(rows[row].search_text());
-            let mut list = RichList::new(&rows, ctx.theme, ctx.icons).focused(true);
-            if let Some(shown) = find.matches() {
-                list = list.view(shown).highlights(&highlights);
+        // The filter under the cursor that doesn't parse says why at the foot, as the filter
+        // bar does.
+        if focused
+            && let Some(error) = preview.selected_error()
+            && area.height > 1
+        {
+            area.height -= 1;
+            let x = area.x.saturating_add(1).min(area.right());
+            let at = Rect::new(x, area.bottom(), area.right() - x, 1);
+            put(
+                frame.buffer_mut(),
+                at,
+                &error,
+                ctx.theme.style(StyleKey::TextError),
+            );
+        }
+        let digits = u16::try_from(lines.len().to_string().len()).unwrap_or(u16::MAX);
+        match lines {
+            Lines::Tracks(entries) => {
+                let rows: Vec<EntryRow<'_>> = entries
+                    .iter()
+                    .zip(&preview.texts)
+                    .enumerate()
+                    .map(|(index, (entry, text))| EntryRow {
+                        number: index + 1,
+                        digits,
+                        text,
+                        missing: entry.missing,
+                    })
+                    .collect();
+                let list = focused.then_some((&preview.find, &mut preview.list));
+                render_rows(frame, area, &rows, digits, list, ctx);
             }
-            frame.render_stateful_widget(list, area, &mut preview.list);
-        } else {
-            render_first(frame.buffer_mut(), area, &rows, digits, ctx);
+            Lines::Filters(filters) => {
+                let rows: Vec<FilterRow<'_>> = filters
+                    .iter()
+                    .zip(&preview.texts)
+                    .enumerate()
+                    .map(|(index, (filter, text))| FilterRow {
+                        number: index + 1,
+                        digits,
+                        text,
+                        adds: filter.adds.as_ref().ok().copied(),
+                    })
+                    .collect();
+                let list = focused.then_some((&preview.find, &mut preview.list));
+                render_rows(frame, area, &rows, digits, list, ctx);
+            }
         }
     }
 }
 
+/// The preview's `rows`: a list to move through with its quick-find and state when focused,
+/// else its first rows.
+fn render_rows<R: ListRow>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    rows: &[R],
+    digits: u16,
+    focused: Option<(&QuickFind, &mut ListState)>,
+    ctx: &ViewCtx<'_>,
+) {
+    let Some((find, state)) = focused else {
+        render_first(frame.buffer_mut(), area, rows, digits, ctx);
+        return;
+    };
+    let highlights = |row: usize| find.highlights(rows[row].search_text());
+    let mut list = RichList::new(rows, ctx.theme, ctx.icons).focused(true);
+    if let Some(shown) = find.matches() {
+        list = list.view(shown).highlights(&highlights);
+    }
+    frame.render_stateful_widget(list, area, state);
+}
+
 /// The preview while the list has focus: the first entries from the top, the last line saying
 /// how many more there are when they don't all fit.
-fn render_first(
+fn render_first<R: ListRow>(
     buf: &mut Buffer,
     area: Rect,
-    rows: &[EntryRow<'_>],
+    rows: &[R],
     digits: u16,
     ctx: &ViewCtx<'_>,
 ) {
@@ -866,7 +951,8 @@ struct PlaylistRow<'a> {
 
 impl PlaylistRow<'_> {
     /// The second line, in `room` columns, and whether it's a problem: an outside playlist's
-    /// folder, then its tracks (and how many are missing), length and when it changed.
+    /// folder, then a filter playlist's filters, its tracks (and how many are missing), length
+    /// and when it changed.
     fn details(&self, icons: &Icons, room: usize) -> (String, bool) {
         let info = self.info;
         let (rest, problem) = if let Some(problem) = &info.problem {
@@ -876,7 +962,11 @@ impl PlaylistRow<'_> {
             if info.missing > 0 {
                 let _ = write!(tracks, " ({} missing)", fmt_count(info.missing as u64));
             }
-            let mut parts = vec![tracks];
+            let mut parts = Vec::new();
+            if info.kind == PlaylistKind::Filter {
+                parts.push(count_noun(info.filters as u64, "filter", "filters"));
+            }
+            parts.push(tracks);
             if !info.duration.is_zero() {
                 parts.push(fmt_total(info.duration));
             }
@@ -1003,6 +1093,83 @@ impl ListRow for EntryRow<'_> {
     }
 }
 
+/// A filter in the preview: its number, then the filter and the tracks it adds (`+1,204`), or a
+/// mark and the filter dimmed when it doesn't parse.
+struct FilterRow<'a> {
+    number: usize,
+    /// The numbers' width.
+    digits: u16,
+    text: &'a str,
+    /// The tracks it adds after the lines above it; `None` when it doesn't parse.
+    adds: Option<usize>,
+}
+
+impl ListRow for FilterRow<'_> {
+    fn height(&self) -> u16 {
+        1
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
+        let theme = context.theme;
+        let secondary = theme.style(StyleKey::ListSecondary);
+        let number = format!("{:>width$}", self.number, width = usize::from(self.digits));
+        put(buf, area, &number, secondary);
+        let mut x = area.x.saturating_add(self.digits + 2).min(area.right());
+        // A column is left after the count, as the pane's status does.
+        let mut right = area.right().saturating_sub(1).max(x);
+        let style = if let Some(adds) = self.adds {
+            let count = format!("+{}", fmt_count(adds as u64));
+            let count_width = text_width(&count);
+            // The count goes when the filter wouldn't have room beside it.
+            if right.saturating_sub(x) > count_width + 1 + text_width(self.text).min(12) {
+                right -= count_width;
+                put(
+                    buf,
+                    Rect {
+                        x: right,
+                        width: count_width,
+                        ..area
+                    },
+                    &count,
+                    secondary,
+                );
+                right -= 1;
+            }
+            theme.style(StyleKey::Text)
+        } else {
+            let mark = Rect {
+                x,
+                width: area.right() - x,
+                ..area
+            };
+            put(
+                buf,
+                mark,
+                context.icons.missing,
+                theme.style(StyleKey::TextError),
+            );
+            x = x
+                .saturating_add(text_width(context.icons.missing) + 1)
+                .min(area.right());
+            secondary
+        };
+        put_found(
+            buf,
+            x,
+            area.y,
+            right,
+            self.text,
+            style,
+            context.highlights,
+            theme.style(StyleKey::ListMatch),
+        );
+    }
+
+    fn search_text(&self) -> &str {
+        self.text
+    }
+}
+
 fn text_width(text: &str) -> u16 {
     u16::try_from(width(text)).unwrap_or(u16::MAX)
 }
@@ -1056,7 +1223,7 @@ impl Component for PlaylistsView {
         }
         if self.focus == Focus::Preview {
             self.refresh_preview(ctx);
-            if self.preview.entries().is_empty() {
+            if self.preview.len() == 0 {
                 self.leave_preview();
             }
         }
@@ -1158,14 +1325,17 @@ impl Component for PlaylistsView {
             .selected()
             .map(|info| info.name.clone())
             .unwrap_or_default();
-        let preview_status =
-            self.preview
-                .find
-                .count()
-                .unwrap_or_else(|| match &self.preview.entries {
-                    Ok(entries) => count_noun(entries.len() as u64, "track", "tracks"),
-                    Err(_) => String::new(),
-                });
+        let preview_status = self.preview.find.count().unwrap_or_else(|| {
+            match (&self.preview.entries, self.selected()) {
+                (Ok(Lines::Filters(filters)), Some(info)) => format!(
+                    "{} · {}",
+                    count_noun(filters.len() as u64, "filter", "filters"),
+                    count_noun(info.tracks as u64, "track", "tracks")
+                ),
+                (Ok(lines), _) => count_noun(lines.len() as u64, "track", "tracks"),
+                (Err(_), _) => String::new(),
+            }
+        });
         let preview_query = self.preview.find.label().unwrap_or_default();
         let mut panes = Vec::new();
         if show_list {

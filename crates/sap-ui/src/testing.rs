@@ -475,6 +475,8 @@ pub(crate) struct FakePlaylists {
     pub(crate) previews: Cell<usize>,
     /// The files in the playlist directory that aren't listed, by name.
     pub(crate) unlisted: Vec<(String, PathBuf)>,
+    /// The filter playlists' filters, by playlist.
+    pub(crate) filters: Vec<(PlaylistId, Vec<FilterEntry>)>,
 }
 
 impl FakePlaylists {
@@ -527,7 +529,14 @@ impl PlaylistRead for FakePlaylists {
     }
 
     fn filters(&self, playlist: PlaylistId) -> Result<Vec<FilterEntry>, LibraryError> {
-        self.find(playlist).map(|_| Vec::new())
+        self.previews.set(self.previews.get() + 1);
+        self.find(playlist)?;
+        Ok(self
+            .filters
+            .iter()
+            .find(|(id, _)| *id == playlist)
+            .map(|(_, filters)| filters.clone())
+            .unwrap_or_default())
     }
 
     fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError> {
