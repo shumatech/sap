@@ -105,9 +105,10 @@ impl ArtSettings {
 /// the library is treated as an album of one track in its own directory.
 ///
 /// What was found (or that nothing was) is remembered in the library (`albums.art_path` and
-/// `art_source`, `artists.image_path`), so the search runs once per album and artist. A scan that
-/// rewrites a directory forgets the results for its albums and artists; a remembered file that's
-/// gone is searched for again; and new settings forget every result.
+/// `art_source`, `artists.image_path`), so the search runs once per album and artist between
+/// scans. Every scan forgets its source's results, since images come and go without any track
+/// changing (and those of each directory it rewrites, as it goes); a remembered file that's gone
+/// is searched for again; and new settings forget every result.
 #[derive(Debug)]
 pub struct ArtResolver {
     conn: Mutex<Connection>,

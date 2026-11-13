@@ -260,7 +260,7 @@ impl WriteConn<'_> {
     pub fn remove_source(&self, source: SourceId) -> Result<(), DbError> {
         self.touch_where("t.source_id = ?1", source.0)?;
         // Its files may have held the art of albums and artists that stay.
-        self.forget_art_where("t.source_id = ?1", &[&source.0])?;
+        self.forget_source_art(source)?;
         // Tracks and their credits go with it (`ON DELETE CASCADE`).
         self.tx
             .execute("DELETE FROM sources WHERE id = ?1", [source.0])?;
@@ -297,7 +297,7 @@ impl WriteConn<'_> {
         // The source priorities of these copies changed.
         self.touch_where("t.source_id = ?1", into.0)?;
         // Art is now also searched for up to the top of `into`.
-        self.forget_art_where("t.source_id = ?1", &[&into.0])?;
+        self.forget_source_art(into)?;
         self.renumber_priorities()
     }
 
@@ -648,6 +648,17 @@ impl WriteConn<'_> {
             "t.source_id = ?1 AND t.directory = ?2",
             &[&source.0, &directory],
         )
+    }
+
+    /// Forgets the art found for every album and artist of `source`, to be searched for again:
+    /// every scan calls it at the end, since a cover or an artist image can come or go without
+    /// any track changing (DESIGN.md §3.6).
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn forget_source_art(&self, source: SourceId) -> Result<(), DbError> {
+        self.forget_art_where("t.source_id = ?1", &[&source.0])
     }
 
     /// Forgets the art found for the albums and artists of the tracks matching `condition` (on

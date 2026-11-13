@@ -256,6 +256,8 @@ impl Scanner {
 
         let write = db.write()?;
         write.remove_orphans()?;
+        // Artwork files aren't tracks: what was found is searched for again, as it's shown.
+        write.forget_source_art(source)?;
         write.set_scanned(source, SystemTime::now())?;
         write.commit()?;
         reporter.emit();

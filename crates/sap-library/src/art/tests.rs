@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use sap_core::model::GenericArt;
 use tempfile::TempDir;
@@ -547,7 +547,7 @@ fn removing_a_source_forgets_the_art_it_held() {
 }
 
 #[test]
-fn a_rescan_forgets_the_art_of_the_directories_it_rewrites() {
+fn every_scan_forgets_the_art_of_its_source_so_new_images_are_found() {
     use sap_core::ports::CancelToken;
 
     use crate::LibraryDb;
@@ -603,6 +603,15 @@ fn a_rescan_forgets_the_art_of_the_directories_it_rewrites() {
         ArtResolver::open(&db_path, &data.path().join("art"), ArtSettings::default()).unwrap();
     let cover = |album| size(resolver.load(&ArtKey::Album(album)).unwrap());
     assert_eq!((cover(a), cover(b)), ("300×300".into(), "none".into()));
+    let artist = ArtistId(
+        db.conn()
+            .query_row("SELECT artist_id FROM albums WHERE id = ?1", [a.0], |row| {
+                row.get(0)
+            })
+            .unwrap(),
+    );
+    let image = |artist| size(resolver.load(&ArtKey::Artist(artist)).unwrap());
+    assert_eq!(image(artist), "none");
 
     fs::copy(
         sap_fixtures::path("images/wide.jpg"),
@@ -614,24 +623,21 @@ fn a_rescan_forgets_the_art_of_the_directories_it_rewrites() {
         music.path().join("X/B/cover.png"),
     )
     .unwrap();
-    assert_eq!(scan(&mut db).updated, 0);
+    fs::copy(
+        sap_fixtures::path("images/tall.png"),
+        music.path().join("X/artist.png"),
+    )
+    .unwrap();
+    assert_eq!(scan(&mut db).updated, 0, "no audio changed");
     assert_eq!(
         (cover(a), cover(b)),
-        ("300×300".into(), "none".into()),
-        "no audio changed, so nothing was rewritten"
+        ("640×360".into(), "300×600".into()),
+        "a found cover and one that was none, both searched for again"
     );
-
-    fs::File::options()
-        .write(true)
-        .open(music.path().join("X/A/1.flac"))
-        .unwrap()
-        .set_modified(SystemTime::now() + Duration::from_mins(1))
-        .unwrap();
-    assert_eq!(scan(&mut db).updated, 1);
     assert_eq!(
-        (cover(a), cover(b)),
-        ("640×360".into(), "none".into()),
-        "only the rewritten directory"
+        image(artist),
+        "300×600",
+        "the artist's image, in a directory with no tracks of its own"
     );
 }
 
