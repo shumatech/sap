@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// The UTF-8 byte-order mark some editors put at the start of a file.
-const BOM: &[u8] = b"\xEF\xBB\xBF";
+pub(crate) const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// Windows-1252's characters for 0x80–0x9F, where it differs from Latin-1. Undefined bytes map
 /// to the matching C1 control, as browsers do.

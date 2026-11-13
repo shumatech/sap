@@ -71,6 +71,9 @@ pub enum PlaylistError {
     /// Tracks can't be saved to a filter playlist.
     #[error("tracks can't be saved to the filter playlist {0}")]
     NotM3u(String),
+    /// The line being saved over isn't what it was: the file changed since it was read.
+    #[error("the file has changed since (line {0} isn't what it was)")]
+    LineChanged(usize),
     /// A filter can only be saved to a filter playlist.
     #[error("a filter can't be saved to {0}, which isn't a filter playlist")]
     NotFilters(String),
@@ -256,6 +259,27 @@ impl PlaylistStore {
         }
         self.write_file(path, &playlist::append_filter(&bytes, filter))?;
         Ok(true)
+    }
+
+    /// Writes `filter` over the filter playlist at `path`'s line `line` (counting from 1, in the
+    /// file), which held `was`. The file's other lines are kept as they were.
+    ///
+    /// # Errors
+    ///
+    /// The file isn't a filter playlist's, or can't be read or written, or that line doesn't
+    /// hold `was` any more.
+    pub fn replace_filter_line(
+        &self,
+        path: &Path,
+        line: usize,
+        was: &str,
+        filter: &str,
+    ) -> Result<(), PlaylistError> {
+        refuse_tracks(path)?;
+        let bytes = fs::read(path)?;
+        let replaced = playlist::replace_filter_line(&bytes, line, was, filter)
+            .ok_or(PlaylistError::LineChanged(line))?;
+        self.write_file(path, &replaced)
     }
 
     /// Renames the playlist at `path` to `name`, in its directory, keeping its extension.

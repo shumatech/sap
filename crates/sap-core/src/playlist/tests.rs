@@ -388,3 +388,60 @@ proptest! {
         prop_assert_eq!(after[before.len()].text.as_str(), added.trim());
     }
 }
+
+#[test]
+fn replacing_a_filter_line_keeps_the_others_and_its_line_end() {
+    let text = "# mine\r\ngenre=rock\r\n\r\nartist=Rush\n# end";
+    let replaced = replace_filter_line(text.as_bytes(), 2, "genre=rock", " genre=rock year<1980 ");
+    assert_eq!(
+        String::from_utf8(replaced.unwrap()).unwrap(),
+        "# mine\r\ngenre=rock year<1980\r\n\r\nartist=Rush\n# end"
+    );
+    let last = replace_filter_line(b"a=1\nb=2", 2, "b=2", "c=3");
+    assert_eq!(
+        last.as_deref(),
+        Some(&b"a=1\nc=3"[..]),
+        "no line end to keep"
+    );
+    let bom = replace_filter_line(b"\xEF\xBB\xBFa=1\n", 1, "a=1", "b=2");
+    assert_eq!(
+        bom.as_deref(),
+        Some(&b"\xEF\xBB\xBFb=2\n"[..]),
+        "the byte-order mark stays"
+    );
+}
+
+#[test]
+fn a_filter_line_that_isnt_what_it_was_is_not_replaced() {
+    let text = b"# mine\ngenre=rock\n";
+    assert_eq!(
+        replace_filter_line(text, 2, "genre=pop", "x=1"),
+        None,
+        "changed"
+    );
+    assert_eq!(
+        replace_filter_line(text, 1, "# mine", "x=1"),
+        None,
+        "a comment"
+    );
+    assert_eq!(
+        replace_filter_line(text, 3, "", "x=1"),
+        None,
+        "past the end"
+    );
+    assert_eq!(replace_filter_line(text, 0, "", "x=1"), None);
+}
+
+#[test]
+fn replacing_a_line_of_a_file_that_isnt_utf8_writes_it_as_utf8() {
+    let replaced = replace_filter_line(
+        b"artist=Bj\xF6rk\ngenre=pop\n",
+        2,
+        "genre=pop",
+        "genre=rock",
+    );
+    assert_eq!(
+        String::from_utf8(replaced.unwrap()).unwrap(),
+        "artist=Björk\ngenre=rock\n"
+    );
+}

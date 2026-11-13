@@ -759,3 +759,58 @@ fn quick_find_in_a_filter_playlists_preview_matches_the_filters() {
     assert!(found.contains("1 of 4"), "{found}");
     assert_eq!(view.preview.selected(), Some(1));
 }
+
+#[test]
+fn e_edits_a_filter_playlists_line_in_the_library() {
+    let world = with_seventies();
+    let seventies = id(&world, 2);
+    let mut view = PlaylistsView::new(home());
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::Down);
+    act(&mut view, &world, Action::FocusRight);
+    let labels = |view: &PlaylistsView| -> Vec<&str> {
+        view.help(&world.ctx())
+            .into_iter()
+            .map(|item| item.label)
+            .collect()
+    };
+    assert!(labels(&view).contains(&"edit"));
+    act(&mut view, &world, Action::Down);
+    assert_eq!(
+        act(&mut view, &world, Action::EditLine),
+        Handled::Intent(Intent::EditFilterLine(LineEdit {
+            playlist: seventies,
+            name: "Seventies Rock".to_owned(),
+            number: 2,
+            count: 4,
+            line: 3,
+            text: "artist==\"Pink Floyd\"".to_owned(),
+        }))
+    );
+
+    act(&mut view, &world, Action::FocusLeft);
+    act(&mut view, &world, Action::Up);
+    act(&mut view, &world, Action::FocusRight);
+    assert_eq!(
+        act(&mut view, &world, Action::EditLine),
+        Handled::Consumed,
+        "an M3U has no lines to edit"
+    );
+    assert!(!labels(&view).contains(&"edit"));
+}
+
+#[test]
+fn a_line_saved_shows_in_the_focused_preview() {
+    let world = with_seventies();
+    let seventies = id(&world, 2);
+    let mut view = PlaylistsView::new(home());
+    draw(&mut view, &world, 100, 14);
+    view.command(ViewCommand::ShowLine {
+        playlist: seventies,
+        index: 2,
+    });
+    draw(&mut view, &world, 100, 14);
+    assert_eq!(view.selected().map(|info| info.id), Some(seventies));
+    assert_eq!(view.context(), KeyContext::PlaylistPreview);
+    assert_eq!(view.preview.selected(), Some(2));
+}

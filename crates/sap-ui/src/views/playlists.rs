@@ -56,8 +56,8 @@ use sap_core::text::{
 use super::library::PANES_MIN_WIDTH;
 use super::picker::tilde;
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
-use crate::intent::{Intent, PickerPurpose, PickerRequest, Where};
-use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::intent::{Intent, LineEdit, PickerPurpose, PickerRequest, Where};
+use crate::keymap::{Action, HelpItem, KeyChord, KeyContext};
 use crate::memory::ViewMemory;
 use crate::mouse::{Mouse, MouseKind};
 use crate::screen::key_label_in;
@@ -237,6 +237,8 @@ pub struct PlaylistsView {
     recalled: Option<PlaylistId>,
     /// Where the last draw put the preview, for the mouse; nothing when it wasn't drawn.
     preview_area: Rect,
+    /// A playlist's entry for the preview's cursor to go to once the playlist is read again.
+    show_line: Option<(PlaylistId, usize)>,
 }
 
 impl PlaylistsView {
@@ -258,6 +260,7 @@ impl PlaylistsView {
             added: None,
             recalled: None,
             preview_area: Rect::default(),
+            show_line: None,
         }
     }
 
@@ -348,6 +351,33 @@ impl PlaylistsView {
                 .map_err(|error| error.to_string()),
         };
         self.preview.set(entries, Some(read));
+        if let Some((playlist, index)) = self.show_line
+            && playlist == read.0
+        {
+            self.show_line = None;
+            let len = self.preview.len();
+            self.preview
+                .list
+                .select(index.min(len.saturating_sub(1)), len);
+        }
+    }
+
+    /// `e` in a filter playlist's preview: edit the line under the cursor in the Library.
+    fn edit_line(&self) -> Option<Intent> {
+        let info = self.selected()?;
+        let Ok(Lines::Filters(filters)) = &self.preview.entries else {
+            return None;
+        };
+        let index = self.preview.selected()?;
+        let filter = filters.get(index)?;
+        Some(Intent::EditFilterLine(LineEdit {
+            playlist: info.id,
+            name: info.name.clone(),
+            number: index + 1,
+            count: filters.len(),
+            line: filter.line,
+            text: filter.text.clone(),
+        }))
     }
 
     /// `→`: the preview, shown if it was hidden, takes focus if there's anything in it.
@@ -616,6 +646,9 @@ impl PlaylistsView {
                 return intent.map_or(Handled::Consumed, Handled::Intent);
             }
             Action::FocusLeft => self.leave_preview(),
+            Action::EditLine => {
+                return self.edit_line().map_or(Handled::Consumed, Handled::Intent);
+            }
             Action::QuickFind => {
                 let preview = &mut self.preview;
                 preview
@@ -1374,17 +1407,37 @@ impl Component for PlaylistsView {
     }
 
     fn command(&mut self, command: ViewCommand) {
-        if let ViewCommand::PlaylistsAdded {
-            from,
-            playlists,
-            new,
-        } = command
-        {
-            self.notice = added_notice(&tilde(&from, &self.home), playlists.len(), new);
-            self.added = playlists.first().copied();
-            // Read again when next drawn: a playlist in the directory is listed at once.
-            self.version = None;
+        match command {
+            ViewCommand::PlaylistsAdded {
+                from,
+                playlists,
+                new,
+            } => {
+                self.notice = added_notice(&tilde(&from, &self.home), playlists.len(), new);
+                self.added = playlists.first().copied();
+                // Read again when next drawn: a playlist in the directory is listed at once.
+                self.version = None;
+            }
+            ViewCommand::ShowLine { playlist, index } => {
+                self.added = Some(playlist);
+                self.version = None;
+                self.find = QuickFind::new();
+                self.previewing = true;
+                self.leave_preview();
+                self.focus = Focus::Preview;
+                self.show_line = Some((playlist, index));
+            }
+            _ => {}
         }
+    }
+
+    /// The help bar: `e edit` only in a filter playlist's preview.
+    fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
+        let mut items = ctx.keymap.help_bar(self.context(), ctx.ui.keys);
+        if !matches!(self.preview.entries, Ok(Lines::Filters(_))) {
+            items.retain(|item| item.label != "edit");
+        }
+        items
     }
 
     fn status(&self, _ctx: &ViewCtx<'_>) -> Option<String> {

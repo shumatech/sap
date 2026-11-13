@@ -18,7 +18,7 @@ use super::*;
 use crate::component::ViewCtx;
 use crate::graphics::testing::{FakeArt, blocks_cache, caps};
 use crate::graphics::{ArtPainter, Artwork, ArtworkCache, ImageProtocol};
-use crate::intent::{SaveInto, SaveTo};
+use crate::intent::{LineEdit, SaveInto, SaveTo};
 use crate::keymap::Key;
 use crate::snapshot;
 use crate::testing::{FakeLibrary, World};
@@ -1907,4 +1907,166 @@ fn w_with_no_filter_or_one_that_doesnt_parse_says_why() {
         ))
     );
     assert_eq!(view.save_dialog(), None);
+}
+
+/// The first of *Seventies Rock*'s four filters, on its file's second line.
+fn seventies_line(number: usize, text: &str) -> LineEdit {
+    LineEdit {
+        playlist: sap_core::model::PlaylistId(2),
+        name: "Seventies Rock".to_owned(),
+        number,
+        count: 4,
+        line: number + 1,
+        text: text.to_owned(),
+    }
+}
+
+/// The view just after `e` on the first line, the filter bar focused, and its world.
+fn start_editing() -> (LibraryView, World) {
+    let (mut view, world) = saving("");
+    view.command(ViewCommand::EditLine(seventies_line(
+        1,
+        "genre=rock year=1970..1979",
+    )));
+    (view, world)
+}
+
+/// The view editing the first line, back in the panes (`⏎`), and its world.
+fn editing() -> (LibraryView, World) {
+    let (mut view, world) = start_editing();
+    act(&mut view, &world, &[Action::Submit]);
+    (view, world)
+}
+
+fn help_labels(view: &LibraryView, world: &World) -> Vec<&'static str> {
+    view.help(&world.ctx())
+        .into_iter()
+        .map(|item| item.label)
+        .collect()
+}
+
+#[test]
+fn snapshot_editing_a_line() {
+    let (mut view, world) = start_editing();
+    let bar = draw(&mut view, &world, 100, 2);
+    act(&mut view, &world, &[Action::Submit]);
+    view.filter = TextField::with_value("genre=rock year=1970..1989".to_owned());
+    act(&mut view, &world, &[Action::SaveFilter]);
+    let dialog = draw(&mut view, &world, 80, 16);
+    act(&mut view, &world, &[Action::Back, Action::Back]);
+    let stopping = draw(&mut view, &world, 80, 12);
+    insta::assert_snapshot!(format!(
+        "the filter bar\n{bar}\nsaving\n{dialog}\nstopping\n{stopping}"
+    ));
+}
+
+#[test]
+fn editing_a_line_puts_it_in_the_bar_and_says_so() {
+    let (mut view, world) = start_editing();
+    assert_eq!(view.filter.value(), "genre=rock year=1970..1979");
+    assert_eq!(
+        view.context(),
+        KeyContext::Filter,
+        "the filter bar has focus"
+    );
+    let mut terminal = draw_with(&mut view, &world.ctx(), 100, 3);
+    let bar: String = (0..100)
+        .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
+        .collect();
+    assert!(bar.starts_with(" Editing ▏genre=rock"), "{bar}");
+    assert!(
+        bar.trim_end().ends_with("line 1 of 4 · Seventies Rock"),
+        "{bar}"
+    );
+    let cursor = terminal.get_cursor_position().unwrap();
+    assert_eq!(
+        (cursor.x, cursor.y),
+        (10 + 26, 0),
+        "at the end of the line, after ` Editing ▏`"
+    );
+    act(&mut view, &world, &[Action::Submit]);
+    assert_eq!(
+        help_labels(&view, &world)[..2],
+        ["save line", "stop editing"],
+        "back in the panes"
+    );
+    assert!(!help_labels(&view, &world).contains(&"save"));
+    view.command(ViewCommand::LineSaved);
+    assert!(view.editing.is_none(), "saved: done");
+    assert!(text(&mut view, &world, 100, 3)[0].starts_with(" Filter ▏"));
+    assert!(help_labels(&view, &world).contains(&"save"));
+}
+
+#[test]
+fn w_while_editing_saves_over_the_line_or_to_a_new_playlist() {
+    let (mut view, world) = editing();
+    view.filter = TextField::with_value("genre=rock year=1970..1989".to_owned());
+    act(&mut view, &world, &[Action::SaveFilter]);
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::SaveFilter {
+            filter: "genre=rock year=1970..1989".to_owned(),
+            to: SaveTo::Line(seventies_line(1, "genre=rock year=1970..1979")),
+        }),
+        "the first row, picked"
+    );
+    act(&mut view, &world, &[Action::SaveFilter]);
+    type_name(&mut view, &world, "Eighties");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::SaveFilter {
+            filter: "genre=rock year=1970..1989".to_owned(),
+            to: SaveTo::New("Eighties".to_owned()),
+        }),
+        "a name typed picks the new playlist"
+    );
+    assert!(
+        view.editing.is_some(),
+        "the editing goes on until it's saved"
+    );
+}
+
+#[test]
+fn esc_stops_editing_asking_first_when_the_line_changed() {
+    let (mut view, world) = editing();
+    act(&mut view, &world, &[Action::Back]);
+    assert!(view.editing.is_none(), "unchanged: stops at once");
+    assert_eq!(view.filter.value(), "genre=rock year=1970..1979", "kept");
+
+    let (mut view, world) = editing();
+    view.filter = TextField::with_value("artist=Rush".to_owned());
+    act(&mut view, &world, &[Action::Back]);
+    assert_eq!(view.context(), KeyContext::StopEditing);
+    act(&mut view, &world, &[Action::Cancel]);
+    assert!(view.editing.is_some(), "Esc keeps editing");
+    act(&mut view, &world, &[Action::Back, Action::Discard]);
+    assert!(view.editing.is_none());
+    assert_eq!(
+        view.filter.value(),
+        "artist=Rush",
+        "the filter stays in the bar"
+    );
+}
+
+#[test]
+fn editing_another_line_asks_first_when_this_one_changed() {
+    let (mut view, world) = editing();
+    let second = seventies_line(2, "artist==\"Pink Floyd\"");
+    view.command(ViewCommand::EditLine(second.clone()));
+    assert_eq!(view.editing.as_ref(), Some(&second), "unchanged: switches");
+
+    view.filter = TextField::with_value("artist=Rush".to_owned());
+    view.command(ViewCommand::EditLine(seventies_line(
+        3,
+        "album=\"dark side\"",
+    )));
+    assert_eq!(view.context(), KeyContext::StopEditing);
+    let asking = text(&mut view, &world, 80, 12).join("\n");
+    assert!(
+        asking.contains("Discard the change and edit line 3 "),
+        "{asking}"
+    );
+    act(&mut view, &world, &[Action::Discard]);
+    assert_eq!(view.editing.as_ref().map(|line| line.number), Some(3));
+    assert_eq!(view.filter.value(), "album=\"dark side\"");
 }

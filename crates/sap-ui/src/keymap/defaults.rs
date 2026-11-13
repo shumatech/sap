@@ -313,6 +313,12 @@ pub(super) const DEFAULTS: &[Default] = &[
         &[k(Left)],
         "Back to the playlists",
     ),
+    b(
+        C::PlaylistPreview,
+        A::EditLine,
+        &[c('e')],
+        "Edit a filter playlist's line in the Library",
+    ),
     // §3.9
     b(
         C::Sources,
@@ -426,6 +432,8 @@ pub(super) const DEFAULTS: &[Default] = &[
     ),
     b(C::UpdatePlaylist, A::Append, &[c('a')], "Append the tracks"),
     b(C::UpdatePlaylist, A::Cancel, &[k(Esc)], "Cancel"),
+    b(C::StopEditing, A::Discard, &[c('d')], "Discard the change"),
+    b(C::StopEditing, A::Cancel, &[k(Esc)], "Keep editing"),
     // §3.7: the sort menu. Shift sorts descending.
     b(C::SortMenu, A::SortArtist, &[c('a')], "Artist"),
     b(C::SortMenu, A::SortAlbum, &[c('l')], "Album"),

@@ -415,6 +415,10 @@ impl Screen {
                 self.views[ManagerMode::Library.index()].command(ViewCommand::Filter(filter));
                 Some(Intent::Show(ManagerMode::Library))
             }
+            Handled::Intent(Intent::EditFilterLine(line)) => {
+                self.views[ManagerMode::Library.index()].command(ViewCommand::EditLine(line));
+                Some(Intent::Show(ManagerMode::Library))
+            }
             Handled::Intent(intent) => Some(intent),
             Handled::Consumed | Handled::Ignored => None,
         }

@@ -52,14 +52,15 @@ use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
 use super::save_dialog::{SaveAnswer, SaveDialog, Saving};
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::graphics::ArtPainter;
-use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
-use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::intent::{Intent, LibraryTracks, LineEdit, ManagerMode, Where};
+use crate::keymap::{Action, HelpItem, KeyChord, KeyContext};
 use crate::memory::{Pick, ViewMemory};
 use crate::mouse::{Mouse, MouseKind};
 use crate::screen::{key_label, key_label_in};
 use crate::theme::StyleKey;
 use crate::widgets::{
-    Borders, Edit, ListRow, ListState, Pane, PaneFrame, QuickFind, RichList, RowContext, TextField,
+    Borders, Edit, ListRow, ListState, OverlayFrame, Pane, PaneFrame, QuickFind, RichList,
+    RowContext, TextField, centered,
 };
 
 /// Tall entries need a pane at least this wide (frame included); narrower, they take one line
@@ -68,6 +69,16 @@ pub(crate) const TALL_MIN_WIDTH: u16 = 20;
 
 /// The filter bar's field keeps at least this many columns before the totals or error show.
 const FIELD_MIN_WIDTH: u16 = 12;
+
+/// *Stop editing?*, asked before the editing of a changed line stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stopping {
+    /// The line to edit next, when that's why it stops.
+    next: Option<LineEdit>,
+}
+
+/// The help bar's `w save line  Esc stop editing`, kept before everything but `? help`.
+const EDITING_PRIORITY: u8 = u8::MAX - 1;
 
 /// How many filters the history keeps, as the library does.
 const FILTER_HISTORY_LIMIT: usize = 100;
@@ -447,6 +458,10 @@ pub struct LibraryView {
     artwork: bool,
     /// The dialog saving the filter to a filter playlist (`w`), while it's open.
     save: Option<SaveDialog>,
+    /// The filter playlist's line being edited (DESIGN.md §3.8 *Editing a line*).
+    editing: Option<LineEdit>,
+    /// The question before the editing stops with the line changed.
+    stopping: Option<Stopping>,
 }
 
 impl LibraryView {
@@ -476,6 +491,8 @@ impl LibraryView {
             draft: None,
             artwork: false,
             save: None,
+            editing: None,
+            stopping: None,
         }
     }
 
@@ -918,34 +935,44 @@ impl LibraryView {
     /// parse, or the totals. The right side gives way first when the row is tight.
     fn render_filter_row(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let theme = ctx.theme;
-        let prompt = " Filter ▏";
+        // Editing a line, the prompt says so in the accent, and the line is named on the right.
+        let prompt = if self.editing.is_some() {
+            " Editing ▏"
+        } else {
+            " Filter ▏"
+        };
         frame.buffer_mut().set_stringn(
             area.x,
             area.y,
             prompt,
             usize::from(area.width),
-            theme.style(if self.filtering {
+            theme.style(if self.filtering || self.editing.is_some() {
                 StyleKey::FilterPromptFocused
             } else {
                 StyleKey::FilterPrompt
             }),
         );
         let field_x = area.x.saturating_add(text_width(prompt)).min(area.right());
-        let right = match &self.filter_error {
-            Some(error) => Some((error.to_string(), StyleKey::TextError)),
-            None if self.is_empty() || self.error().is_some() => None,
-            None if self.browse.filter.terms.is_empty() => Some((
+        let right = if let Some(error) = &self.filter_error {
+            Some((error.to_string(), StyleKey::TextError))
+        } else if let Some(line) = &self.editing {
+            Some((line.label(), StyleKey::TextDim))
+        } else if self.is_empty() || self.error().is_some() {
+            None
+        } else if self.browse.filter.terms.is_empty() {
+            Some((
                 format!("all {}", count_noun(self.all.tracks, "track", "tracks")),
                 StyleKey::TextDim,
-            )),
-            None => Some((
+            ))
+        } else {
+            Some((
                 format!(
                     "{} · {}",
                     count_noun(self.all.artists, "artist", "artists"),
                     count_noun(self.all.tracks, "track", "tracks")
                 ),
                 StyleKey::TextDim,
-            )),
+            ))
         };
         let room = area.right() - field_x;
         // The field keeps room for its text (and the cursor after it) before the right side
@@ -1160,6 +1187,9 @@ impl Component for LibraryView {
     }
 
     fn context(&self) -> KeyContext {
+        if self.stopping.is_some() {
+            return KeyContext::StopEditing;
+        }
         if let Some(dialog) = &self.save {
             return dialog.context();
         }
@@ -1178,6 +1208,10 @@ impl Component for LibraryView {
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(self.focus, ctx);
+        if self.stopping.is_some() {
+            self.handle_stopping(action);
+            return Handled::Consumed;
+        }
         if self.save.is_some() {
             return self.handle_save(action, ctx);
         }
@@ -1229,12 +1263,16 @@ impl Component for LibraryView {
             Action::SwitchFocus => self.filtering = true,
             Action::QuickFind => focused_pane!(self, pane => pane.open_find()),
             Action::Back if self.finding().0 => focused_pane!(self, pane => pane.close_find()),
+            Action::Back if self.editing.is_some() => self.stop_editing(None),
             _ => return Handled::Ignored,
         }
         Handled::Consumed
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if self.stopping.is_some() {
+            return Handled::Consumed;
+        }
         if let Some(dialog) = &mut self.save {
             dialog.key(chord);
             return Handled::Consumed;
@@ -1272,8 +1310,11 @@ impl Component for LibraryView {
                 self.filtering = false;
                 self.apply_filter();
             }
+            ViewCommand::EditLine(line) => self.edit_line(line),
+            ViewCommand::LineSaved => self.editing = None,
             ViewCommand::AddRefused { .. }
             | ViewCommand::SourceAdded(_)
+            | ViewCommand::ShowLine { .. }
             | ViewCommand::PlaylistsAdded { .. } => {}
         }
     }
@@ -1285,8 +1326,8 @@ impl Component for LibraryView {
     }
 
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
-        // The dialog takes none of it.
-        if self.save.is_some() {
+        // The dialogs take none of it.
+        if self.save.is_some() || self.stopping.is_some() {
             return Handled::Consumed;
         }
         let at = mouse.at;
@@ -1345,10 +1386,97 @@ impl Component for LibraryView {
         if let Some(dialog) = &mut self.save {
             dialog.render(frame, area, ctx);
         }
+        if let (Some(stopping), Some(line)) = (&self.stopping, &self.editing) {
+            render_stopping(frame, area, line, stopping.next.as_ref(), ctx);
+        }
+    }
+
+    /// While editing a line, the help bar starts with what ends it: `w save line  Esc stop
+    /// editing`.
+    fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
+        let context = self.context();
+        let mut items = ctx.keymap.help_bar(context, ctx.ui.keys);
+        let panes = matches!(
+            context,
+            KeyContext::LibraryArtists | KeyContext::LibraryAlbums | KeyContext::LibraryTracks
+        );
+        if self.editing.is_none() || !panes {
+            return items;
+        }
+        items.retain(|item| item.label != "save");
+        let first = |action, label| HelpItem {
+            keys: key_label_in(ctx, context, action),
+            label,
+            priority: EDITING_PRIORITY,
+        };
+        let mut editing = vec![
+            first(Action::SaveFilter, "save line"),
+            first(Action::Back, "stop editing"),
+        ];
+        editing.append(&mut items);
+        editing
     }
 }
 
 impl LibraryView {
+    /// Starts editing `line`: its filter goes in the bar, applied, and the bar takes focus with
+    /// the cursor at the end, ready to change it. While another line is being edited with a
+    /// change, asks first.
+    fn edit_line(&mut self, line: LineEdit) {
+        if let Some(editing) = &self.editing {
+            let same = editing.playlist == line.playlist && editing.line == line.line;
+            if same {
+                self.filtering = true;
+                return;
+            }
+            if self.line_changed() {
+                self.stopping = Some(Stopping { next: Some(line) });
+                return;
+            }
+        }
+        self.save = None;
+        self.filter = TextField::with_value(line.text.clone());
+        self.filtering = true;
+        self.draft = None;
+        self.apply_filter();
+        self.editing = Some(line);
+    }
+
+    /// Whether the bar's filter isn't what the line being edited holds.
+    fn line_changed(&self) -> bool {
+        self.editing
+            .as_ref()
+            .is_some_and(|line| line.text.trim() != self.filter.value().trim())
+    }
+
+    /// Stops editing, then edits `next` if it's given; with the line changed, asks first.
+    fn stop_editing(&mut self, next: Option<LineEdit>) {
+        if self.line_changed() {
+            self.stopping = Some(Stopping { next });
+            return;
+        }
+        self.editing = None;
+        if let Some(next) = next {
+            self.edit_line(next);
+        }
+    }
+
+    /// A key while *Stop editing?* asks: `d` drops the change (the filter stays in the bar, or
+    /// the next line's takes its place), `Esc` keeps editing.
+    fn handle_stopping(&mut self, action: Action) {
+        match action {
+            Action::Discard => {
+                let next = self.stopping.take().and_then(|stopping| stopping.next);
+                self.editing = None;
+                if let Some(next) = next {
+                    self.edit_line(next);
+                }
+            }
+            Action::Cancel | Action::Back => self.stopping = None,
+            _ => {}
+        }
+    }
+
     /// `w`: the dialog saving the filter bar's filter, as typed, to a filter playlist. With no
     /// filter, or one that doesn't parse, it doesn't open, and a toast says why.
     fn ask_save(&mut self, ctx: &ViewCtx<'_>) -> Handled {
@@ -1364,7 +1492,11 @@ impl LibraryView {
                 "Can't save a filter that doesn't parse: {error}"
             )));
         }
-        self.save = Some(SaveDialog::new(Saving::Filter(text.to_owned()), ctx));
+        let filter = text.to_owned();
+        self.save = Some(match &self.editing {
+            Some(line) => SaveDialog::over_line(filter, line.clone(), ctx),
+            None => SaveDialog::new(Saving::Filter(filter), ctx),
+        });
         Handled::Consumed
     }
 
@@ -1552,3 +1684,47 @@ impl LibraryView {
         frame.render_stateful_widget(list, area, &mut self.tracks.list);
     }
 }
+
+/// *Stop editing line 1 of "Seventies Rock"?*, over `area`: `d` drops the change (and edits
+/// `next`, if it's given), `Esc` keeps editing.
+fn render_stopping(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    line: &LineEdit,
+    next: Option<&LineEdit>,
+    ctx: &ViewCtx<'_>,
+) {
+    let key = |action| key_label_in(ctx, KeyContext::StopEditing, action);
+    let discard = match next {
+        None => "Discard the change; the filter stays in the bar".to_owned(),
+        Some(next) if next.playlist == line.playlist => {
+            format!("Discard the change and edit line {}", next.number)
+        }
+        Some(next) => format!(
+            "Discard the change and edit line {} of \"{}\"",
+            next.number, next.name
+        ),
+    };
+    let choices = [
+        (key(Action::Discard), discard),
+        (key(Action::Cancel), "Keep editing".to_owned()),
+    ];
+    let key_width = choices.iter().map(|(key, _)| width(key)).max().unwrap_or(0);
+    let title = format!("Stop editing line {} of \"{}\"?", line.number, line.name);
+    let outer = centered(area, STOPPING_WIDTH, 2 + 1 + 2);
+    frame.render_widget(&OverlayFrame::new(&title, ctx.theme), outer);
+    let inner = OverlayFrame::inner(outer);
+    let theme = ctx.theme;
+    let buf = frame.buffer_mut();
+    for ((key, about), y) in choices.iter().zip(inner.y + 1..inner.bottom()) {
+        let x = inner.x + 2;
+        let room = usize::from(inner.right().saturating_sub(x));
+        buf.set_stringn(x, y, key, room, theme.style(StyleKey::HelpKey));
+        let about_x = x.saturating_add(u16::try_from(key_width + 2).unwrap_or(0));
+        let room = usize::from(inner.right().saturating_sub(about_x));
+        buf.set_stringn(about_x, y, about, room, theme.style(StyleKey::Text));
+    }
+}
+
+/// The stop question's width, frame included, as in the mockup.
+const STOPPING_WIDTH: u16 = 62;

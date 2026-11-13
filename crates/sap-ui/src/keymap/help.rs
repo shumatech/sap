@@ -100,6 +100,8 @@ const PLAYLISTS: &[Spec] = &[
 
 const PLAYLIST_PREVIEW: &[Spec] = &[
     item(&[Action::Activate], "play from here", 9),
+    // A filter playlist's only.
+    item(&[Action::EditLine], "edit", 7),
     item(&[Action::FocusLeft], "playlists", 8),
     HELP,
 ];
@@ -189,6 +191,11 @@ const UPDATE_PLAYLIST: &[Spec] = &[
     item(&[Action::Cancel], "cancel", 7),
 ];
 
+const STOP_EDITING: &[Spec] = &[
+    item(&[Action::Discard], "discard", 9),
+    item(&[Action::Cancel], "keep editing", 8),
+];
+
 const SORT_MENU: &[Spec] = &[
     item(&[], "⇧ descending", 5),
     item(&[Action::Cancel], "cancel", 9),
@@ -217,6 +224,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::SavePlaylist => SAVE_PLAYLIST,
         KeyContext::Confirm => CONFIRM,
         KeyContext::UpdatePlaylist => UPDATE_PLAYLIST,
+        KeyContext::StopEditing => STOP_EDITING,
         KeyContext::SortMenu => SORT_MENU,
         KeyContext::Errors => ERRORS,
     }
@@ -274,6 +282,7 @@ impl KeyContext {
             Self::Confirm => "Confirm",
             Self::SortMenu => "Sort",
             Self::UpdatePlaylist => "Update playlist",
+            Self::StopEditing => "Stop editing",
             Self::Errors => "Errors",
         }
     }

@@ -84,6 +84,21 @@ pub trait Playlists: PlaylistRead {
         append: bool,
     ) -> Result<bool, PlaylistError>;
 
+    /// Writes `filter` over the filter playlist `playlist`'s line `line` (in the file), which
+    /// held `was`.
+    ///
+    /// # Errors
+    ///
+    /// The playlist has no file or isn't a filter playlist, the file can't be read or written,
+    /// or the line doesn't hold `was` any more.
+    fn replace_filter_line(
+        &self,
+        playlist: PlaylistId,
+        line: usize,
+        was: &str,
+        filter: &str,
+    ) -> Result<(), PlaylistError>;
+
     /// The saved queue at `path`, by entry: `None` for one that can't be played (a stream).
     ///
     /// # Errors
@@ -156,6 +171,16 @@ impl Playlists for PlaylistStore {
         } else {
             self.replace_filters(path, filter).map(|()| true)
         }
+    }
+
+    fn replace_filter_line(
+        &self,
+        playlist: PlaylistId,
+        line: usize,
+        was: &str,
+        filter: &str,
+    ) -> Result<(), PlaylistError> {
+        PlaylistStore::replace_filter_line(self, &self.file(playlist)?, line, was, filter)
     }
 
     fn read_queue(&self, path: &Path) -> Result<Vec<Option<Track>>, LibraryError> {

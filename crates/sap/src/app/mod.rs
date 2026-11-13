@@ -177,6 +177,9 @@ pub struct AppState {
     pub scans: Vec<Scan>,
     /// The toast showing.
     pub toasts: Toasts,
+    /// What the executor has for the views, such as a line saved: given to the screen once
+    /// the intent is carried out.
+    pub view_commands: Vec<(ManagerMode, ViewCommand)>,
 }
 
 /// The services the app talks to.
@@ -412,6 +415,9 @@ impl App {
                 vec![Effect::Quit]
             }
         };
+        for (mode, command) in std::mem::take(&mut self.state.view_commands) {
+            self.screen.command(mode, command);
+        }
         self.follow_player();
         self.follow_media();
         // A toast this update made starts its time now, and one whose time is up goes.

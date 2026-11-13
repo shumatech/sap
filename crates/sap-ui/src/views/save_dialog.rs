@@ -35,7 +35,7 @@ use sap_core::playlist::valid_name;
 use sap_core::text::{count_noun, ellipsize_end, fmt_count, fold, width};
 
 use crate::component::ViewCtx;
-use crate::intent::{SaveInto, SaveTo};
+use crate::intent::{LineEdit, SaveInto, SaveTo};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::screen::key_label_in;
 use crate::theme::StyleKey;
@@ -91,6 +91,17 @@ enum Update {
     File(PathBuf),
 }
 
+/// A row of the dialog's list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Row {
+    /// Save over the line being edited.
+    Line,
+    /// A new playlist by the name typed.
+    New,
+    /// A playlist, by its index in the dialog's playlists.
+    Existing(usize),
+}
+
 /// What a key did to the dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum SaveAnswer {
@@ -116,6 +127,8 @@ pub(super) struct SaveDialog {
     /// What's being saved into, while asking whether to replace or append.
     update: Option<Update>,
     saving: Saving,
+    /// The filter playlist's line being edited, which the first row saves over.
+    line: Option<LineEdit>,
 }
 
 impl SaveDialog {
@@ -148,7 +161,18 @@ impl SaveDialog {
             note: None,
             update: None,
             saving,
+            line: None,
         };
+        dialog.list.select(0, dialog.rows());
+        dialog
+    }
+
+    /// The dialog for a filter while `line` is being edited: its first row, picked, saves over
+    /// the line, and a new playlist is offered once a name is typed.
+    pub(super) fn over_line(filter: String, line: LineEdit, ctx: &ViewCtx<'_>) -> Self {
+        let mut dialog = Self::new(Saving::Filter(filter), ctx);
+        dialog.line = Some(line);
+        dialog.list = ListState::default();
         dialog.list.select(0, dialog.rows());
         dialog
     }
@@ -179,9 +203,19 @@ impl SaveDialog {
         }
     }
 
-    /// The new playlist, then the playlists shown.
+    /// The rows: the line being edited, the new playlist (once a name is typed, while a line
+    /// is), then the playlists shown.
+    fn row_list(&self) -> Vec<Row> {
+        let line = self.line.is_some().then_some(Row::Line);
+        let new = (self.line.is_none() || !self.name().is_empty()).then_some(Row::New);
+        line.into_iter()
+            .chain(new)
+            .chain(self.shown.iter().map(|&index| Row::Existing(index)))
+            .collect()
+    }
+
     fn rows(&self) -> usize {
-        1 + self.shown.len()
+        self.row_list().len()
     }
 
     /// The name typed, trimmed.
@@ -189,14 +223,17 @@ impl SaveDialog {
         self.field.value().trim()
     }
 
-    /// Shows the playlists whose name holds the text, the cursor back on the new playlist.
+    /// Shows the playlists whose name holds the text, the cursor back on the new playlist (or
+    /// the line being edited, until a name is typed).
     fn narrow(&mut self) {
         let text = fold(self.name());
         self.shown = (0..self.playlists.len())
             .filter(|&index| fold(&self.playlists[index].name).contains(&text))
             .collect();
+        let rows = self.row_list();
+        let at = rows.iter().position(|&row| row == Row::New).unwrap_or(0);
         self.list = ListState::default();
-        self.list.select(0, self.rows());
+        self.list.select(at, rows.len());
         self.note = None;
     }
 
@@ -244,14 +281,17 @@ impl SaveDialog {
     /// can be one. A playlist file by that name already in the playlist directory, listed or
     /// not, is asked about the same way.
     fn submit(&mut self, ctx: &ViewCtx<'_>) -> SaveAnswer {
-        if let Some(&index) = self
-            .list
-            .cursor()
-            .checked_sub(1)
-            .and_then(|at| self.shown.get(at))
-        {
-            self.update = Some(Update::Listed(index));
-            return SaveAnswer::Open;
+        match self.row_list().get(self.list.cursor()) {
+            Some(Row::Line) => {
+                if let Some(line) = &self.line {
+                    return SaveAnswer::Save(SaveTo::Line(line.clone()));
+                }
+            }
+            Some(&Row::Existing(index)) => {
+                self.update = Some(Update::Listed(index));
+                return SaveAnswer::Open;
+            }
+            Some(Row::New) | None => {}
         }
         let typed = self.name().to_owned();
         let Some(name) = valid_name(&typed) else {
@@ -311,12 +351,18 @@ impl SaveDialog {
         };
         let name = self.name().to_owned();
         let kind = self.saving.kind();
-        let rows: Vec<SaveRow<'_>> = std::iter::once(SaveRow::New(&name, kind))
-            .chain(
-                self.shown
-                    .iter()
-                    .map(|&index| SaveRow::Existing(&self.playlists[index], kind)),
-            )
+        let over = self
+            .line
+            .as_ref()
+            .map(|line| format!("↺ Save over line {} of \"{}\"", line.number, line.name));
+        let rows: Vec<SaveRow<'_>> = self
+            .row_list()
+            .into_iter()
+            .map(|row| match row {
+                Row::Line => SaveRow::Line(over.as_deref().unwrap_or_default()),
+                Row::New => SaveRow::New(&name, kind),
+                Row::Existing(index) => SaveRow::Existing(&self.playlists[index], kind),
+            })
             .collect();
         frame.render_stateful_widget(
             RichList::new(&rows, theme, ctx.icons).focused(true),
@@ -338,8 +384,13 @@ impl SaveDialog {
             );
             y += 1;
         }
+        let pick = if self.line.is_some() {
+            "pick   type a name for a new one"
+        } else {
+            "pick existing"
+        };
         let keys = format!(
-            "{} save   {}{} pick existing   {} cancel",
+            "{} save   {}{} {pick}   {} cancel",
             key_label_in(ctx, KeyContext::SavePlaylist, Action::Submit),
             key_label_in(ctx, KeyContext::SavePlaylist, Action::Up),
             key_label_in(ctx, KeyContext::SavePlaylist, Action::Down),
@@ -467,6 +518,8 @@ fn ordinal(number: usize) -> String {
 
 /// A row of the dialog's list, for a playlist of the kind given.
 enum SaveRow<'a> {
+    /// `↺ Save over line 1 of "Seventies Rock"`.
+    Line(&'a str),
     /// `+ New playlist "Road Trip"`, or `+ New filter playlist "Seventies"`.
     New(&'a str, PlaylistKind),
     /// A playlist to update.
@@ -481,6 +534,9 @@ impl ListRow for SaveRow<'_> {
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
         let theme = context.theme;
         match self {
+            Self::Line(text) => {
+                put(buf, area, area.x, area.y, text, theme.style(StyleKey::Text));
+            }
             Self::New(name, kind) => {
                 let new = match kind {
                     PlaylistKind::M3u => "+ New playlist",

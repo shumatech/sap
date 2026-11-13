@@ -17,9 +17,10 @@ use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
 use sap_library::scanner::ScanMode;
 use sap_library::{LibraryCommand, SourceSpec};
+use sap_ui::component::ViewCommand;
 use sap_ui::intent::{
-    Intent, LibraryTracks, PickerPurpose, QueueEdit, QueueSelect, QueueSort, SaveInto, SaveTo,
-    Transport, Where,
+    Intent, LibraryTracks, LineEdit, ManagerMode, PickerPurpose, QueueEdit, QueueSelect, QueueSort,
+    SaveInto, SaveTo, Transport, Where,
 };
 use sap_ui::screen::Arrangement;
 use sap_ui::terminal::DisplayMode;
@@ -309,6 +310,7 @@ impl IntentExecutor {
             Intent::Picked { .. }
             | Intent::OpenPicker(_)
             | Intent::Browse(_)
+            | Intent::EditFilterLine(_)
             | Intent::Rescan { .. }
             | Intent::CancelScan
             | Intent::AddSource { .. }
@@ -423,6 +425,8 @@ impl IntentExecutor {
             .collect();
         let count = tracks_text(tracks.len());
         let saved = match to {
+            // Only a filter is saved over a line.
+            SaveTo::Line(_) => return,
             SaveTo::New(name) => playlists.save_new(&name, &tracks).map(|path| {
                 self.library.send(LibraryCommand::AddPlaylists(path));
                 format!("Saved {count} as {name}")
@@ -474,6 +478,10 @@ impl IntentExecutor {
         state: &mut AppState,
     ) {
         let saved = match to {
+            SaveTo::Line(line) => {
+                save_line(filter, &line, playlists, state);
+                return;
+            }
             SaveTo::New(name) => playlists.save_filters_new(&name, filter).map(|path| {
                 self.library.send(LibraryCommand::AddPlaylists(path));
                 (format!("Saved the filter as {name}"), true)
@@ -705,6 +713,38 @@ fn tracks_text(count: usize) -> String {
         "1 track".to_owned()
     } else {
         format!("{count} tracks")
+    }
+}
+
+/// Saves `filter` over the filter playlist's `line` being edited: the editing ends, and the
+/// Playlists view shows the line in its preview. When the line isn't what it was, nothing is
+/// written and the editing goes on.
+fn save_line(filter: &str, line: &LineEdit, playlists: &dyn Playlists, state: &mut AppState) {
+    match playlists.replace_filter_line(line.playlist, line.line, &line.text, filter) {
+        Ok(()) => {
+            state.playlists_version += 1;
+            state
+                .toasts
+                .info(format!("Saved line {} of {}", line.number, line.name));
+            state
+                .view_commands
+                .push((ManagerMode::Library, ViewCommand::LineSaved));
+            state.view_commands.push((
+                ManagerMode::Playlists,
+                ViewCommand::ShowLine {
+                    playlist: line.playlist,
+                    index: line.number - 1,
+                },
+            ));
+            state.ui.mode = ManagerMode::Playlists;
+        }
+        Err(error) => {
+            tracing::warn!(playlist = %line.playlist, "can't save the line: {error}");
+            state.toasts.error(format!(
+                "Couldn't save line {} of {}: {error}",
+                line.number, line.name
+            ));
+        }
     }
 }
 

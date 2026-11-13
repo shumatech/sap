@@ -1,0 +1,89 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: "format!(\"the filter bar\\n{bar}\\nsaving\\n{dialog}\\nstopping\\n{stopping}\")"
+---
+the filter bar
+│ Editing ▏genre=rock year=1970..1979                                   line 1 of 4 · Seventies Rock │
+│┌────────────────────────────┐┌────────────────────────────┐┌──────────────────────────────────────┐│
+│aaaaaaaaaa.............................................................bbbbbbbbbbbbbbbbbbbbbbbbbbbb.│
+│bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+
+saving
+│ Editing ▏genre=rock year=1970..1989               line 1 of 4 · Seventies Rock │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks · all albums ─────────┐│
+│┃▌All artists          ┃│▸All albums           ││▸ Give Life Back to Music     ││
+│┃▌5 artis┏ Save filter as playlist ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓mories… ││
+│┃ Daft Pu┃ Filter  genre=rock year=1970..1989                         ┃k feat.…││
+│┃ 1 album┃ Name ▏                                                     ┃mories… ││
+│┃ Led Zep┃ ────────────────────────────────────────────────────────── ┃        ││
+│┃ 2 album┃▌↺ Save over line 1 of "Seventies Rock"                     ┃        ││
+│┃ Pink Fl┃  Seventies Rock              4 filters   (replace / append)┃        ││
+│┃ 4 album┃                                                            ┃        ││
+│┃ Rush   ┃  ⏎ save   ↑↓ pick   type a name for a new one   Esc cancel ┃        ││
+│┃ 1 album┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛        ││
+│┃ The Who              ┃│                      ││                              ││
+│┃ 1 album · 2 tracks   ┃│                      ││                              ││
+│┃                      ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ All ━┛└──────────────── All ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaaa.........................................bbbbbbbbbbbbbbbbbbbbbbbbbbbb.│
+│caaaaaaaaaccccccccccccccbddddddddbbbbbbbbbbbbbbbbdddddddddddddddddddddbbbbbbbbbb│
+│cceeeeeeeeeeeffffffffffcbcaaaaaaaaaacccccccccccbbccccccccccccccccccccccccccccccb│
+│ccgggggggcaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccccccccccccccccccccccchhhhhhhcb│
+│c.iiiiiiic.bbbbbbbb...................................................c........b│
+│c.bbbbbbbc.aaaaaa.....................................................cbbbbbbb.b│
+│c.iiiiiiic.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.c........b│
+│c.bbbbbbbccfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc........b│
+│c.iiiiiiic..............................bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc........b│
+│c.bbbbbbbc............................................................c........b│
+│c.iiii...c............................................................c........b│
+│c.bbbbbbbcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc........b│
+│c.iiiiiii..............cb......................bb..............................b│
+│c.bbbbbbbbbbbbbbbbbb...cb......................bb..............................b│
+│c......................cb......................bb..............................b│
+│ccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold, dim
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, dim
+h: fg Cyan, dim
+i: bold
+
+stopping
+│ Editing ▏genre=rock year=1970..1989               line 1 of 4 · Seventies Rock │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks · all albums ─────────┐│
+│┃▌All artists          ┃│▸All albums           ││▸ Give Life Back to Music     ││
+│┃▌5 artis┏ Stop editing line 1 of "Seventies Rock"? ━━━━━━━━━━━━━━━━━━┓mories… ││
+│┃ Daft Pu┃                                                            ┃k feat.…││
+│┃ 1 album┃  d    Discard the change; the filter stays in the bar      ┃mories… ││
+│┃ Led Zep┃  Esc  Keep editing                                         ┃        ││
+│┃ 2 album┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛        ││
+│┃ Pink Floyd           ┃│                      ││                              ││
+│┃ 4 albums · 11 tracks ┃│                      ││                              ││
+│┃ Rush                 ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ All ━┛└──────────────── All ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaaa.........................................bbbbbbbbbbbbbbbbbbbbbbbbbbbb.│
+│caaaaaaaaaccccccccccccccbddddddddbbbbbbbbbbbbbbbbdddddddddddddddddddddbbbbbbbbbb│
+│cceeeeeeeeeeeffffffffffcbcaaaaaaaaaacccccccccccbbccccccccccccccccccccccccccccccb│
+│ccgggggggcaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaccccccccccccccccccchhhhhhhcb│
+│c.iiiiiiic............................................................c........b│
+│c.bbbbbbbc..a.........................................................cbbbbbbb.b│
+│c.iiiiiiic..aaa.......................................................c........b│
+│c.bbbbbbbcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc........b│
+│c.iiiiiiiiii...........cb......................bb..............................b│
+│c.bbbbbbbbbbbbbbbbbbbb.cb......................bb..............................b│
+│c.iiii.................cb......................bb..............................b│
+│ccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
+a: fg Cyan, bold
+b: dim
+c: fg Cyan
+d: bold, dim
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
+g: fg Black, bg Cyan, dim
+h: fg Cyan, dim
+i: bold

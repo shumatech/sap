@@ -19,7 +19,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 pub use filters::{
-    FILTERS_HEADER, FilterLine, FilterList, append_filter, read_filters, write_filters,
+    FILTERS_HEADER, FilterLine, FilterList, append_filter, read_filters, replace_filter_line,
+    write_filters,
 };
 
 /// What a playlist entry points at.

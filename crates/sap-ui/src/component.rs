@@ -14,7 +14,7 @@ use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
 
 use crate::graphics::ArtPainter;
-use crate::intent::{Intent, ManagerMode};
+use crate::intent::{Intent, LineEdit, ManagerMode};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
 use crate::memory::ViewMemory;
 use crate::mouse::Mouse;
@@ -60,6 +60,17 @@ impl Scan {
 pub enum ViewCommand {
     /// The Library: filter by this (Sources' `⏎` on a source).
     Filter(String),
+    /// The Library: edit this filter playlist's line (`e` in a playlist's preview).
+    EditLine(LineEdit),
+    /// The Library: the line being edited was saved over; the editing is done.
+    LineSaved,
+    /// Playlists: show `playlist`'s preview, focused, with the cursor on its entry `index`.
+    ShowLine {
+        /// The playlist.
+        playlist: PlaylistId,
+        /// The entry, counting from 0.
+        index: usize,
+    },
     /// Sources: the library service didn't add `path`, for `reason`. When it holds `merge`
     /// sources, adding it again merging them would do.
     AddRefused {

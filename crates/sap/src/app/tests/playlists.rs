@@ -508,3 +508,72 @@ fn w_in_the_library_with_no_filter_says_so() {
         ))
     );
 }
+
+#[test]
+fn e_edits_a_line_in_the_library_and_w_saves_over_it_then_shows_it() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "# mine\ntitle=YYZ\nartist=Rush\n");
+    let rush = harness.playlist_dir().join("Rush.flt");
+    harness.keys("3 down right down e");
+    assert_eq!(harness.app().state().ui.mode, ManagerMode::Library);
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("Editing ▏artist=Rush"), "{screen}");
+    assert!(screen.contains("line 2 of 2 · Rush"), "{screen}");
+
+    // The filter bar has focus, the cursor at the end of the line.
+    type_text(&mut harness, " title=Tom");
+    harness.keys("enter 2 1");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("Editing ▏artist=Rush title=Tom"),
+        "a mode switch keeps the editing: {screen}"
+    );
+    assert!(screen.contains("w save line  Esc stop editing"), "{screen}");
+    harness.keys("w enter");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "# mine\ntitle=YYZ\nartist=Rush title=Tom\n"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some(("Saved line 2 of Rush".to_owned(), false))
+    );
+    assert_eq!(harness.app().state().ui.mode, ManagerMode::Playlists);
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("▌2  artist=Rush title=Tom"),
+        "on the line: {screen}"
+    );
+
+    harness.keys("1");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("Filter ▏artist=Rush title=Tom"),
+        "done: {screen}"
+    );
+}
+
+#[test]
+fn a_line_that_changed_on_disk_is_not_saved_over_and_the_editing_goes_on() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "title=YYZ\nartist=Rush\n");
+    let rush = harness.playlist_dir().join("Rush.flt");
+    harness.keys("3 down right down e");
+    fs::write(&rush, "title=YYZ\nartist=Yes\n").unwrap();
+    harness.keys("enter w enter");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "title=YYZ\nartist=Yes\n"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some((
+            "Couldn't save line 2 of Rush: the file has changed since (line 2 isn't what it was)"
+                .to_owned(),
+            true
+        ))
+    );
+    assert_eq!(harness.app().state().ui.mode, ManagerMode::Library);
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("Editing ▏artist=Rush"), "{screen}");
+}

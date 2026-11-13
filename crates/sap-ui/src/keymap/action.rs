@@ -165,6 +165,10 @@ named! {
         // Playlists (§3.8).
         /// Open a playlist file.
         OpenFile = "open_file",
+        /// Edit a filter playlist's line in the Library.
+        EditLine = "edit_line",
+        /// Drop the change to the line being edited.
+        Discard = "discard",
 
         // Sources (§3.9).
         /// Add a source.
@@ -282,6 +286,8 @@ named! {
         SortMenu = "sort",
         /// Replace or append to an existing playlist.
         UpdatePlaylist = "update_playlist",
+        /// Stop editing a filter playlist's line, dropping the change.
+        StopEditing = "stop_editing",
         /// The errors reported this session.
         Errors = "errors",
     }
@@ -297,7 +303,8 @@ impl KeyContext {
             | Self::TextInput
             | Self::Confirm
             | Self::SortMenu
-            | Self::UpdatePlaylist => Self::Global,
+            | Self::UpdatePlaylist
+            | Self::StopEditing => Self::Global,
             Self::Library
             | Self::Queue
             | Self::Playlists

@@ -882,3 +882,30 @@ fn replacing_or_appending_a_filter_keeps_to_filter_playlists() {
     ));
     assert_eq!(fs::read_to_string(&m3u).unwrap(), "#EXTM3U\n");
 }
+
+#[test]
+fn saving_over_a_line_keeps_the_rest_and_is_refused_when_it_changed() {
+    let setup = Setup::new();
+    let store = setup.relative();
+    let path = setup.write("Seventies Rock.flt", SEVENTIES);
+    store
+        .replace_filter_line(
+            &path,
+            2,
+            "genre=rock year=1970..1979",
+            "genre=rock year=1970..1989",
+        )
+        .unwrap();
+    let saved = SEVENTIES.replace("1970..1979", "1970..1989");
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    assert!(matches!(
+        store.replace_filter_line(&path, 2, "genre=rock year=1970..1979", "artist=Rush"),
+        Err(PlaylistError::LineChanged(2))
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved, "untouched");
+    let m3u = setup.write("Mix.m3u8", "genre=rock\n");
+    assert!(matches!(
+        store.replace_filter_line(&m3u, 1, "genre=rock", "artist=Rush"),
+        Err(PlaylistError::NotFilters(_))
+    ));
+}

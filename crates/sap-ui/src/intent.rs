@@ -169,6 +169,33 @@ pub enum SaveTo {
         /// After its tracks, not instead of them.
         append: bool,
     },
+    /// A filter over the filter playlist's line being edited.
+    Line(LineEdit),
+}
+
+/// A filter playlist's line being edited in the Library (DESIGN.md §3.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineEdit {
+    /// The playlist.
+    pub playlist: PlaylistId,
+    /// Its name.
+    pub name: String,
+    /// Which of its filters it is, counting from 1, as the preview numbers them.
+    pub number: usize,
+    /// How many filters it has.
+    pub count: usize,
+    /// Its line in the file, counting from 1.
+    pub line: usize,
+    /// What the line holds.
+    pub text: String,
+}
+
+impl LineEdit {
+    /// `line 1 of 4 · Seventies Rock`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        format!("line {} of {} · {}", self.number, self.count, self.name)
+    }
 }
 
 /// A playlist the queue or a filter is saved into.
@@ -305,6 +332,9 @@ pub enum Intent {
     },
     /// Say this in a toast: why a key did nothing.
     Notify(String),
+    /// Edit a filter playlist's line in the Library. The screen gives the Library the line, and
+    /// the app shows it.
+    EditFilterLine(LineEdit),
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
         /// The playlist.
