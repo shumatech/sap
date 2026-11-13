@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use super::*;
 use crate::component::ViewCtx;
 use crate::graphics::testing::{FakeArt, blocks_cache, caps};
 use crate::graphics::{ArtPainter, Artwork, ArtworkCache, ImageProtocol};
+use crate::intent::{SaveInto, SaveTo};
 use crate::keymap::Key;
 use crate::snapshot;
 use crate::testing::{FakeLibrary, World};
@@ -1749,4 +1751,160 @@ fn a_track_shows_its_own_year_and_under_all_albums_only_when_it_is_another() {
         ),
         "{lines:#?}"
     );
+}
+
+/// The mockup library filtered by `filter`, with the §3.8 dialog's playlists: *Seventies Rock*, a
+/// filter playlist of four filters, and *Seventies*, an M3U, which a new filter playlist may
+/// share a name with.
+fn saving(filter: &str) -> (LibraryView, World) {
+    use sap_core::model::{PlaylistId, PlaylistInfo, PlaylistKind};
+    let mut world = world();
+    let playlist = |id: i64, name: &str, kind: PlaylistKind| {
+        let extension = match kind {
+            PlaylistKind::M3u => "m3u8",
+            PlaylistKind::Filter => "flt",
+        };
+        PlaylistInfo {
+            id: PlaylistId(id),
+            kind,
+            name: name.to_owned(),
+            file: Some(format!("/home/u/Music/Playlists/{name}.{extension}").into()),
+            elsewhere: false,
+            filters: if kind == PlaylistKind::Filter { 4 } else { 0 },
+            tracks: 1_242,
+            missing: 0,
+            duration: Duration::ZERO,
+            modified: None,
+            problem: None,
+        }
+    };
+    world.playlists.playlists = vec![
+        (playlist(1, "Seventies", PlaylistKind::M3u), Vec::new()),
+        (
+            playlist(2, "Seventies Rock", PlaylistKind::Filter),
+            Vec::new(),
+        ),
+    ];
+    let mut view = LibraryView::new(LibraryOptions::default());
+    view.command(ViewCommand::Filter(filter.to_owned()));
+    (view, world)
+}
+
+fn type_name(view: &mut LibraryView, world: &World, text: &str) {
+    for c in text.chars() {
+        assert_eq!(view.key(KeyChord::char(c), &world.ctx()), Handled::Consumed);
+    }
+}
+
+#[test]
+fn snapshot_save_filter_dialogs() {
+    let (mut view, world) = saving("genre=rock year=1970..1979");
+    act(&mut view, &world, &[Action::SaveFilter]);
+    assert_eq!(view.context(), KeyContext::SavePlaylist);
+    type_name(&mut view, &world, "Seventies");
+    let named = draw(&mut view, &world, 80, 16);
+    act(&mut view, &world, &[Action::Down, Action::Submit]);
+    assert_eq!(view.context(), KeyContext::UpdatePlaylist);
+    let update = draw(&mut view, &world, 80, 16);
+    insta::assert_snapshot!(format!("named\n{named}\nupdating\n{update}"));
+}
+
+#[test]
+fn w_saves_the_filter_as_typed_to_a_new_filter_playlist() {
+    let (mut view, world) = saving("  genre=rock year=1970..1979 ");
+    act(&mut view, &world, &[Action::SaveFilter]);
+    assert_eq!(
+        view.save_dialog().as_deref(),
+        Some("Save filter as playlist")
+    );
+    type_name(&mut view, &world, "Seventies");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::SaveFilter {
+            filter: "genre=rock year=1970..1979".to_owned(),
+            to: SaveTo::New("Seventies".to_owned()),
+        }),
+        "the M3U called Seventies doesn't stand in the way"
+    );
+    assert_eq!(view.save_dialog(), None);
+
+    act(&mut view, &world, &[Action::SaveFilter, Action::Back]);
+    assert_eq!(view.save_dialog(), None, "Esc cancels");
+    assert_eq!(view.context(), KeyContext::LibraryArtists);
+}
+
+#[test]
+fn picking_a_filter_playlist_replaces_or_appends_to_it() {
+    let (mut view, world) = saving("artist=Rush");
+    for (answer, append) in [(Action::Replace, false), (Action::Append, true)] {
+        act(
+            &mut view,
+            &world,
+            &[Action::SaveFilter, Action::Down, Action::Submit],
+        );
+        assert_eq!(
+            act(&mut view, &world, &[answer]),
+            Handled::Intent(Intent::SaveFilter {
+                filter: "artist=Rush".to_owned(),
+                to: SaveTo::Update {
+                    into: SaveInto::Playlist(sap_core::model::PlaylistId(2)),
+                    append,
+                },
+            })
+        );
+    }
+}
+
+#[test]
+fn a_flt_by_the_name_that_isnt_listed_is_asked_about() {
+    let (mut view, mut world) = saving("artist=Rush");
+    let path = PathBuf::from("/home/u/Music/Playlists/Rush.flt");
+    world.playlists.unlisted = vec![
+        ("Rush".to_owned(), path.clone()),
+        ("Yes".to_owned(), "/home/u/Music/Playlists/Yes.m3u8".into()),
+    ];
+    act(&mut view, &world, &[Action::SaveFilter]);
+    type_name(&mut view, &world, "Rush");
+    act(&mut view, &world, &[Action::Submit]);
+    assert_eq!(view.save_dialog().as_deref(), Some("Update \"Rush.flt\"?"));
+    assert_eq!(
+        act(&mut view, &world, &[Action::Append]),
+        Handled::Intent(Intent::SaveFilter {
+            filter: "artist=Rush".to_owned(),
+            to: SaveTo::Update {
+                into: SaveInto::File(path),
+                append: true,
+            },
+        })
+    );
+    act(&mut view, &world, &[Action::SaveFilter]);
+    type_name(&mut view, &world, "Yes");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::SaveFilter {
+            filter: "artist=Rush".to_owned(),
+            to: SaveTo::New("Yes".to_owned()),
+        }),
+        "an M3U by the name isn't"
+    );
+}
+
+#[test]
+fn w_with_no_filter_or_one_that_doesnt_parse_says_why() {
+    let (mut view, world) = saving("   ");
+    assert_eq!(
+        act(&mut view, &world, &[Action::SaveFilter]),
+        Handled::Intent(Intent::Notify(
+            "No filter to save: Tab to the filter bar and type one".to_owned()
+        ))
+    );
+    let (mut view, world) = saving("yeer>1970");
+    assert_eq!(
+        act(&mut view, &world, &[Action::SaveFilter]),
+        Handled::Intent(Intent::Notify(
+            "Can't save a filter that doesn't parse: unknown field 'yeer' — did you mean 'year'?"
+                .to_owned()
+        ))
+    );
+    assert_eq!(view.save_dialog(), None);
 }

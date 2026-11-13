@@ -11,7 +11,8 @@ use std::time::{Duration, Instant, SystemTime};
 use sap_core::filter::TermKind;
 use sap_core::model::{
     AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, FilterEntry,
-    Locator, PlaylistEntry, PlaylistId, PlaylistInfo, SourceRow, Track, TrackId, TrackRow,
+    Locator, PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind, SourceRow, Track, TrackId,
+    TrackRow,
 };
 use sap_core::ports::{
     ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, PlaylistRead,
@@ -509,16 +510,18 @@ impl PlaylistRead for FakePlaylists {
             .collect())
     }
 
-    fn file_named(&self, name: &str) -> Option<PathBuf> {
+    fn file_named(&self, name: &str, kind: PlaylistKind) -> Option<PathBuf> {
         let listed = self.playlists.iter().find_map(|(info, _)| {
             info.file
                 .clone()
-                .filter(|_| !info.elsewhere && info.name == name)
+                .filter(|_| !info.elsewhere && info.kind == kind && info.name == name)
         });
         listed.or_else(|| {
             self.unlisted
                 .iter()
-                .find(|(unlisted, _)| unlisted == name)
+                .find(|(unlisted, path)| {
+                    unlisted == name && PlaylistKind::of(path).unwrap_or_default() == kind
+                })
                 .map(|(_, path)| path.clone())
         })
     }

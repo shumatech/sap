@@ -171,7 +171,7 @@ pub enum SaveTo {
     },
 }
 
-/// A playlist the queue is saved into.
+/// A playlist the queue or a filter is saved into.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveInto {
     /// One that's listed.
@@ -296,6 +296,15 @@ pub enum Intent {
     RemovePlaylist(PlaylistId),
     /// Save the queue's tracks as a playlist.
     SaveQueue(SaveTo),
+    /// Save a Library filter to a filter playlist (DESIGN.md §3.8).
+    SaveFilter {
+        /// The filter, as typed.
+        filter: String,
+        /// Where it goes.
+        to: SaveTo,
+    },
+    /// Say this in a toast: why a key did nothing.
+    Notify(String),
     /// Add a playlist's tracks to the queue, undoably.
     EnqueuePlaylist {
         /// The playlist.

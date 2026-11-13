@@ -49,6 +49,7 @@ use sap_core::text::{count_noun, fmt_count, width};
 
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
+use super::save_dialog::{SaveAnswer, SaveDialog, Saving};
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::graphics::ArtPainter;
 use crate::intent::{Intent, LibraryTracks, ManagerMode, Where};
@@ -444,6 +445,8 @@ pub struct LibraryView {
     /// Whether the last draw could show artwork: keys come without the painter, so `v` asks
     /// this whether the artwork style is in the cycle.
     artwork: bool,
+    /// The dialog saving the filter to a filter playlist (`w`), while it's open.
+    save: Option<SaveDialog>,
 }
 
 impl LibraryView {
@@ -472,6 +475,7 @@ impl LibraryView {
             history: None,
             draft: None,
             artwork: false,
+            save: None,
         }
     }
 
@@ -1156,6 +1160,9 @@ impl Component for LibraryView {
     }
 
     fn context(&self) -> KeyContext {
+        if let Some(dialog) = &self.save {
+            return dialog.context();
+        }
         if self.filtering {
             return KeyContext::Filter;
         }
@@ -1171,6 +1178,9 @@ impl Component for LibraryView {
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         self.refresh(self.focus, ctx);
+        if self.save.is_some() {
+            return self.handle_save(action, ctx);
+        }
         if self.filtering {
             return self.handle_filter(action, ctx);
         }
@@ -1188,6 +1198,9 @@ impl Component for LibraryView {
                 self.moved_in(self.focus);
             }
             return Handled::Consumed;
+        }
+        if action == Action::SaveFilter {
+            return self.ask_save(ctx);
         }
         // Nothing to play from an unreadable library.
         let readable = self.error().is_none();
@@ -1222,6 +1235,10 @@ impl Component for LibraryView {
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some(dialog) = &mut self.save {
+            dialog.key(chord);
+            return Handled::Consumed;
+        }
         if self.filtering {
             let edit = self.filter.handle(chord);
             self.edited(edit, ctx);
@@ -1268,6 +1285,10 @@ impl Component for LibraryView {
     }
 
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        // The dialog takes none of it.
+        if self.save.is_some() {
+            return Handled::Consumed;
+        }
         let at = mouse.at;
         let wheel = match mouse.kind {
             MouseKind::ScrollUp => Some(false),
@@ -1320,6 +1341,63 @@ impl Component for LibraryView {
     }
 
     fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        self.render_view(frame, area, ctx);
+        if let Some(dialog) = &mut self.save {
+            dialog.render(frame, area, ctx);
+        }
+    }
+}
+
+impl LibraryView {
+    /// `w`: the dialog saving the filter bar's filter, as typed, to a filter playlist. With no
+    /// filter, or one that doesn't parse, it doesn't open, and a toast says why.
+    fn ask_save(&mut self, ctx: &ViewCtx<'_>) -> Handled {
+        let text = self.filter.value().trim();
+        if text.is_empty() {
+            let tab = key_label_in(ctx, KeyContext::Library, Action::SwitchFocus);
+            return Handled::Intent(Intent::Notify(format!(
+                "No filter to save: {tab} to the filter bar and type one"
+            )));
+        }
+        if let Err(error) = filter::parse(text) {
+            return Handled::Intent(Intent::Notify(format!(
+                "Can't save a filter that doesn't parse: {error}"
+            )));
+        }
+        self.save = Some(SaveDialog::new(Saving::Filter(text.to_owned()), ctx));
+        Handled::Consumed
+    }
+
+    /// A key while the save dialog is open: saving or cancelling closes it.
+    fn handle_save(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        let Some(dialog) = &mut self.save else {
+            return Handled::Ignored;
+        };
+        match dialog.handle(action, ctx) {
+            SaveAnswer::Open => Handled::Consumed,
+            SaveAnswer::Cancelled => {
+                self.save = None;
+                Handled::Consumed
+            }
+            SaveAnswer::Save(to) => {
+                let filter = match dialog.saving() {
+                    Saving::Filter(filter) => filter.clone(),
+                    Saving::Queue(_) => String::new(),
+                };
+                self.save = None;
+                Handled::Intent(Intent::SaveFilter { filter, to })
+            }
+        }
+    }
+
+    /// The save dialog's title, while it's open.
+    #[must_use]
+    pub fn save_dialog(&self) -> Option<String> {
+        self.save.as_ref().map(SaveDialog::title)
+    }
+
+    /// The filter bar and the panes, under the dialog if one is open.
+    fn render_view(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         self.refresh(LibraryPane::Tracks, ctx);
         self.artwork = ctx.art.is_some_and(ArtPainter::shows_artwork);
         // What isn't drawn this time can't be clicked.
@@ -1400,9 +1478,7 @@ impl Component for LibraryView {
             }
         }
     }
-}
 
-impl LibraryView {
     fn render_artists(
         &mut self,
         frame: &mut Frame<'_>,

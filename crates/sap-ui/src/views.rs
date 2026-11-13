@@ -11,6 +11,7 @@ mod library;
 mod picker;
 mod playlists;
 mod queue;
+mod save_dialog;
 mod sources;
 
 pub use errors::ErrorsView;

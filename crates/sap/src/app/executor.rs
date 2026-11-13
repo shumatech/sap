@@ -250,6 +250,10 @@ impl IntentExecutor {
                 state.quit = true;
                 vec![Effect::Quit]
             }
+            Intent::Notify(text) => {
+                state.toasts.info(text);
+                Vec::new()
+            }
             Intent::Show(mode) => {
                 state.ui.mode = mode;
                 if state.ui.inline {
@@ -281,36 +285,8 @@ impl IntentExecutor {
                 self.transport(transport, state);
                 Vec::new()
             }
-            Intent::QueueSelect(select) => {
-                let queue = &mut state.queue;
-                match select {
-                    QueueSelect::To(index) => queue.set_cursor(index),
-                    QueueSelect::Extend(delta) => queue.extend_selection(delta),
-                    QueueSelect::All => queue.select_all(),
-                    QueueSelect::Clear => queue.clear_selection(),
-                }
-                Vec::new()
-            }
-            Intent::QueueEdit(edit) => {
-                let queue = &mut state.queue;
-                match edit {
-                    QueueEdit::Sort(sort) => {
-                        queue.apply(QueueOp::Sort(self.sort_spec(sort)));
-                    }
-                    QueueEdit::Move(to) => {
-                        queue.apply(QueueOp::Move(to));
-                    }
-                    QueueEdit::Remove => {
-                        queue.apply(QueueOp::RemoveSelected);
-                    }
-                    QueueEdit::Clear => {
-                        queue.apply(QueueOp::Clear);
-                    }
-                    QueueEdit::Undo => {
-                        queue.undo();
-                    }
-                }
-                self.playback.refresh_next(&state.queue, state.ui.repeat);
+            Intent::QueueSelect(_) | Intent::QueueEdit(_) => {
+                self.queue_intent(&intent, state);
                 Vec::new()
             }
             Intent::PlayEntry(entry) => {
@@ -324,6 +300,7 @@ impl IntentExecutor {
             | Intent::RenamePlaylist { .. }
             | Intent::RemovePlaylist(_)
             | Intent::SaveQueue(_)
+            | Intent::SaveFilter { .. }
             | Intent::EnqueuePlaylist { .. }
             | Intent::PlayPlaylist { .. } => {
                 self.playlist_intent(intent, playlists, state);
@@ -347,6 +324,40 @@ impl IntentExecutor {
         }
     }
 
+    /// The intents that select in the queue or edit it.
+    fn queue_intent(&mut self, intent: &Intent, state: &mut AppState) {
+        let queue = &mut state.queue;
+        match intent {
+            Intent::QueueSelect(select) => match *select {
+                QueueSelect::To(index) => queue.set_cursor(index),
+                QueueSelect::Extend(delta) => queue.extend_selection(delta),
+                QueueSelect::All => queue.select_all(),
+                QueueSelect::Clear => queue.clear_selection(),
+            },
+            Intent::QueueEdit(edit) => {
+                match *edit {
+                    QueueEdit::Sort(sort) => {
+                        queue.apply(QueueOp::Sort(self.sort_spec(sort)));
+                    }
+                    QueueEdit::Move(to) => {
+                        queue.apply(QueueOp::Move(to));
+                    }
+                    QueueEdit::Remove => {
+                        queue.apply(QueueOp::RemoveSelected);
+                    }
+                    QueueEdit::Clear => {
+                        queue.apply(QueueOp::Clear);
+                    }
+                    QueueEdit::Undo => {
+                        queue.undo();
+                    }
+                }
+                self.playback.refresh_next(&state.queue, state.ui.repeat);
+            }
+            _ => {}
+        }
+    }
+
     /// The intents for playlists: opening, renaming and removing them, and loading their
     /// tracks.
     fn playlist_intent(&mut self, intent: Intent, playlists: &dyn Playlists, state: &mut AppState) {
@@ -367,6 +378,10 @@ impl IntentExecutor {
             }
             Intent::SaveQueue(to) => {
                 self.save_queue(to, playlists, state);
+                return;
+            }
+            Intent::SaveFilter { filter, to } => {
+                self.save_filter(&filter, to, playlists, state);
                 return;
             }
             _ => return,
@@ -445,6 +460,63 @@ impl IntentExecutor {
                 state
                     .toasts
                     .error(format!("Couldn't save the queue: {error}"));
+            }
+        }
+    }
+
+    /// Saves `filter` `to` a filter playlist: one that wasn't listed is once it's written, and a
+    /// listed one is read again. Appending a filter it already has changes nothing.
+    fn save_filter(
+        &self,
+        filter: &str,
+        to: SaveTo,
+        playlists: &dyn Playlists,
+        state: &mut AppState,
+    ) {
+        let saved = match to {
+            SaveTo::New(name) => playlists.save_filters_new(&name, filter).map(|path| {
+                self.library.send(LibraryCommand::AddPlaylists(path));
+                (format!("Saved the filter as {name}"), true)
+            }),
+            SaveTo::Update {
+                into: SaveInto::Playlist(playlist),
+                append,
+            } => playlists
+                .update_filters(playlist, filter, append)
+                .map(|changed| {
+                    let name = playlists
+                        .list()
+                        .ok()
+                        .and_then(|list| list.into_iter().find(|info| info.id == playlist))
+                        .map_or_else(|| "the playlist".to_owned(), |info| info.name);
+                    filter_saved_text(&name, append, changed)
+                }),
+            // A file asked about that isn't listed yet: it is now.
+            SaveTo::Update {
+                into: SaveInto::File(path),
+                append,
+            } => playlists
+                .update_filters_file(&path, filter, append)
+                .map(|changed| {
+                    let name = path
+                        .file_stem()
+                        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+                    self.library.send(LibraryCommand::AddPlaylists(path));
+                    filter_saved_text(&name, append, changed)
+                }),
+        };
+        match saved {
+            Ok((text, changed)) => {
+                if changed {
+                    state.playlists_version += 1;
+                }
+                state.toasts.info(text);
+            }
+            Err(error) => {
+                tracing::warn!("can't save the filter: {error}");
+                state
+                    .toasts
+                    .error(format!("Couldn't save the filter: {error}"));
             }
         }
     }
@@ -680,6 +752,17 @@ fn added_text(count: usize, at: Where) -> String {
 }
 
 /// What saving `tracks` over `name`, or after its own if `append`, did, for its toast.
+/// What saving a filter into `name` says, and whether it changed the file: appending a filter
+/// `name` already has doesn't.
+fn filter_saved_text(name: &str, append: bool, changed: bool) -> (String, bool) {
+    let text = match (append, changed) {
+        (true, true) => format!("Added the filter to {name}"),
+        (true, false) => format!("{name} already has that filter"),
+        (false, _) => format!("Saved the filter to {name}"),
+    };
+    (text, changed)
+}
+
 fn saved_text(tracks: &str, name: &str, append: bool) -> String {
     if append {
         format!("Added {tracks} to {name}")

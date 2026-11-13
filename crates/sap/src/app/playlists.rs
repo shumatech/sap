@@ -49,6 +49,41 @@ pub trait Playlists: PlaylistRead {
     fn update_file(&self, path: &Path, tracks: &[Track], append: bool)
     -> Result<(), PlaylistError>;
 
+    /// Saves `filter` as a new filter playlist called `name` in the playlist directory.
+    /// Returns its path, for the library to list.
+    ///
+    /// # Errors
+    ///
+    /// The name is taken by a filter playlist or can't be a file name, or the file can't be
+    /// written.
+    fn save_filters_new(&self, name: &str, filter: &str) -> Result<PathBuf, PlaylistError>;
+
+    /// Writes `filter` over the filter playlist `playlist`'s, or after them if `append`.
+    /// Returns whether the file changed: appending a filter it already has doesn't.
+    ///
+    /// # Errors
+    ///
+    /// The playlist has no file or isn't a filter playlist, or the file can't be read or
+    /// written.
+    fn update_filters(
+        &self,
+        playlist: PlaylistId,
+        filter: &str,
+        append: bool,
+    ) -> Result<bool, PlaylistError>;
+
+    /// As [`update_filters`](Self::update_filters), for the filter playlist file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// The file isn't a filter playlist's, or can't be read or written.
+    fn update_filters_file(
+        &self,
+        path: &Path,
+        filter: &str,
+        append: bool,
+    ) -> Result<bool, PlaylistError>;
+
     /// The saved queue at `path`, by entry: `None` for one that can't be played (a stream).
     ///
     /// # Errors
@@ -94,6 +129,32 @@ impl Playlists for PlaylistStore {
             self.append(path, tracks)
         } else {
             self.replace(path, tracks)
+        }
+    }
+
+    fn save_filters_new(&self, name: &str, filter: &str) -> Result<PathBuf, PlaylistError> {
+        PlaylistStore::save_filters_new(self, name, filter)
+    }
+
+    fn update_filters(
+        &self,
+        playlist: PlaylistId,
+        filter: &str,
+        append: bool,
+    ) -> Result<bool, PlaylistError> {
+        self.update_filters_file(&self.file(playlist)?, filter, append)
+    }
+
+    fn update_filters_file(
+        &self,
+        path: &Path,
+        filter: &str,
+        append: bool,
+    ) -> Result<bool, PlaylistError> {
+        if append {
+            self.append_filter(path, filter)
+        } else {
+            self.replace_filters(path, filter).map(|()| true)
         }
     }
 

@@ -16,7 +16,6 @@
 //! cursor on what was found.
 
 mod rows;
-mod save_dialog;
 mod sort_menu;
 #[cfg(test)]
 mod tests;
@@ -34,8 +33,8 @@ use sap_core::text::{count_noun, fmt_duration, fmt_total, width};
 
 pub use self::rows::QueueStyle;
 use self::rows::{Columns, Mark, QueueRow};
-use self::save_dialog::{SaveAnswer, SaveDialog};
 use self::sort_menu::SortMenu;
+use super::save_dialog::{SaveAnswer, SaveDialog, Saving};
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, QueueEdit, QueueSelect};
 use crate::keymap::{Action, KeyChord, KeyContext};
@@ -334,7 +333,7 @@ impl Component for QueueView {
                 Handled::Consumed
             }
             Action::SaveQueue => {
-                self.save = Some(SaveDialog::new(queue.len(), ctx));
+                self.save = Some(SaveDialog::new(Saving::Queue(queue.len()), ctx));
                 Handled::Consumed
             }
             Action::ExtendUp => select(QueueSelect::Extend(-1)),

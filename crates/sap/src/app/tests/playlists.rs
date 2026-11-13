@@ -414,3 +414,97 @@ fn appending_a_filter_playlist_says_how_many_were_added_then_what_was_skipped() 
         ["Rush: line 2 skipped: unknown field 'yeer' — did you mean 'year'?"]
     );
 }
+
+/// Types `text`, a key a character.
+fn type_text(harness: &mut AppHarness, text: &str) {
+    for c in text.chars() {
+        harness.event(AppEvent::Key(sap_ui::keymap::KeyChord::char(c)));
+    }
+}
+
+/// Filters the Library by `filter`, the panes focused after. The filter's `RememberFilter` is
+/// dropped.
+fn filter_library(harness: &mut AppHarness, filter: &str) {
+    harness.keys("1 tab");
+    type_text(harness, filter);
+    harness.keys("enter");
+    harness.library_commands();
+}
+
+#[test]
+fn w_in_the_library_saves_the_filter_as_a_new_filter_playlist_that_is_then_listed() {
+    let (mut harness, _music) = playlist_harness();
+    filter_library(&mut harness, "artist=Rush");
+    harness.keys("w");
+    type_text(&mut harness, "Rush");
+    harness.keys("enter");
+    let saved = harness.playlist_dir().join("Rush.flt");
+    assert_eq!(
+        fs::read_to_string(&saved).unwrap(),
+        format!("{}\nartist=Rush\n", sap_core::playlist::FILTERS_HEADER)
+    );
+    assert_eq!(
+        harness.toast(),
+        Some(("Saved the filter as Rush".to_owned(), false))
+    );
+    assert_eq!(serve(&mut harness), [LibraryCommand::AddPlaylists(saved)]);
+    harness.keys("3 down");
+    let screen = harness.snapshot(100, 16);
+    assert!(screen.contains("1 filter · 3 tracks"), "{screen}");
+}
+
+#[test]
+fn w_in_the_library_appends_a_filter_once_or_replaces_after_asking() {
+    let (mut harness, _music) = playlist_harness();
+    add_filters(&mut harness, "Rush", "title=YYZ\n");
+    let rush = harness.playlist_dir().join("Rush.flt");
+    filter_library(&mut harness, "artist=Rush");
+    harness.keys("w down enter");
+    let screen = harness.snapshot(100, 16);
+    assert!(
+        screen.contains("Append this filter as the 2nd"),
+        "only the filter playlist is offered: {screen}"
+    );
+    harness.keys("a");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "title=YYZ\nartist=Rush\n"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some(("Added the filter to Rush".to_owned(), false))
+    );
+
+    harness.keys("w down enter a");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        "title=YYZ\nartist=Rush\n"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some(("Rush already has that filter".to_owned(), false))
+    );
+
+    harness.keys("w down enter r");
+    assert_eq!(
+        fs::read_to_string(&rush).unwrap(),
+        format!("{}\nartist=Rush\n", sap_core::playlist::FILTERS_HEADER)
+    );
+    assert_eq!(
+        harness.toast(),
+        Some(("Saved the filter to Rush".to_owned(), false))
+    );
+}
+
+#[test]
+fn w_in_the_library_with_no_filter_says_so() {
+    let (mut harness, _music) = playlist_harness();
+    harness.keys("1 w");
+    assert_eq!(
+        harness.toast(),
+        Some((
+            "No filter to save: Tab to the filter bar and type one".to_owned(),
+            false
+        ))
+    );
+}

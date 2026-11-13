@@ -606,12 +606,13 @@ fn help_bars_show_the_bound_keys() {
     );
     assert_eq!(
         bar(&keymap, KeyContext::LibraryAlbums, short),
-        "⏎ play  a append  A prepend  i play next  Tab filter  / find  c reveal  v view  ? help"
+        "⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  c reveal  v view  \
+         ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::LibraryArtists, short),
-        "⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  c reveal  \
-         v view  ? help"
+        "⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  w save  \
+         c reveal  v view  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),

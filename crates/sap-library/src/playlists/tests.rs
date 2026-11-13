@@ -460,12 +460,28 @@ fn a_changed_playlist_is_read_again() {
 fn file_named_finds_what_a_new_playlist_would_be_saved_over() {
     let setup = Setup::new();
     let store = setup.relative();
-    assert_eq!(store.file_named("Running"), None, "no directory yet");
+    assert_eq!(
+        store.file_named("Running", PlaylistKind::M3u),
+        None,
+        "no directory yet"
+    );
     let old = setup.write("Old.m3u", "#EXTM3U\n");
     let new = setup.write("Running.m3u8", "#EXTM3U\n");
-    assert_eq!(store.file_named(" Running "), Some(new), "listed or not");
-    assert_eq!(store.file_named("Old"), Some(old), "either extension");
-    assert_eq!(store.file_named("a/b"), None, "not a name");
+    assert_eq!(
+        store.file_named(" Running ", PlaylistKind::M3u),
+        Some(new),
+        "listed or not"
+    );
+    assert_eq!(
+        store.file_named("Old", PlaylistKind::M3u),
+        Some(old),
+        "either extension"
+    );
+    assert_eq!(
+        store.file_named("a/b", PlaylistKind::M3u),
+        None,
+        "not a name"
+    );
 }
 
 const SEVENTIES: &str = "# sap filter playlist: one Library filter a line\n\
@@ -549,15 +565,16 @@ fn renaming_a_filter_playlist_keeps_flt_and_only_its_kind_takes_a_name() {
 }
 
 #[test]
-fn file_named_finds_only_m3u_files() {
+fn file_named_finds_only_files_of_the_kind_asked_for() {
     let setup = Setup::new();
-    setup.write("Rock.flt", SEVENTIES);
+    let rock = setup.write("Rock.flt", SEVENTIES);
     let store = setup.relative();
     assert_eq!(
-        store.file_named("Rock"),
+        store.file_named("Rock", PlaylistKind::M3u),
         None,
         "a queue saved as Rock is Rock.m3u8"
     );
+    assert_eq!(store.file_named("Rock", PlaylistKind::Filter), Some(rock));
 }
 
 /// A library of three rock albums and a pop one, added out of order:
@@ -800,4 +817,68 @@ fn an_m3us_entries_each_start_at_their_own_track() {
     assert_eq!(tracks.starts, [0, 1, 2]);
     assert!(tracks.tracks[1].is_none() && tracks.skipped.is_empty());
     assert_eq!(store.filters(id).unwrap(), []);
+}
+
+#[test]
+fn a_filter_is_saved_as_a_new_filter_playlist_beside_an_m3u_of_its_name() {
+    let setup = Setup::new();
+    let store = setup.relative();
+    let m3u = setup.write("Seventies.m3u8", "#EXTM3U\n");
+    let path = store
+        .save_filters_new(" Seventies ", " genre=rock year=1970..1979 ")
+        .unwrap();
+    assert_eq!(path, setup.dir().join("Seventies.flt"));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{}\ngenre=rock year=1970..1979\n", playlist::FILTERS_HEADER)
+    );
+    assert!(m3u.is_file());
+    assert!(matches!(
+        store.save_filters_new("Seventies", "artist=Rush"),
+        Err(PlaylistError::Exists(_))
+    ));
+    assert!(matches!(
+        store.save_filters_new("a/b", "artist=Rush"),
+        Err(PlaylistError::BadName(_))
+    ));
+}
+
+#[test]
+fn replacing_or_appending_a_filter_keeps_to_filter_playlists() {
+    let setup = Setup::new();
+    let store = setup.relative();
+    let path = setup.write("Seventies Rock.flt", SEVENTIES);
+    assert!(store.append_filter(&path, "album=\"dark side\"").unwrap());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{SEVENTIES}album=\"dark side\"\n"),
+        "the file's text kept"
+    );
+    assert!(
+        !store
+            .append_filter(&path, "  artist==\"Pink Floyd\" ")
+            .unwrap(),
+        "already there"
+    );
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{SEVENTIES}album=\"dark side\"\n"),
+        "unchanged"
+    );
+    store.replace_filters(&path, "artist=Rush").unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{}\nartist=Rush\n", playlist::FILTERS_HEADER)
+    );
+
+    let m3u = setup.write("Mix.m3u8", "#EXTM3U\n");
+    assert!(matches!(
+        store.append_filter(&m3u, "artist=Rush"),
+        Err(PlaylistError::NotFilters(_))
+    ));
+    assert!(matches!(
+        store.replace_filters(&m3u, "artist=Rush"),
+        Err(PlaylistError::NotFilters(_))
+    ));
+    assert_eq!(fs::read_to_string(&m3u).unwrap(), "#EXTM3U\n");
 }

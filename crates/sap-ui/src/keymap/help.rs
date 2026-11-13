@@ -66,8 +66,9 @@ const LIBRARY: &[Spec] = &[
     item(&[Action::QuickFind], "find", 4),
     // The artists pane only.
     item(&[Action::ToggleArtists], "artists", 3),
-    item(&[Action::Reveal], "reveal", 2),
-    item(&[Action::CycleView], "view", 1),
+    item(&[Action::SaveFilter], "save", 3),
+    item(&[Action::Reveal], "reveal", 1),
+    item(&[Action::CycleView], "view", 2),
     HELP,
 ];
 

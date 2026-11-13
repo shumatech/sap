@@ -1,0 +1,89 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+expression: "format!(\"named\\n{named}\\nupdating\\n{update}\")"
+---
+named
+│ Filter ▏genre=rock year=1970..1979                       5 artists · 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
+│┃ All artists          ┃│ All albums           ││▸ 1  Give Life Back to Music  ││
+│┃ 5 artis┏ Save filter as playlist ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓.1k     ││
+│┃▌Daft Pu┃ Filter  genre=rock year=1970..1979                         ┃Punk fe…││
+│┃▌1 album┃ Name ▏Seventies                                            ┃.1k     ││
+│┃ Led Zep┃ ────────────────────────────────────────────────────────── ┃        ││
+│┃ 2 album┃▌+ New filter playlist "Seventies"                          ┃        ││
+│┃ Pink Fl┃  Seventies Rock              4 filters   (replace / append)┃        ││
+│┃ 4 album┃                                                            ┃        ││
+│┃ Rush   ┃  ⏎ save   ↑↓ pick existing   Esc cancel                    ┃        ││
+│┃ 1 album┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛        ││
+│┃ The Who              ┃│                      ││                              ││
+│┃ 1 album · 2 tracks   ┃│                      ││                              ││
+│┃                      ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaa.................................................aaaaaaaaaaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
+│b.eeeeeeeeeee..........ba.eeeeeeeeee...........aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b.aaaaaaabcccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbfffbbbbba│
+│bbgggggggb.aaaaaaaa...................................................b........a│
+│bbhhhhhhhb.cccccc.....................................................baaa.....a│
+│b.eeeeeeeb.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b........a│
+│b.aaaaaaabbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiib........a│
+│b.eeeeeeeb..............................aaaaaaaaaaaaaaaaaaaaaaaaaaaaaab........a│
+│b.aaaaaaab............................................................b........a│
+│b.eeee...b............................................................b........a│
+│b.aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb........a│
+│b.eeeeeee..............ba......................aa..............................a│
+│b.aaaaaaaaaaaaaaaaaa...ba......................aa..............................a│
+│b......................ba......................aa..............................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
+d: bold, dim
+e: bold
+f: fg Cyan, dim
+g: fg Black, bg Cyan, bold
+h: fg Black, bg Cyan, dim
+i: fg Black, bg Cyan
+
+updating
+│ Filter ▏genre=rock year=1970..1979                       5 artists · 21 tracks │
+│┏ Artists ━━━━━━━━━━━━━┓┌ Albums ──────────────┐┌ Tracks ──────────────────────┐│
+│┃ All artists          ┃│ All albums           ││▸ 1  Give Life Back to Music  ││
+│┃ 5 artists · 21 tracks┃│ 1 album · 2 tracks ·…││     4:34 · FLAC/16·44.1k     ││
+│┃▌Daft Punk            ┃│▸Random Access Memori…││  8  Get Lucky — Daft Punk fe…││
+│┃▌1 album┏ Update "Seventies Rock"? ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓.1k     ││
+│┃ Led Zep┃                                                            ┃        ││
+│┃ 2 album┃  r    Replace its 4 filters with this one                  ┃        ││
+│┃ Pink Fl┃  a    Append this filter as the 5th                        ┃        ││
+│┃ 4 album┃  Esc  Cancel                                               ┃        ││
+│┃ Rush   ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛        ││
+│┃ 1 album · 2 tracks   ┃│                      ││                              ││
+│┃ The Who              ┃│                      ││                              ││
+│┃ 1 album · 2 tracks   ┃│                      ││                              ││
+│┃                      ┃│                      ││                              ││
+│┗━━━━━━━━━━━━━━━━ 1/5 ━┛└──────────────── 1/1 ─┘└─────────────────── 2 tracks ─┘│
+│aaaaaaaaa.................................................aaaaaaaaaaaaaaaaaaaaa.│
+│bcccccccccbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaa│
+│b.eeeeeeeeeee..........ba.eeeeeeeeee...........aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│b.aaaaaaaaaaaaaaaaaaaaaba.aaaaaaaaaaaaaaaaaaaaaaa.bbbbffffffffffffffffffffbbbbba│
+│bbggggggggghhhhhhhhhhhhbabcccccccccccccccccccccaa..a...........................a│
+│bbiiiiiiibccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaa.....a│
+│b.eeeeeeeb............................................................b........a│
+│b.aaaaaaab..c.........................................................b........a│
+│b.eeeeeeeb..c.........................................................b........a│
+│b.aaaaaaab..ccc.......................................................b........a│
+│b.eeee...bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb........a│
+│b.aaaaaaaaaaaaaaaaaa...ba......................aa..............................a│
+│b.eeeeeee..............ba......................aa..............................a│
+│b.aaaaaaaaaaaaaaaaaa...ba......................aa..............................a│
+│b......................ba......................aa..............................a│
+│bbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: dim
+b: fg Cyan
+c: fg Cyan, bold
+d: bold, dim
+e: bold
+f: fg Cyan, dim
+g: fg Black, bg Cyan, bold
+h: fg Black, bg Cyan
+i: fg Black, bg Cyan, dim

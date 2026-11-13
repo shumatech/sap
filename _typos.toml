@@ -13,6 +13,8 @@ caf = "caf"
 ded = "ded"
 # MPRIS's `Seeked` signal.
 seeked = "seeked"
+# The ordinal suffix, as in "2nd".
+nd = "nd"
 
 [default.extend-identifiers]
 # ID3v2 frame names (TPE1 = track artist, TPE2 = album artist).

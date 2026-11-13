@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use crate::filter::ParseError;
-use crate::model::{FilterEntry, PlaylistEntry, PlaylistId, PlaylistInfo, Track};
+use crate::model::{FilterEntry, PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind, Track};
 use crate::ports::LibraryError;
 
 /// What a playlist queues (DESIGN.md §3.8).
@@ -70,7 +70,8 @@ pub trait PlaylistRead {
     /// The playlist isn't listed, or its file or the library can't be read.
     fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError>;
 
-    /// The file already in the playlist directory that a new playlist called `name` would be
-    /// saved over (`<name>.m3u8`, or `<name>.m3u`), listed or not. Saving over it asks first.
-    fn file_named(&self, name: &str) -> Option<PathBuf>;
+    /// The file already in the playlist directory that a new playlist of `kind` called `name`
+    /// would be saved over (`<name>.m3u8` or `<name>.m3u`, or `<name>.flt`), listed or not.
+    /// Saving over it asks first.
+    fn file_named(&self, name: &str, kind: PlaylistKind) -> Option<PathBuf>;
 }

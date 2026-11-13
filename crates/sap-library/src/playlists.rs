@@ -71,6 +71,9 @@ pub enum PlaylistError {
     /// Tracks can't be saved to a filter playlist.
     #[error("tracks can't be saved to the filter playlist {0}")]
     NotM3u(String),
+    /// A filter can only be saved to a filter playlist.
+    #[error("a filter can't be saved to {0}, which isn't a filter playlist")]
+    NotFilters(String),
     /// The file system refused.
     #[error(transparent)]
     Io(#[from] io::Error),
@@ -205,6 +208,56 @@ impl PlaylistStore {
         self.write(path, &m3u)
     }
 
+    /// Saves `filter` as a new filter playlist called `name` in the playlist directory, creating
+    /// the directory if need be. An M3U of the same name doesn't stand in its way. Returns its
+    /// path.
+    ///
+    /// # Errors
+    ///
+    /// The name is taken by a filter playlist or can't be a file name, or the file can't be
+    /// written.
+    pub fn save_filters_new(&self, name: &str, filter: &str) -> Result<PathBuf, PlaylistError> {
+        let name = valid_name(name)?;
+        if self.named(name, PlaylistKind::Filter) {
+            return Err(PlaylistError::Exists(name.to_owned()));
+        }
+        let path = self.settings.dir.join(format!("{name}.flt"));
+        self.write_file(&path, playlist::write_filters([filter]).as_bytes())?;
+        Ok(path)
+    }
+
+    /// Replaces the filter playlist at `path` with `filter`, its only line.
+    ///
+    /// # Errors
+    ///
+    /// The file isn't a filter playlist's, or can't be written.
+    pub fn replace_filters(&self, path: &Path, filter: &str) -> Result<(), PlaylistError> {
+        refuse_tracks(path)?;
+        self.write_file(path, playlist::write_filters([filter]).as_bytes())
+    }
+
+    /// Adds `filter` to the end of the filter playlist at `path`, keeping its text as it was.
+    /// A filter it already has (the same text, spaces at the ends aside) isn't added again:
+    /// the answer is whether it was added.
+    ///
+    /// # Errors
+    ///
+    /// The file isn't a filter playlist's, or can't be read or written.
+    pub fn append_filter(&self, path: &Path, filter: &str) -> Result<bool, PlaylistError> {
+        refuse_tracks(path)?;
+        let bytes = fs::read(path)?;
+        let filter = filter.trim();
+        if playlist::read_filters(&bytes)
+            .lines
+            .iter()
+            .any(|line| line.text == filter)
+        {
+            return Ok(false);
+        }
+        self.write_file(path, &playlist::append_filter(&bytes, filter))?;
+        Ok(true)
+    }
+
     /// Renames the playlist at `path` to `name`, in its directory, keeping its extension.
     /// Returns its new path.
     ///
@@ -305,15 +358,21 @@ impl PlaylistStore {
     }
 
     fn write_styled(&self, path: &Path, m3u: &M3u, style: PathStyle) -> Result<(), PlaylistError> {
+        let text = playlist::write(m3u, parent(path), style);
+        self.write_file(path, text.as_bytes())
+    }
+
+    /// Writes `bytes` to the file at `path`, whole, through a temporary file renamed over it,
+    /// creating its folder if need be.
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<(), PlaylistError> {
         let dir = parent(path);
         fs::create_dir_all(dir)?;
-        let text = playlist::write(m3u, dir, style);
         let file_name = path.file_name().map_or_else(
             || "playlist".into(),
             |name| name.to_string_lossy().into_owned(),
         );
         let temporary = dir.join(format!(".{file_name}.tmp"));
-        fs::write(&temporary, text)?;
+        fs::write(&temporary, bytes)?;
         if let Err(error) = fs::rename(&temporary, path) {
             let _ = fs::remove_file(&temporary);
             return Err(error.into());
@@ -605,8 +664,8 @@ impl PlaylistRead for PlaylistStore {
             .collect())
     }
 
-    fn file_named(&self, name: &str) -> Option<PathBuf> {
-        self.file_in_dir(playlist::valid_name(name)?, PlaylistKind::M3u)
+    fn file_named(&self, name: &str, kind: PlaylistKind) -> Option<PathBuf> {
+        self.file_in_dir(playlist::valid_name(name)?, kind)
     }
 
     fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError> {
@@ -692,6 +751,14 @@ fn problem(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::NotFound => "not found".to_owned(),
         _ => error.to_string(),
+    }
+}
+
+/// Refuses to write a filter to the playlist at `path` unless it's a filter playlist.
+fn refuse_tracks(path: &Path) -> Result<(), PlaylistError> {
+    match PlaylistKind::of(path) {
+        Some(PlaylistKind::Filter) => Ok(()),
+        _ => Err(PlaylistError::NotFilters(stem(path))),
     }
 }
 

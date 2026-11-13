@@ -157,6 +157,8 @@ named! {
         Sort = "sort",
         /// Save the queue as a playlist.
         SaveQueue = "save_queue",
+        /// Save the Library's filter to a filter playlist.
+        SaveFilter = "save_filter",
         /// Undo the last queue edit.
         Undo = "undo",
 

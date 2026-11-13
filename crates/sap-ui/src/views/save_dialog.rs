@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The save dialog (DESIGN.md §3.7): `w` saves the queue as a new playlist, or into one that's
-//! listed, which asks first whether to replace its tracks or append to them.
+//! The save dialog: `w` in the Queue saves the queue as a new playlist, or into an M3U that's
+//! listed (DESIGN.md §3.7), and `w` in the Library saves the filter bar's filter to a new filter
+//! playlist, or into one that's listed (§3.8). Saving into one asks first whether to replace what
+//! it has or append to it.
 //!
 //! ```text
 //! ┏ Save queue as playlist ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
@@ -15,9 +17,12 @@
 //! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 //! ```
 //!
+//! Saving a filter shows it above the name (`Filter  genre=rock year=1970..1979`), and offers
+//! only filter playlists, as the queue's offers only M3Us.
+//!
 //! Typing narrows the playlists to those whose name holds the text. A new playlist goes in the
-//! playlist directory; if a file by its name is there already, listed or not, saving asks
-//! whether to replace it or append to it, as picking a listed one does.
+//! playlist directory; if a file of its kind by its name is there already, listed or not,
+//! saving asks whether to replace it or append to it, as picking a listed one does.
 
 use std::path::{Path, PathBuf};
 
@@ -47,12 +52,32 @@ const MAX_ROWS: u16 = 8;
 /// Columns for a playlist's name and the gap after it, before its count.
 const NAME_WIDTH: usize = 28;
 
-/// A playlist the queue can be saved into.
+/// What's being saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Saving {
+    /// The queue: how many tracks it has.
+    Queue(usize),
+    /// A Library filter, as typed.
+    Filter(String),
+}
+
+impl Saving {
+    /// The kind of playlist it's saved to.
+    const fn kind(&self) -> PlaylistKind {
+        match self {
+            Self::Queue(_) => PlaylistKind::M3u,
+            Self::Filter(_) => PlaylistKind::Filter,
+        }
+    }
+}
+
+/// A playlist it can be saved into.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Existing {
     id: PlaylistId,
     name: String,
-    tracks: usize,
+    /// Its tracks, or a filter playlist's filters.
+    count: usize,
     /// Whether its file is in the playlist directory, where a new playlist would go.
     in_dir: bool,
 }
@@ -90,27 +115,28 @@ pub(super) struct SaveDialog {
     note: Option<String>,
     /// What's being saved into, while asking whether to replace or append.
     update: Option<Update>,
-    /// How many tracks are queued.
-    queued: usize,
+    saving: Saving,
 }
 
 impl SaveDialog {
-    /// The dialog for a queue of `queued` tracks, offering the playlists listed in `ctx` that
-    /// can be written: M3Us with a file that could be read. A queue is tracks, not filters, so
-    /// filter playlists aren't offered.
-    pub(super) fn new(queued: usize, ctx: &ViewCtx<'_>) -> Self {
+    /// The dialog for `saving`, offering the playlists listed in `ctx` that it can be written
+    /// into: those of its kind with a file that could be read. A queue is tracks, not filters,
+    /// so it's offered M3Us only, and a filter filter playlists only.
+    pub(super) fn new(saving: Saving, ctx: &ViewCtx<'_>) -> Self {
+        let kind = saving.kind();
         let playlists: Vec<Existing> = ctx
             .playlists
             .list()
             .unwrap_or_default()
             .into_iter()
-            .filter(|info| {
-                info.kind == PlaylistKind::M3u && info.file.is_some() && info.problem.is_none()
-            })
+            .filter(|info| info.kind == kind && info.file.is_some() && info.problem.is_none())
             .map(|info: PlaylistInfo| Existing {
                 id: info.id,
                 name: info.name,
-                tracks: info.tracks,
+                count: match kind {
+                    PlaylistKind::M3u => info.tracks,
+                    PlaylistKind::Filter => info.filters,
+                },
                 in_dir: !info.elsewhere,
             })
             .collect();
@@ -121,7 +147,7 @@ impl SaveDialog {
             list: ListState::default(),
             note: None,
             update: None,
-            queued,
+            saving,
         };
         dialog.list.select(0, dialog.rows());
         dialog
@@ -129,11 +155,19 @@ impl SaveDialog {
 
     /// Its title.
     pub(super) fn title(&self) -> String {
-        match &self.update {
-            Some(Update::Listed(index)) => format!("Update \"{}\"?", self.playlists[*index].name),
-            Some(Update::File(path)) => format!("Update \"{}\"?", file_name(path)),
-            None => "Save queue as playlist".to_owned(),
+        match (&self.update, &self.saving) {
+            (Some(Update::Listed(index)), _) => {
+                format!("Update \"{}\"?", self.playlists[*index].name)
+            }
+            (Some(Update::File(path)), _) => format!("Update \"{}\"?", file_name(path)),
+            (None, Saving::Queue(_)) => "Save queue as playlist".to_owned(),
+            (None, Saving::Filter(_)) => "Save filter as playlist".to_owned(),
         }
+    }
+
+    /// What it saves.
+    pub(super) const fn saving(&self) -> &Saving {
+        &self.saving
     }
 
     /// Where its keys are looked up.
@@ -236,7 +270,7 @@ impl SaveDialog {
             self.update = Some(Update::Listed(index));
             return SaveAnswer::Open;
         }
-        if let Some(path) = ctx.playlists.file_named(name) {
+        if let Some(path) = ctx.playlists.file_named(name, self.saving.kind()) {
             self.update = Some(Update::File(path));
             return SaveAnswer::Open;
         }
@@ -254,41 +288,34 @@ impl SaveDialog {
             .unwrap_or(u16::MAX)
             .min(MAX_ROWS + 1);
         let note = u16::from(self.note.is_some());
-        // The name, a rule, the rows, a gap (or the note), then the keys.
-        let height = 2 + rows_shown + 1 + note + 1 + 2;
+        let filter = match &self.saving {
+            Saving::Filter(filter) => Some(filter.as_str()),
+            Saving::Queue(_) => None,
+        };
+        let top = u16::from(filter.is_some());
+        // The filter, the name, a rule, the rows, a gap (or the note), then the keys.
+        let height = top + 2 + rows_shown + 1 + note + 1 + 2;
         let outer = centered(area, MIN_INNER_WIDTH + 2, height);
         frame.render_widget(&OverlayFrame::new(&title, ctx.theme), outer);
         let inner = OverlayFrame::inner(outer);
-        if inner.height < 4 || inner.width < 4 {
+        if inner.height < 4 + top || inner.width < 4 {
             return;
         }
         let theme = ctx.theme;
-        let buf = frame.buffer_mut();
-        let label = "Name ▏";
-        buf.set_string(
-            inner.x + 1,
-            inner.y,
-            label,
-            theme.style(StyleKey::FilterPromptFocused),
-        );
-        let rule = "─".repeat(usize::from(inner.width.saturating_sub(2)));
-        buf.set_string(
-            inner.x + 1,
-            inner.y + 1,
-            rule,
-            theme.style(StyleKey::TextDim),
-        );
+        let name_y = inner.y + top;
+        render_head(frame.buffer_mut(), inner, filter, ctx);
         let list_area = Rect {
-            y: inner.y + 2,
-            height: rows_shown.min(inner.height - 2),
+            y: name_y + 2,
+            height: rows_shown.min(inner.height - 2 - top),
             ..inner
         };
         let name = self.name().to_owned();
-        let rows: Vec<SaveRow<'_>> = std::iter::once(SaveRow::New(&name))
+        let kind = self.saving.kind();
+        let rows: Vec<SaveRow<'_>> = std::iter::once(SaveRow::New(&name, kind))
             .chain(
                 self.shown
                     .iter()
-                    .map(|&index| SaveRow::Existing(&self.playlists[index])),
+                    .map(|&index| SaveRow::Existing(&self.playlists[index], kind)),
             )
             .collect();
         frame.render_stateful_widget(
@@ -327,12 +354,11 @@ impl SaveDialog {
             &keys,
             theme.style(StyleKey::Text),
         );
+        let label = u16::try_from(width(NAME_LABEL)).unwrap_or(0);
         let field = Rect {
-            x: inner.x + 1 + u16::try_from(width(label)).unwrap_or(0),
-            y: inner.y,
-            width: inner
-                .width
-                .saturating_sub(2 + u16::try_from(width(label)).unwrap_or(0)),
+            x: inner.x + 1 + label,
+            y: name_y,
+            width: inner.width.saturating_sub(2 + label),
             height: 1,
         };
         frame.render_widget(self.field.widget(theme, ""), field);
@@ -341,31 +367,48 @@ impl SaveDialog {
         }
     }
 
-    /// The question once a playlist is picked: replace its tracks, or append to them. A file
+    /// The question once a playlist is picked: replace what it has, or append to it. A file
     /// that isn't listed hasn't been read, so its count isn't known.
     fn render_update(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let Some(update) = &self.update else {
             return;
         };
         let key = |action| key_label_in(ctx, KeyContext::UpdatePlaylist, action);
-        let queued = count_noun(self.queued as u64, "queued track", "queued tracks");
-        let (replace, append) = match update {
-            Update::Listed(index) => {
-                let tracks = self.playlists[*index].tracks;
+        let listed = match update {
+            Update::Listed(index) => Some(self.playlists[*index].count),
+            Update::File(_) => None,
+        };
+        let (replace, append) = match (&self.saving, listed) {
+            (Saving::Queue(queued), Some(tracks)) => {
+                let what = count_noun(*queued as u64, "queued track", "queued tracks");
                 (
                     format!(
-                        "Replace its {} with the {queued}",
+                        "Replace its {} with the {what}",
                         count_noun(tracks as u64, "track", "tracks")
                     ),
                     format!(
-                        "Append the {queued} ({} total)",
-                        fmt_count((tracks + self.queued) as u64)
+                        "Append the {what} ({} total)",
+                        fmt_count((tracks + queued) as u64)
                     ),
                 )
             }
-            Update::File(_) => (
-                format!("Replace what's in it with the {queued}"),
-                format!("Append the {queued}"),
+            (Saving::Queue(queued), None) => {
+                let what = count_noun(*queued as u64, "queued track", "queued tracks");
+                (
+                    format!("Replace what's in it with the {what}"),
+                    format!("Append the {what}"),
+                )
+            }
+            (Saving::Filter(_), Some(filters)) => (
+                format!(
+                    "Replace its {} with this one",
+                    count_noun(filters as u64, "filter", "filters")
+                ),
+                format!("Append this filter as the {}", ordinal(filters + 1)),
+            ),
+            (Saving::Filter(_), None) => (
+                "Replace what's in it with this filter".to_owned(),
+                "Append this filter".to_owned(),
             ),
         };
         let entries = [
@@ -389,12 +432,45 @@ impl SaveDialog {
     }
 }
 
-/// A row of the dialog's list.
+/// The name field's label.
+const NAME_LABEL: &str = "Name ▏";
+
+/// The dialog's first lines in `inner`: the `filter` being saved, if it's one, then the name's
+/// label (the field is drawn over the rest of its line) and a rule.
+fn render_head(buf: &mut Buffer, inner: Rect, filter: Option<&str>, ctx: &ViewCtx<'_>) {
+    let theme = ctx.theme;
+    let x = inner.x + 1;
+    let mut y = inner.y;
+    if let Some(filter) = filter {
+        let label = "Filter  ";
+        buf.set_string(x, y, label, theme.style(StyleKey::TextDim));
+        let text_x = x + u16::try_from(width(label)).unwrap_or(0);
+        put(buf, inner, text_x, y, filter, theme.style(StyleKey::Text));
+        y += 1;
+    }
+    buf.set_string(x, y, NAME_LABEL, theme.style(StyleKey::FilterPromptFocused));
+    let rule = "─".repeat(usize::from(inner.width.saturating_sub(2)));
+    buf.set_string(x, y + 1, rule, theme.style(StyleKey::TextDim));
+}
+
+/// `5th`, `21st`: `number` as an ordinal.
+fn ordinal(number: usize) -> String {
+    let suffix = match (number % 10, number % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{}{suffix}", fmt_count(number as u64))
+}
+
+/// A row of the dialog's list, for a playlist of the kind given.
 enum SaveRow<'a> {
-    /// `+ New playlist "Road Trip"`.
-    New(&'a str),
+    /// `+ New playlist "Road Trip"`, or `+ New filter playlist "Seventies"`.
+    New(&'a str, PlaylistKind),
     /// A playlist to update.
-    Existing(&'a Existing),
+    Existing(&'a Existing, PlaylistKind),
 }
 
 impl ListRow for SaveRow<'_> {
@@ -405,11 +481,15 @@ impl ListRow for SaveRow<'_> {
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
         let theme = context.theme;
         match self {
-            Self::New(name) => {
+            Self::New(name, kind) => {
+                let new = match kind {
+                    PlaylistKind::M3u => "+ New playlist",
+                    PlaylistKind::Filter => "+ New filter playlist",
+                };
                 let text = if name.is_empty() {
-                    "+ New playlist".to_owned()
+                    new.to_owned()
                 } else {
-                    format!("+ New playlist \"{name}\"")
+                    format!("{new} \"{name}\"")
                 };
                 put(
                     buf,
@@ -420,14 +500,15 @@ impl ListRow for SaveRow<'_> {
                     theme.style(StyleKey::Text),
                 );
             }
-            Self::Existing(playlist) => {
+            Self::Existing(playlist, kind) => {
                 let name = ellipsize_end(&playlist.name, NAME_WIDTH - 1);
                 let x = area.x + 1;
                 put(buf, area, x, area.y, &name, theme.style(StyleKey::Text));
-                let count = format!(
-                    "{:>9}   (replace / append)",
-                    count_noun(playlist.tracks as u64, "track", "tracks")
-                );
+                let count = match kind {
+                    PlaylistKind::M3u => count_noun(playlist.count as u64, "track", "tracks"),
+                    PlaylistKind::Filter => count_noun(playlist.count as u64, "filter", "filters"),
+                };
+                let count = format!("{count:>9}   (replace / append)");
                 let count_x = x + u16::try_from(NAME_WIDTH).unwrap_or(0);
                 put(
                     buf,
@@ -456,4 +537,24 @@ fn put(buf: &mut Buffer, area: Rect, x: u16, y: u16, text: &str, style: Style) {
         return;
     }
     buf.set_stringn(x, y, ellipsize_end(text, room), room, style);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinals() {
+        let ordinals: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 103, 111, 1_001]
+            .into_iter()
+            .map(ordinal)
+            .collect();
+        assert_eq!(
+            ordinals,
+            [
+                "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "103rd",
+                "111th", "1,001st"
+            ]
+        );
+    }
 }
