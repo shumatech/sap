@@ -7,7 +7,7 @@ use std::time::Duration;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Position;
-use sap_core::model::{PlaylistId, TrackId};
+use sap_core::model::{PlaylistId, PlaylistKind, TrackId};
 
 use super::*;
 use crate::keymap::{Key, KeyChord};
@@ -63,11 +63,13 @@ static NEXT_ID: AtomicI64 = AtomicI64::new(1);
 fn info(name: &str, tracks: usize, minutes: u64, age: Duration, world: &World) -> PlaylistInfo {
     PlaylistInfo {
         id: PlaylistId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
+        kind: PlaylistKind::M3u,
         file: Some(PathBuf::from(format!(
             "/home/u/Music/Playlists/{name}.m3u8"
         ))),
         name: name.to_owned(),
         elsewhere: false,
+        filters: 0,
         tracks,
         missing: 0,
         duration: Duration::from_secs(minutes * 60),

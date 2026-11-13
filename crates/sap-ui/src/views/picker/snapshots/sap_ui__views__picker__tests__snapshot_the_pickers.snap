@@ -40,11 +40,11 @@ open playlist
 │┃ LOUD.M3U                                                                     ┃│
 │┃ party-mix.m3u                                                                ┃│
 │┃▌Road Trip Classics.m3u8                                                      ┃│
+│┃ Seventies Rock.flt                                                           ┃│
 │┃ workout.m3u                                                                  ┃│
 │┃                                                                              ┃│
 │┃                                                                              ┃│
-│┃                                                                              ┃│
-│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ *.m3u, *.m3u8 ━┛│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ *.m3u, *.m3u8, *.flt ━┛│
 │abbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a..............cccccccccccccccccccccccc........................................a│
 │a..............................................................................a│
@@ -63,15 +63,15 @@ c: dim
 d: fg Black, bg Cyan
 
 open playlist, minimal borders
-│ ~/Downloads                                                      *.m3u, *.m3u8 │
+│ ~/Downloads                                               *.m3u, *.m3u8, *.flt │
 │ ./           add every playlist in it                                          │
 │ ../                                                                            │
 │ Archive/                                                                       │
 │ LOUD.M3U                                                                       │
 │ party-mix.m3u                                                                  │
 │▌Road Trip Classics.m3u8                                                        │
+│ Seventies Rock.flt                                                             │
 │ workout.m3u                                                                    │
-│                                                                                │
 │                                                                                │
 │                                                                                │
 │                                                                                │

@@ -51,7 +51,7 @@ fn the_migrations_are_valid() {
 #[test]
 fn a_new_database_has_the_whole_schema() {
     let db = LibraryDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
     assert_eq!(db.path(), None);
     assert_eq!(
         tables(&db),
@@ -80,7 +80,7 @@ fn opening_again_keeps_the_data_and_the_version() {
         parents(&db);
     }
     let db = LibraryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
     let sources: i64 = db
         .conn()
         .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
@@ -212,6 +212,34 @@ fn opened_playlists_move_into_the_playlists_table() {
         .unwrap();
     assert_eq!(
         row,
-        ("file".to_owned(), "/home/u/party.m3u".to_owned(), None, 5)
+        ("m3u".to_owned(), "/home/u/party.m3u".to_owned(), None, 5)
+    );
+}
+
+#[test]
+fn file_playlists_become_m3u_playlists() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    migrations().to_version(&mut conn, 2).unwrap();
+    conn.execute(
+        "INSERT INTO playlists (kind, path, added_at) VALUES \
+         ('file', '/home/u/party.m3u', 5), ('other', NULL, 6)",
+        [],
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let mut statement = conn
+        .prepare("SELECT kind, path FROM playlists ORDER BY id")
+        .unwrap();
+    let rows: Vec<(String, Option<String>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("m3u".to_owned(), Some("/home/u/party.m3u".to_owned())),
+            ("other".to_owned(), None),
+        ]
     );
 }

@@ -10,14 +10,14 @@ use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
-use sap_core::model::{Locator, PlaylistId, SourceId, SourceStatus, Track, TrackId};
+use sap_core::model::{Locator, PlaylistId, PlaylistKind, SourceId, SourceStatus, Track, TrackId};
 use sap_core::ports::ChangeToken;
 use sap_core::text::fold;
 
 use crate::album::TrackAlbum;
 use crate::db::{DbError, LibraryDb, columns};
 use crate::dedup::{self, Touched};
-use crate::read::{PLAYLIST_FILE, TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, track_from_row};
+use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, credits, playlist_kind_text, track_from_row};
 
 /// How many filters the Library remembers.
 pub(crate) const FILTER_HISTORY_LIMIT: i64 = 100;
@@ -347,8 +347,9 @@ impl WriteConn<'_> {
         Ok(())
     }
 
-    /// Lists the playlist file at `path`, wherever it is. Adding it again changes nothing.
-    /// Returns its id, and whether it's new to the list.
+    /// Lists the playlist file at `path`, wherever it is, as the kind its extension names (an
+    /// M3U, unless it's a `.flt`). Adding it again changes nothing. Returns its id, and whether
+    /// it's new to the list.
     ///
     /// # Errors
     ///
@@ -359,10 +360,11 @@ impl WriteConn<'_> {
         at: SystemTime,
     ) -> Result<(PlaylistId, bool), DbError> {
         let text = columns::path_text(path)?;
+        let kind = PlaylistKind::of(path).unwrap_or_default();
         let inserted = self.tx.execute(
             "INSERT INTO playlists (kind, path, added_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT (path) DO NOTHING",
-            params![PLAYLIST_FILE, text, columns::time_ns(at)],
+            params![playlist_kind_text(kind), text, columns::time_ns(at)],
         )?;
         let id = self
             .tx

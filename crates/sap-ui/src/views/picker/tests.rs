@@ -45,6 +45,7 @@ impl Home {
             "Downloads/Road Trip Classics.m3u8",
             "Downloads/party-mix.m3u",
             "Downloads/workout.m3u",
+            "Downloads/Seventies Rock.flt",
             "Downloads/LOUD.M3U",
             "Downloads/song.flac",
             "Downloads/.hidden.m3u",
@@ -159,6 +160,7 @@ fn opening_a_playlist_lists_directories_then_playlists() {
             "LOUD.M3U",
             "party-mix.m3u",
             "Road Trip Classics.m3u8",
+            "Seventies Rock.flt",
             "workout.m3u"
         ]
     );

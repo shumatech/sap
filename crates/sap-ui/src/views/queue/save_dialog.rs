@@ -25,7 +25,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use sap_core::model::{PlaylistId, PlaylistInfo};
+use sap_core::model::{PlaylistId, PlaylistInfo, PlaylistKind};
 use sap_core::playlist::valid_name;
 use sap_core::text::{count_noun, ellipsize_end, fmt_count, fold, width};
 
@@ -96,14 +96,17 @@ pub(super) struct SaveDialog {
 
 impl SaveDialog {
     /// The dialog for a queue of `queued` tracks, offering the playlists listed in `ctx` that
-    /// can be written: those with a file that could be read.
+    /// can be written: M3Us with a file that could be read. A queue is tracks, not filters, so
+    /// filter playlists aren't offered.
     pub(super) fn new(queued: usize, ctx: &ViewCtx<'_>) -> Self {
         let playlists: Vec<Existing> = ctx
             .playlists
             .list()
             .unwrap_or_default()
             .into_iter()
-            .filter(|info| info.file.is_some() && info.problem.is_none())
+            .filter(|info| {
+                info.kind == PlaylistKind::M3u && info.file.is_some() && info.problem.is_none()
+            })
             .map(|info: PlaylistInfo| Existing {
                 id: info.id,
                 name: info.name,

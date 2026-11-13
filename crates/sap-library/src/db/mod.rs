@@ -20,6 +20,7 @@ pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("migrations/0001_initial.sql")),
         M::up(include_str!("migrations/0002_playlists.sql")),
+        M::up(include_str!("migrations/0003_playlist_kinds.sql")),
     ])
 }
 

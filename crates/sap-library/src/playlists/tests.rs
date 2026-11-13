@@ -160,7 +160,7 @@ fn a_kind_of_playlist_sap_does_not_know_is_listed_with_why() {
         .db()
         .conn()
         .execute(
-            "INSERT INTO playlists (kind, name, added_at) VALUES ('filter', 'Rush', 0)",
+            "INSERT INTO playlists (kind, name, added_at) VALUES ('smart', 'Rush', 0)",
             [],
         )
         .unwrap();
@@ -169,7 +169,7 @@ fn a_kind_of_playlist_sap_does_not_know_is_listed_with_why() {
     assert_eq!(names(&list), ["Rush"]);
     assert_eq!(
         list[0].problem.as_deref(),
-        Some("a kind of playlist sap doesn't know (filter)")
+        Some("a kind of playlist sap doesn't know (smart)")
     );
     assert!(store.entries(list[0].id).is_err());
     assert!(store.tracks(PlaylistId(99)).is_err(), "not listed");
@@ -447,4 +447,97 @@ fn file_named_finds_what_a_new_playlist_would_be_saved_over() {
     assert_eq!(store.file_named(" Running "), Some(new), "listed or not");
     assert_eq!(store.file_named("Old"), Some(old), "either extension");
     assert_eq!(store.file_named("a/b"), None, "not a name");
+}
+
+const SEVENTIES: &str = "# sap filter playlist: one Library filter a line\n\
+                         genre=rock year=1970..1979\n\
+                         \n\
+                         artist==\"Pink Floyd\"\n";
+
+#[test]
+fn a_filter_playlist_is_listed_with_its_filters_beside_an_m3u_of_its_name() {
+    let mut setup = Setup::new();
+    let (path, filters) = setup.playlist("Seventies Rock.flt", SEVENTIES);
+    let (_, m3u) = setup.playlist("Seventies Rock.m3u8", "/nowhere/a.mp3\n");
+    let gone = setup.list(&setup.dir().join("Gone.FLT"));
+    let store = setup.relative();
+    let list = store.list().unwrap();
+    assert_eq!(names(&list), ["Gone", "Seventies Rock", "Seventies Rock"]);
+    let [gone_info, filter_info, m3u_info] = &list[..] else {
+        panic!("{list:?}");
+    };
+    assert_eq!(
+        (gone_info.id, gone_info.kind, gone_info.problem.as_deref()),
+        (gone, PlaylistKind::Filter, Some("not found"))
+    );
+    assert_eq!(
+        (filter_info.id, filter_info.kind),
+        (filters, PlaylistKind::Filter)
+    );
+    assert_eq!(filter_info.file.as_deref(), Some(path.as_path()));
+    assert_eq!(
+        filter_info.filters, 2,
+        "comments and blank lines aren't filters"
+    );
+    assert_eq!(filter_info.tracks, 0, "not counted from the library yet");
+    assert!(filter_info.modified.is_some() && filter_info.problem.is_none());
+    assert_eq!((m3u_info.id, m3u_info.kind), (m3u, PlaylistKind::M3u));
+    assert_eq!((m3u_info.filters, m3u_info.tracks), (0, 1));
+
+    assert_eq!(store.entries(filters).unwrap(), []);
+    assert_eq!(store.tracks(filters).unwrap(), []);
+
+    fs::write(&path, format!("{SEVENTIES}album=\"dark side\"\n")).unwrap();
+    let list = store.list().unwrap();
+    assert_eq!(list[1].filters, 3, "a changed file is read again");
+}
+
+#[test]
+fn tracks_are_never_saved_to_a_filter_playlist() {
+    let mut setup = Setup::new();
+    let id = setup.add("Rush/01.flac", "Tom Sawyer", 276, false);
+    let (path, _) = setup.playlist("Seventies Rock.flt", SEVENTIES);
+    let store = setup.relative();
+    let tracks = setup
+        .library
+        .reader()
+        .tracks(&TrackSet::Tracks(vec![id]), &Browse::default())
+        .unwrap();
+    assert!(matches!(
+        store.replace(&path, &tracks),
+        Err(PlaylistError::NotM3u(name)) if name == "Seventies Rock"
+    ));
+    assert!(matches!(
+        store.append(&path, &tracks),
+        Err(PlaylistError::NotM3u(_))
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), SEVENTIES, "untouched");
+}
+
+#[test]
+fn renaming_a_filter_playlist_keeps_flt_and_only_its_kind_takes_a_name() {
+    let setup = Setup::new();
+    let mix = setup.write("Mix.flt", SEVENTIES);
+    let pop = setup.write("Pop.flt", SEVENTIES);
+    setup.write("Rock.m3u8", "#EXTM3U\n");
+    let store = setup.relative();
+    let rock = store.rename(&mix, "Rock").unwrap();
+    assert_eq!(rock, setup.dir().join("Rock.flt"), "beside Rock.m3u8");
+    assert!(rock.is_file() && setup.dir().join("Rock.m3u8").is_file());
+    assert!(matches!(
+        store.rename(&pop, "Rock"),
+        Err(PlaylistError::Exists(_))
+    ));
+}
+
+#[test]
+fn file_named_finds_only_m3u_files() {
+    let setup = Setup::new();
+    setup.write("Rock.flt", SEVENTIES);
+    let store = setup.relative();
+    assert_eq!(
+        store.file_named("Rock"),
+        None,
+        "a queue saved as Rock is Rock.m3u8"
+    );
 }

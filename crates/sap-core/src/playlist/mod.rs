@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The M3U playlist codec (C8, DESIGN.md §4.4).
+//! The playlist codecs: M3U (C8, DESIGN.md §4.4), and filter playlists (§3.8, [`read_filters`]).
 //!
 //! Reads `.m3u` and `.m3u8`: `#EXTINF` lines, comments, CRLF line endings, a byte-order mark,
 //! legacy Windows-1252 text, `\` separators, and relative, absolute and `file://` entries.
@@ -9,6 +9,7 @@
 //! here touches the file system.
 
 mod decode;
+mod filters;
 
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,10 @@ mod tests;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
+
+pub use filters::{
+    FILTERS_HEADER, FilterLine, FilterList, append_filter, read_filters, write_filters,
+};
 
 /// What a playlist entry points at.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

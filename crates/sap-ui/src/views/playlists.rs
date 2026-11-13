@@ -43,7 +43,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
-use sap_core::model::{PlaylistEntry, PlaylistId, PlaylistInfo};
+use sap_core::model::{PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind};
 use sap_core::playlist::valid_name;
 use sap_core::text::{
     count_noun, ellipsize_end, ellipsize_path, fmt_count, fmt_relative_time, fmt_total, width,
@@ -482,16 +482,18 @@ impl PlaylistsView {
     }
 
     /// The rename to ask for, if `name` can be one for `playlist`'s file at `path`: a file name
-    /// not taken by another playlist listed from the same folder. Otherwise the notice says why.
+    /// not taken by another playlist of its kind listed from the same folder (`Rock.m3u8` and
+    /// `Rock.flt` can both be there). Otherwise the notice says why.
     fn rename(&mut self, playlist: PlaylistId, path: &Path, name: &str) -> Option<Intent> {
         let Some(name) = valid_name(name) else {
             self.notice = Some(format!("\"{}\" can't be a playlist name", name.trim()));
             return None;
         };
+        let kind = PlaylistKind::of(path).unwrap_or_default();
         let extension = path
             .extension()
             .and_then(|extension| extension.to_str())
-            .unwrap_or("m3u8");
+            .unwrap_or(kind.extensions()[0]);
         let renamed = path.with_file_name(format!("{name}.{extension}"));
         if renamed == path {
             return None;
@@ -503,6 +505,7 @@ impl PlaylistsView {
             .is_some_and(|stem| stem.eq_ignore_ascii_case(name));
         let taken = self.infos().iter().any(|info| {
             info.id != playlist
+                && info.kind == kind
                 && info.file.as_deref().and_then(Path::parent) == path.parent()
                 && info.name == name
         });

@@ -645,3 +645,32 @@ fn playlists_are_added_from_a_file_or_a_folder_once_and_followed_and_removed() {
     assert_eq!(paths(), []);
     assert!(dir.join("b.m3u8").is_file(), "files stay");
 }
+
+#[test]
+fn a_folder_adds_both_kinds_of_playlist_each_as_its_kind() {
+    let harness = Harness::new();
+    let dir = harness.music.path().join("Playlists");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["Mix.m3u8", "Rock.FLT", "Rock.flt.bak"] {
+        fs::write(dir.join(name), "").unwrap();
+    }
+    harness.send(LibraryCommand::AddPlaylists(dir.clone()));
+    assert_eq!(
+        harness.until(|text| text.starts_with("playlists")),
+        ["changed", "playlists [1, 2] (2 new)"]
+    );
+    let rows: Vec<(String, Option<PathBuf>)> = ReadConn::open(&harness.db, Vec::new())
+        .unwrap()
+        .playlists()
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.kind, row.path))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("m3u".to_owned(), Some(dir.join("Mix.m3u8"))),
+            ("filter".to_owned(), Some(dir.join("Rock.FLT"))),
+        ]
+    );
+}

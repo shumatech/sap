@@ -29,6 +29,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
+use sap_core::model::PlaylistKind;
 use sap_core::text::{ellipsize_end, natural_cmp, width};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -59,9 +60,6 @@ pub enum PickerOutcome {
     /// `⏎` on this directory or file.
     Picked(PathBuf),
 }
-
-/// Playlist files' extensions, matched ignoring case.
-const PLAYLIST_EXTENSIONS: [&str; 2] = ["m3u", "m3u8"];
 
 /// Where the hint after `./` starts.
 const HINT_COLUMN: u16 = 13;
@@ -478,7 +476,7 @@ fn list(dir: &Path, purpose: PickerPurpose, hidden: bool) -> (Vec<Entry>, Option
             let is_dir = fs::metadata(&path).ok()?.is_dir();
             if is_dir {
                 Some(Entry::Dir { name, path })
-            } else if purpose == PickerPurpose::OpenPlaylist && is_playlist(&path) {
+            } else if purpose == PickerPurpose::OpenPlaylist && PlaylistKind::of(&path).is_some() {
                 Some(Entry::File { name, path })
             } else {
                 None
@@ -492,16 +490,6 @@ fn list(dir: &Path, purpose: PickerPurpose, hidden: bool) -> (Vec<Entry>, Option
     });
     entries.extend(found);
     (entries, None)
-}
-
-fn is_playlist(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            PLAYLIST_EXTENSIONS
-                .iter()
-                .any(|known| extension.eq_ignore_ascii_case(known))
-        })
 }
 
 /// An entry as a row.
@@ -650,7 +638,7 @@ impl Component for FilePickerView {
         let title = self.title();
         let status = match self.purpose {
             PickerPurpose::AddSource => "directories only",
-            PickerPurpose::OpenPlaylist => "*.m3u, *.m3u8",
+            PickerPurpose::OpenPlaylist => "*.m3u, *.m3u8, *.flt",
         };
         let status = self.find.count().unwrap_or_else(|| status.to_owned());
         let query = self.find.label().unwrap_or_default();

@@ -268,3 +268,123 @@ fn names_that_can_be_files() {
     assert_eq!(valid_name("   "), None);
     assert_eq!(valid_name("Mix\0"), None);
 }
+
+fn filters(list: &FilterList) -> Vec<(usize, &str)> {
+    list.lines
+        .iter()
+        .map(|line| (line.line, line.text.as_str()))
+        .collect()
+}
+
+#[test]
+fn filter_lines_skip_comments_and_blank_lines() {
+    let text = "# sap filter playlist\ngenre=rock year=1970..1979\n\n  artist==\"Pink Floyd\"  \n   # indented comment\nalbum=\"dark side\" -t=live\n";
+    assert_eq!(
+        filters(&read_filters(text.as_bytes())),
+        [
+            (2, "genre=rock year=1970..1979"),
+            (4, "artist==\"Pink Floyd\""),
+            (6, "album=\"dark side\" -t=live"),
+        ]
+    );
+}
+
+#[test]
+fn filter_lines_read_crlf_and_drop_a_bom() {
+    let bytes = b"\xEF\xBB\xBFgenre=rock\r\n# note\r\nyear>1970";
+    assert_eq!(
+        filters(&read_filters(bytes)),
+        [(1, "genre=rock"), (3, "year>1970")]
+    );
+}
+
+#[test]
+fn a_filter_line_that_isnt_utf8_is_read_as_windows_1252() {
+    assert_eq!(
+        filters(&read_filters(b"artist=Bj\xF6rk\n")),
+        [(1, "artist=Björk")]
+    );
+}
+
+#[test]
+fn a_new_filter_playlist_starts_with_the_header() {
+    let text = write_filters(["genre=rock", "  artist=Rush\nyear<1980 "]);
+    assert_eq!(
+        text,
+        format!("{FILTERS_HEADER}\ngenre=rock\nartist=Rush year<1980\n")
+    );
+    assert_eq!(
+        read_filters(write_filters([]).as_bytes()),
+        FilterList::default()
+    );
+}
+
+#[test]
+fn appending_a_filter_keeps_the_files_text() {
+    let text = "# mine\ngenre=rock\n\n# the end\n";
+    let appended = append_filter(text.as_bytes(), " year>1970 ");
+    assert_eq!(
+        String::from_utf8(appended).unwrap(),
+        format!("{text}year>1970\n")
+    );
+}
+
+#[test]
+fn an_appended_filter_ends_its_line_as_the_file_does() {
+    assert_eq!(append_filter(b"a=1", "b=2"), b"a=1\nb=2\n");
+    assert_eq!(
+        append_filter(b"a=1\r\nb=2", "c=3"),
+        b"a=1\r\nb=2\r\nc=3\r\n"
+    );
+    assert_eq!(append_filter(b"", "a=1"), b"a=1\n");
+    assert_eq!(
+        append_filter(b"\xEF\xBB\xBFa=1\n", "b=2"),
+        b"\xEF\xBB\xBFa=1\nb=2\n"
+    );
+}
+
+#[test]
+fn appending_to_a_file_that_isnt_utf8_writes_it_as_utf8() {
+    let appended = append_filter(b"artist=Bj\xF6rk\n", "genre=pop");
+    assert_eq!(
+        String::from_utf8(appended).unwrap(),
+        "artist=Björk\ngenre=pop\n"
+    );
+}
+
+/// A filter as typed: no line breaks, and not a comment once trimmed.
+fn filter_text() -> impl Strategy<Value = String> {
+    "[^\r\n]{0,30}".prop_filter("a filter", |text| {
+        let text = text.trim();
+        !text.is_empty() && !text.starts_with('#')
+    })
+}
+
+proptest! {
+    #[test]
+    fn writing_then_reading_filters_gives_them_back(
+        lines in prop::collection::vec(filter_text(), 0..8),
+    ) {
+        let text = write_filters(lines.iter().map(String::as_str));
+        let read: Vec<String> = read_filters(text.as_bytes())
+            .lines
+            .into_iter()
+            .map(|line| line.text)
+            .collect();
+        let trimmed: Vec<String> = lines.iter().map(|line| line.trim().to_owned()).collect();
+        prop_assert_eq!(read, trimmed);
+    }
+
+    #[test]
+    fn appending_then_reading_adds_one_filter(
+        lines in prop::collection::vec(filter_text(), 0..6),
+        added in filter_text(),
+    ) {
+        let text = write_filters(lines.iter().map(String::as_str));
+        let before = read_filters(text.as_bytes()).lines;
+        let after = read_filters(&append_filter(text.as_bytes(), &added)).lines;
+        prop_assert_eq!(&after[..before.len()], &before[..]);
+        prop_assert_eq!(after.len(), before.len() + 1);
+        prop_assert_eq!(after[before.len()].text.as_str(), added.trim());
+    }
+}

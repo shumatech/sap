@@ -7,7 +7,7 @@
 //! agree with the filter bar. The fields follow the entry styles in §3.6 and §3.9; `sap-library`'s
 //! `ReadConn` fills them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::audio::AudioProperties;
@@ -138,17 +138,57 @@ pub struct SourceRow {
     pub status: SourceStatus,
 }
 
+/// What a playlist is made of (DESIGN.md §3.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PlaylistKind {
+    /// An `.m3u` or `.m3u8` file of tracks.
+    #[default]
+    M3u,
+    /// An `.flt` file of Library filters, one a line.
+    Filter,
+}
+
+impl PlaylistKind {
+    /// The kind a playlist file is named as, by its extension in any case: `.m3u` and `.m3u8`
+    /// are M3U, `.flt` is a filter playlist. `None` for anything else.
+    #[must_use]
+    pub fn of(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?;
+        if extension.eq_ignore_ascii_case("m3u") || extension.eq_ignore_ascii_case("m3u8") {
+            Some(Self::M3u)
+        } else if extension.eq_ignore_ascii_case("flt") {
+            Some(Self::Filter)
+        } else {
+            None
+        }
+    }
+
+    /// The extensions a playlist of this kind is saved with, the one new files get first.
+    #[must_use]
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::M3u => &["m3u8", "m3u"],
+            Self::Filter => &["flt"],
+        }
+    }
+}
+
 /// A row in the Playlists view (DESIGN.md §3.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaylistInfo {
     /// Its row in the library.
     pub id: PlaylistId,
+    /// What it's made of.
+    pub kind: PlaylistKind,
     /// The name: a file's name without its extension.
     pub name: String,
     /// The playlist's file. Every v1 playlist has one; v2's saved filters won't.
     pub file: Option<PathBuf>,
     /// Whether its file is outside the playlist directory (`↗`).
     pub elsewhere: bool,
+    /// How many filters a filter playlist has: its lines that aren't blank or comments. Zero
+    /// for an M3U.
+    pub filters: usize,
     /// How many entries it has.
     pub tracks: usize,
     /// How many of them point at a file that isn't there, or at something sap can't play.
@@ -175,4 +215,20 @@ pub struct PlaylistEntry {
     pub duration: Option<Duration>,
     /// Whether the file isn't there, or isn't something sap can play.
     pub missing: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_playlists_kind_is_its_extension_in_any_case() {
+        let kind = |name: &str| PlaylistKind::of(Path::new(name));
+        assert_eq!(kind("/p/Mix.m3u"), Some(PlaylistKind::M3u));
+        assert_eq!(kind("/p/Mix.M3U8"), Some(PlaylistKind::M3u));
+        assert_eq!(kind("/p/Seventies Rock.flt"), Some(PlaylistKind::Filter));
+        assert_eq!(kind("/p/Seventies Rock.FLT"), Some(PlaylistKind::Filter));
+        assert_eq!(kind("/p/notes.txt"), None);
+        assert_eq!(kind("/p/flt"), None);
+    }
 }

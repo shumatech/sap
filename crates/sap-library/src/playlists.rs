@@ -3,8 +3,9 @@
 
 //! [`PlaylistStore`]: the playlists the library lists (DESIGN.md §3.8, C8).
 //!
-//! The library's `playlists` table says which playlists there are; in v1 each is an `.m3u` /
-//! `.m3u8` file, wherever it is, read and written through `sap_core::playlist`. Saving one in the
+//! The library's `playlists` table says which playlists there are. Each is a file, wherever it
+//! is: an `.m3u` / `.m3u8` of tracks, or an `.flt` of Library filters (a filter playlist), read
+//! and written through `sap_core::playlist`. Saving one in the
 //! playlist directory doesn't list it: the caller asks the library service
 //! (`LibraryCommand::AddPlaylist`). An entry
 //! in the library is its track, and with `playlists.upgrade` a hidden lower-quality copy (or a
@@ -28,13 +29,14 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use sap_core::model::{
-    AudioProperties, Codec, Locator, PlaylistEntry, PlaylistId, PlaylistInfo, Track, TrackId,
+    AudioProperties, Codec, Locator, PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind, Track,
+    TrackId,
 };
-use sap_core::playlist::{self, M3u, M3uEntry, PathStyle, Target};
+use sap_core::playlist::{self, FilterList, M3u, M3uEntry, PathStyle, Target};
 use sap_core::ports::{Browse, LibraryError, LibraryRead as _, PlaylistRead, TrackSet};
 use sap_core::text::{SortKey, natural_cmp};
 
-use crate::read::{PLAYLIST_FILE, PlaylistRow, ReadConn};
+use crate::read::{PlaylistRow, ReadConn, playlist_kind};
 use crate::tags::TagReader;
 
 /// Where playlists live and how they're written (`[playlists]`).
@@ -57,6 +59,9 @@ pub enum PlaylistError {
     /// The name can't be a file name: empty, or with a `/`, or hidden.
     #[error("{0:?} can't be a playlist name")]
     BadName(String),
+    /// Tracks can't be saved to a filter playlist.
+    #[error("tracks can't be saved to the filter playlist {0}")]
+    NotM3u(String),
     /// The file system refused.
     #[error(transparent)]
     Io(#[from] io::Error),
@@ -67,11 +72,14 @@ pub enum PlaylistError {
 
 /// A playlist file as read, with what its size and modified time were.
 #[derive(Debug)]
-struct Parsed {
+struct Parsed<T> {
     size: u64,
     modified: SystemTime,
-    m3u: Rc<M3u>,
+    content: Rc<T>,
 }
+
+/// Playlist files read, by path; each read again when its size or modified time changes.
+type Cache<T> = RefCell<HashMap<PathBuf, Parsed<T>>>;
 
 /// The library track each entry plays, and those tracks by id.
 type Resolved = (Vec<Option<TrackId>>, HashMap<TrackId, Track>);
@@ -92,8 +100,10 @@ pub struct PlaylistStore {
     library: ReadConn,
     settings: PlaylistSettings,
     tags: TagReader,
-    /// Each playlist read, by path; read again when its size or modified time changes.
-    read: RefCell<HashMap<PathBuf, Parsed>>,
+    /// Each M3U read.
+    read: Cache<M3u>,
+    /// Each filter playlist read.
+    filters: Cache<FilterList>,
 }
 
 impl PlaylistStore {
@@ -105,6 +115,7 @@ impl PlaylistStore {
             settings,
             tags: TagReader::new(),
             read: RefCell::new(HashMap::new()),
+            filters: RefCell::new(HashMap::new()),
         }
     }
 
@@ -122,7 +133,7 @@ impl PlaylistStore {
     /// The name is taken or can't be a file name, or the file can't be written.
     pub fn save_new(&self, name: &str, tracks: &[Track]) -> Result<PathBuf, PlaylistError> {
         let name = valid_name(name)?;
-        if self.named(name) {
+        if self.named(name, PlaylistKind::M3u) {
             return Err(PlaylistError::Exists(name.to_owned()));
         }
         let path = self.settings.dir.join(format!("{name}.m3u8"));
@@ -139,8 +150,9 @@ impl PlaylistStore {
     ///
     /// # Errors
     ///
-    /// The file can't be written.
+    /// The file is a filter playlist's, or can't be written.
     pub fn replace(&self, path: &Path, tracks: &[Track]) -> Result<(), PlaylistError> {
+        refuse_filters(path)?;
         self.write(
             path,
             &M3u {
@@ -154,8 +166,9 @@ impl PlaylistStore {
     ///
     /// # Errors
     ///
-    /// The file can't be read or written.
+    /// The file is a filter playlist's, or can't be read or written.
     pub fn append(&self, path: &Path, tracks: &[Track]) -> Result<(), PlaylistError> {
+        refuse_filters(path)?;
         let mut m3u = playlist::read(&fs::read(path)?, parent(path));
         m3u.entries.extend(tracks.iter().map(entry));
         self.write(path, &m3u)
@@ -169,16 +182,17 @@ impl PlaylistStore {
     /// The name is taken or can't be a file name, or the file can't be renamed.
     pub fn rename(&self, path: &Path, name: &str) -> Result<PathBuf, PlaylistError> {
         let name = valid_name(name)?;
+        let kind = PlaylistKind::of(path).unwrap_or_default();
         let extension = path
             .extension()
             .and_then(|extension| extension.to_str())
-            .unwrap_or("m3u8");
+            .unwrap_or(kind.extensions()[0]);
         let renamed = path.with_file_name(format!("{name}.{extension}"));
         if renamed == path {
             return Ok(renamed);
         }
         let taken = if parent(path) == self.settings.dir {
-            self.named(name)
+            self.named(name, kind)
         } else {
             renamed.exists()
         };
@@ -188,21 +202,29 @@ impl PlaylistStore {
             return Err(PlaylistError::Exists(name.to_owned()));
         }
         fs::rename(path, &renamed)?;
-        self.read.borrow_mut().remove(path);
+        self.forget(path);
         Ok(renamed)
     }
 
-    /// Whether the playlist directory has a playlist file called `name`.
-    fn named(&self, name: &str) -> bool {
-        self.file_in_dir(name).is_some()
+    /// Whether the playlist directory has a playlist file of `kind` called `name`. Playlists
+    /// of different kinds can share a name: `Rock.m3u8` and `Rock.flt`.
+    fn named(&self, name: &str, kind: PlaylistKind) -> bool {
+        self.file_in_dir(name, kind).is_some()
     }
 
-    /// The playlist directory's file called `name`, `.m3u8` or `.m3u`, if there is one.
-    fn file_in_dir(&self, name: &str) -> Option<PathBuf> {
-        ["m3u8", "m3u"]
+    /// The playlist directory's file of `kind` called `name` (`.m3u8` or `.m3u` for an M3U),
+    /// if there is one.
+    fn file_in_dir(&self, name: &str, kind: PlaylistKind) -> Option<PathBuf> {
+        kind.extensions()
             .iter()
             .map(|extension| self.settings.dir.join(format!("{name}.{extension}")))
             .find(|path| path.exists())
+    }
+
+    /// Drops what was read of the file at `path`, which has been written or moved.
+    fn forget(&self, path: &Path) {
+        self.read.borrow_mut().remove(path);
+        self.filters.borrow_mut().remove(path);
     }
 
     /// Writes `tracks` to the M3U file at `path`, whole, with paths written as `style` says:
@@ -264,31 +286,20 @@ impl PlaylistStore {
             let _ = fs::remove_file(&temporary);
             return Err(error.into());
         }
-        self.read.borrow_mut().remove(path);
+        self.forget(path);
         Ok(())
     }
 
-    /// The playlist at `path`, read again only if it changed.
+    /// The M3U at `path`, read again only if it changed, and when it last changed.
     fn parsed(&self, path: &Path) -> io::Result<(Rc<M3u>, SystemTime)> {
-        let metadata = fs::metadata(path)?;
-        let modified = metadata.modified()?;
-        let size = metadata.len();
-        if let Some(parsed) = self.read.borrow().get(path)
-            && parsed.size == size
-            && parsed.modified == modified
-        {
-            return Ok((Rc::clone(&parsed.m3u), modified));
-        }
-        let m3u = Rc::new(playlist::read(&fs::read(path)?, parent(path)));
-        self.read.borrow_mut().insert(
-            path.to_owned(),
-            Parsed {
-                size,
-                modified,
-                m3u: Rc::clone(&m3u),
-            },
-        );
-        Ok((m3u, modified))
+        cached(&self.read, path, |bytes| {
+            playlist::read(bytes, parent(path))
+        })
+    }
+
+    /// The filter playlist at `path`, read again only if it changed, and when it last changed.
+    fn parsed_filters(&self, path: &Path) -> io::Result<(Rc<FilterList>, SystemTime)> {
+        cached(&self.filters, path, playlist::read_filters)
     }
 
     /// The library tracks `m3u`'s entries play, by entry, and the tracks by id.
@@ -350,13 +361,24 @@ impl PlaylistStore {
     ///
     /// The library can't be read, or the playlist isn't listed or has no file.
     pub fn file(&self, playlist: PlaylistId) -> Result<PathBuf, LibraryError> {
+        self.listed(playlist).map(|(_, path)| path)
+    }
+
+    /// The kind and the file of `playlist`.
+    fn listed(&self, playlist: PlaylistId) -> Result<(PlaylistKind, PathBuf), LibraryError> {
         let row = self.library.playlist(playlist).map_err(LibraryError::new)?;
         match row {
             Some(PlaylistRow {
                 kind,
                 path: Some(path),
                 ..
-            }) if kind == PLAYLIST_FILE => Ok(path),
+            }) => match playlist_kind(&kind) {
+                Some(kind) => Ok((kind, path)),
+                None => Err(LibraryError::new(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!("a kind of playlist sap doesn't know ({kind})"),
+                ))),
+            },
             _ => Err(LibraryError::new(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("no playlist {playlist}"),
@@ -368,33 +390,41 @@ impl PlaylistStore {
     fn info(&self, row: PlaylistRow) -> PlaylistInfo {
         let mut info = PlaylistInfo {
             id: row.id,
+            kind: PlaylistKind::default(),
             name: row.name.unwrap_or_default(),
             file: None,
             elsewhere: false,
+            filters: 0,
             tracks: 0,
             missing: 0,
             duration: Duration::ZERO,
             modified: None,
             problem: None,
         };
-        let path = match row.path {
-            Some(path) if row.kind == PLAYLIST_FILE => path,
-            _ => {
-                info.problem = Some(format!(
-                    "a kind of playlist sap doesn't know ({})",
-                    row.kind
-                ));
-                return info;
-            }
+        let (Some(kind), Some(path)) = (playlist_kind(&row.kind), row.path) else {
+            info.problem = Some(format!(
+                "a kind of playlist sap doesn't know ({})",
+                row.kind
+            ));
+            return info;
         };
+        info.kind = kind;
         info.name = stem(&path);
         info.elsewhere = parent(&path) != self.settings.dir;
+        if kind == PlaylistKind::Filter {
+            match self.parsed_filters(&path) {
+                Ok((filters, modified)) => {
+                    info.filters = filters.lines.len();
+                    info.modified = Some(modified);
+                }
+                Err(error) => info.problem = Some(problem(&error)),
+            }
+            info.file = Some(path);
+            return info;
+        }
         let entries = self
             .parsed(&path)
-            .map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound => "not found".to_owned(),
-                _ => error.to_string(),
-            })
+            .map_err(|error| problem(&error))
             .and_then(|(_, modified)| {
                 info.modified = Some(modified);
                 self.file_entries(&path).map_err(|error| error.to_string())
@@ -450,16 +480,24 @@ impl PlaylistRead for PlaylistStore {
         Ok(list)
     }
 
+    // A filter playlist's entries and tracks come from the library (DESIGN.md §3.8), which
+    // isn't read for them yet: it has none.
     fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError> {
-        self.file_entries(&self.file(playlist)?)
+        match self.listed(playlist)? {
+            (PlaylistKind::M3u, path) => self.file_entries(&path),
+            (PlaylistKind::Filter, _) => Ok(Vec::new()),
+        }
     }
 
     fn file_named(&self, name: &str) -> Option<PathBuf> {
-        self.file_in_dir(playlist::valid_name(name)?)
+        self.file_in_dir(playlist::valid_name(name)?, PlaylistKind::M3u)
     }
 
     fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {
-        self.read_tracks(&self.file(playlist)?)
+        match self.listed(playlist)? {
+            (PlaylistKind::M3u, path) => self.read_tracks(&path),
+            (PlaylistKind::Filter, _) => Ok(Vec::new()),
+        }
     }
 }
 
@@ -478,12 +516,57 @@ fn entry(track: &Track) -> M3uEntry {
     }
 }
 
+/// The file at `path`, read and parsed with `parse` unless `cache` has it as it is now, and
+/// when it last changed.
+fn cached<T>(
+    cache: &Cache<T>,
+    path: &Path,
+    parse: impl FnOnce(&[u8]) -> T,
+) -> io::Result<(Rc<T>, SystemTime)> {
+    let metadata = fs::metadata(path)?;
+    let modified = metadata.modified()?;
+    let size = metadata.len();
+    if let Some(parsed) = cache.borrow().get(path)
+        && parsed.size == size
+        && parsed.modified == modified
+    {
+        return Ok((Rc::clone(&parsed.content), modified));
+    }
+    let content = Rc::new(parse(&fs::read(path)?));
+    cache.borrow_mut().insert(
+        path.to_owned(),
+        Parsed {
+            size,
+            modified,
+            content: Rc::clone(&content),
+        },
+    );
+    Ok((content, modified))
+}
+
+/// Why a playlist's file couldn't be read, as its row says it.
+fn problem(error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::NotFound => "not found".to_owned(),
+        _ => error.to_string(),
+    }
+}
+
+/// Refuses to write tracks to the filter playlist at `path`.
+fn refuse_filters(path: &Path) -> Result<(), PlaylistError> {
+    match PlaylistKind::of(path) {
+        Some(PlaylistKind::Filter) => Err(PlaylistError::NotM3u(stem(path))),
+        _ => Ok(()),
+    }
+}
+
 /// `name`, trimmed, if it can be a playlist's file name.
 fn valid_name(name: &str) -> Result<&str, PlaylistError> {
     playlist::valid_name(name).ok_or_else(|| PlaylistError::BadName(name.to_owned()))
 }
 
-/// The playlist files (`.m3u`, `.m3u8`) in `dir` and its subfolders, in natural order by path.
+/// The playlist files (`.m3u`, `.m3u8`, `.flt`) in `dir` and its subfolders, in natural order
+/// by path.
 /// Hidden entries are skipped, and links to folders aren't followed, so a loop can't trap it. A
 /// folder that can't be read is skipped.
 #[must_use]
@@ -508,22 +591,13 @@ pub fn playlist_files(dir: &Path) -> Vec<PathBuf> {
             let path = entry.path();
             if kind.is_dir() {
                 pending.push(path);
-            } else if is_playlist(&path) && path.is_file() {
+            } else if PlaylistKind::of(&path).is_some() && path.is_file() {
                 found.push(path);
             }
         }
     }
     found.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
     found
-}
-
-/// Whether `path` is named as a playlist file: `.m3u` or `.m3u8`, in any case.
-fn is_playlist(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("m3u") || extension.eq_ignore_ascii_case("m3u8")
-        })
 }
 
 /// A playlist's name: its file name without the extension.

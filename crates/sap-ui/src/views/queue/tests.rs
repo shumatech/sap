@@ -465,9 +465,11 @@ fn with_playlists() -> World {
         };
         sap_core::model::PlaylistInfo {
             id: PlaylistId(id),
+            kind: sap_core::model::PlaylistKind::M3u,
             name: name.to_owned(),
             file: Some(format!("{folder}/{name}.m3u8").into()),
             elsewhere,
+            filters: 0,
             tracks,
             missing: 0,
             duration: Duration::ZERO,
@@ -477,12 +479,17 @@ fn with_playlists() -> World {
     };
     let mut lost = playlist(4, "Road Trip Lost", 0, false);
     lost.problem = Some("not found".to_owned());
+    let mut filters = playlist(6, "Road Trip Rock", 0, false);
+    filters.kind = sap_core::model::PlaylistKind::Filter;
+    filters.file = Some("/home/u/Music/Playlists/Road Trip Rock.flt".into());
+    filters.filters = 2;
     world.playlists.playlists = vec![
         (playlist(1, "Road Trip Classics", 38, false), Vec::new()),
         (playlist(2, "Road Trip 2019", 22, false), Vec::new()),
         (playlist(3, "Road Trip", 5, true), Vec::new()),
         (playlist(5, "Running", 61, false), Vec::new()),
         (lost, Vec::new()),
+        (filters, Vec::new()),
     ];
     world
 }
@@ -529,6 +536,16 @@ fn w_saves_the_queue_as_a_new_playlist() {
     act(&mut view, &world, Action::SaveQueue);
     act(&mut view, &world, Action::Back);
     assert_eq!(view.save_dialog(), None, "Esc cancels");
+}
+
+#[test]
+fn the_save_dialog_offers_no_filter_playlists() {
+    let world = with_playlists();
+    let mut view = QueueView::new();
+    act(&mut view, &world, Action::SaveQueue);
+    let opened = draw(&mut view, &world, 80, 30);
+    assert!(opened.contains("Road Trip Classics"), "{opened}");
+    assert!(!opened.contains("Road Trip Rock"), "{opened}");
 }
 
 #[test]

@@ -16,7 +16,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Row, params_from_i
 use sap_core::dedup::normalize;
 use sap_core::model::{
     AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, Locator, MusicBrainzIds, PlaylistId,
-    ReplayGain, SourceId, SourceRow, Track, TrackId, TrackRow,
+    PlaylistKind, ReplayGain, SourceId, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
     ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
@@ -474,7 +474,7 @@ impl Fetched {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PlaylistRow {
     pub(crate) id: PlaylistId,
-    /// What it's made of: [`PLAYLIST_FILE`], the only kind v1 knows.
+    /// What it's made of: [`PLAYLIST_M3U`] or [`PLAYLIST_FILTER`] (see [`playlist_kind`]).
     pub(crate) kind: String,
     /// Its file, for a playlist made of one.
     pub(crate) path: Option<PathBuf>,
@@ -483,7 +483,27 @@ pub(crate) struct PlaylistRow {
 }
 
 /// The kind of playlist that's an M3U file.
-pub(crate) const PLAYLIST_FILE: &str = "file";
+pub(crate) const PLAYLIST_M3U: &str = "m3u";
+
+/// The kind of playlist that's a `.flt` file of filters.
+pub(crate) const PLAYLIST_FILTER: &str = "filter";
+
+/// The kind a row's `kind` names, if sap knows it.
+pub(crate) fn playlist_kind(kind: &str) -> Option<PlaylistKind> {
+    match kind {
+        PLAYLIST_M3U => Some(PlaylistKind::M3u),
+        PLAYLIST_FILTER => Some(PlaylistKind::Filter),
+        _ => None,
+    }
+}
+
+/// The `kind` a row of that kind has.
+pub(crate) fn playlist_kind_text(kind: PlaylistKind) -> &'static str {
+    match kind {
+        PlaylistKind::M3u => PLAYLIST_M3U,
+        PlaylistKind::Filter => PLAYLIST_FILTER,
+    }
+}
 
 fn playlist_row(row: &Row<'_>) -> rusqlite::Result<PlaylistRow> {
     Ok(PlaylistRow {
