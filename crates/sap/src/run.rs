@@ -217,6 +217,7 @@ fn playlist_settings(config: &Config, dir: &std::path::Path) -> PlaylistSettings
             config::PlaylistPaths::Absolute => PathStyle::Absolute,
         },
         upgrade: config.playlists.upgrade,
+        all_copies: config.library.duplicates == config::Duplicates::All,
     }
 }
 

@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime};
 use super::audio::AudioProperties;
 use super::ids::{AlbumId, ArtistId, PlaylistId, SourceId, TrackId};
 use super::track::Locator;
+use crate::filter::ParseError;
 
 /// Which artwork to show.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -189,16 +190,28 @@ pub struct PlaylistInfo {
     /// How many filters a filter playlist has: its lines that aren't blank or comments. Zero
     /// for an M3U.
     pub filters: usize,
-    /// How many entries it has.
+    /// How many tracks it has: an M3U's entries, or what a filter playlist's lines match in the
+    /// library now.
     pub tracks: usize,
     /// How many of them point at a file that isn't there, or at something sap can't play.
     pub missing: usize,
-    /// The total length of the entries whose length is known.
+    /// The total length of the tracks whose length is known.
     pub duration: Duration,
     /// When the file was last changed.
     pub modified: Option<SystemTime>,
     /// Why it couldn't be read (`not found` when its file is gone).
     pub problem: Option<String>,
+}
+
+/// One filter of a filter playlist, as its preview shows it (DESIGN.md §3.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterEntry {
+    /// Its line in the file, counting from 1.
+    pub line: usize,
+    /// The filter as written.
+    pub text: String,
+    /// How many tracks it adds after the lines above it, or why it doesn't parse.
+    pub adds: Result<usize, ParseError>,
 }
 
 /// One entry of a playlist, as its preview shows it.

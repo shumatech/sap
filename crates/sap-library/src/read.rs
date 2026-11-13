@@ -53,6 +53,18 @@ impl ReadConn {
         Ok(Self { conn, articles })
     }
 
+    /// A number that changes whenever another connection commits a change to the library, for
+    /// knowing when what was worked out from it is out of date.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub(crate) fn data_version(&self) -> Result<i64, DbError> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+
     /// The key a name sorts by: its sort tag, or the name without a leading article.
     fn sort_key<'a>(&self, name: &'a str, sort_name: Option<&'a str>) -> &'a str {
         sort_name.unwrap_or_else(|| without_article(name, &self.articles))

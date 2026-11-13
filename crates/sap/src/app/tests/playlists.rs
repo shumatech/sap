@@ -323,3 +323,20 @@ fn saving_over_a_file_that_is_not_listed_asks_then_lists_it() {
     );
     assert_eq!(serve(&mut harness), [LibraryCommand::AddPlaylists(old)]);
 }
+
+#[test]
+fn enter_on_a_filter_playlist_queues_what_its_lines_match_each_once() {
+    let (mut harness, _music) = playlist_harness();
+    let rush = harness.playlist_dir().join("Rush.flt");
+    fs::write(&rush, "title=YYZ\nartist=Rush\n").unwrap();
+    let write = harness.library().write();
+    write.add_playlist_file(&rush, SystemTime::now()).unwrap();
+    write.commit().unwrap();
+    harness.keys("3 down enter");
+    assert_eq!(
+        titles(&harness),
+        ["YYZ", "Tom Sawyer", "Red Barchetta"],
+        "YYZ from the first line isn't queued again by the second"
+    );
+    assert_eq!(told(&harness)[0], "load 03 YYZ");
+}

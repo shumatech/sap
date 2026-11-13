@@ -10,12 +10,12 @@ use std::time::{Duration, Instant, SystemTime};
 
 use sap_core::filter::TermKind;
 use sap_core::model::{
-    AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, Locator,
-    PlaylistEntry, PlaylistId, PlaylistInfo, SourceRow, Track, TrackId, TrackRow,
+    AlbumId, AlbumRow, ArtistId, ArtistRow, AudioProperties, BitrateMode, Codec, FilterEntry,
+    Locator, PlaylistEntry, PlaylistId, PlaylistInfo, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, PlaylistRead, Totals,
-    TrackSet,
+    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, PlaylistRead,
+    PlaylistTracks, Totals, TrackSet,
 };
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
@@ -526,8 +526,12 @@ impl PlaylistRead for FakePlaylists {
         self.find(playlist).map(<[PlaylistEntry]>::to_vec)
     }
 
-    fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {
-        Ok(self
+    fn filters(&self, playlist: PlaylistId) -> Result<Vec<FilterEntry>, LibraryError> {
+        self.find(playlist).map(|_| Vec::new())
+    }
+
+    fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError> {
+        let tracks: Vec<Option<Track>> = self
             .find(playlist)?
             .iter()
             .map(|entry| {
@@ -541,7 +545,12 @@ impl PlaylistRead for FakePlaylists {
                 track.duration = entry.duration;
                 Some(track)
             })
-            .collect())
+            .collect();
+        Ok(PlaylistTracks {
+            starts: (0..tracks.len()).collect(),
+            tracks,
+            skipped: Vec::new(),
+        })
     }
 }
 

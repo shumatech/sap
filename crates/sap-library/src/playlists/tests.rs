@@ -47,12 +47,26 @@ impl Setup {
                 dir: self.dir(),
                 paths,
                 upgrade,
+                all_copies: false,
             },
         )
     }
 
     fn relative(&self) -> PlaylistStore {
         self.store(true, PathStyle::Relative)
+    }
+
+    /// A store whose filter playlists match every copy (`library.duplicates = "all"`).
+    fn all_copies(&self) -> PlaylistStore {
+        PlaylistStore::new(
+            self.library.reader(),
+            PlaylistSettings {
+                dir: self.dir(),
+                paths: PathStyle::Relative,
+                upgrade: true,
+                all_copies: true,
+            },
+        )
     }
 
     /// An empty file at `relative`: enough for a library track that's there.
@@ -255,13 +269,16 @@ fn an_alternate_plays_the_preferred_copy_when_upgrading() {
 
     let upgrading = setup.relative();
     assert_eq!(upgrading.entries(id).unwrap()[0].track, Some(best));
-    let tracks = upgrading.tracks(id).unwrap();
+    let tracks = upgrading.tracks(id).unwrap().tracks;
     assert_eq!(tracks[0].as_ref().unwrap().locator, Locator::File(lossless));
 
     let as_written = setup.store(false, PathStyle::Relative);
     assert_eq!(as_written.entries(id).unwrap()[0].track, Some(hidden));
     assert_eq!(
-        as_written.tracks(id).unwrap()[0].as_ref().unwrap().locator,
+        as_written.tracks(id).unwrap().tracks[0]
+            .as_ref()
+            .unwrap()
+            .locator,
         Locator::File(lossy)
     );
 }
@@ -287,7 +304,7 @@ fn files_outside_the_library_are_read_and_gone_ones_are_kept() {
     );
     assert_eq!((entries[0].track, entries[0].missing), (None, false));
 
-    let tracks = store.tracks(id).unwrap();
+    let tracks = store.tracks(id).unwrap().tracks;
     assert!(tracks[2].is_none(), "the stream can't be queued");
     let tracks: Vec<Track> = tracks.into_iter().flatten().collect();
     let read = TagReader::new().read(&outside).unwrap();
@@ -329,6 +346,7 @@ fn saving_writes_extended_m3u_and_reads_back() {
     let ids: Vec<_> = store
         .tracks(id)
         .unwrap()
+        .tracks
         .iter()
         .flatten()
         .map(|t| t.id)
@@ -391,6 +409,7 @@ fn replace_and_append_keep_the_file_and_its_old_entries_as_asked() {
     let ids: Vec<_> = store
         .tracks(id)
         .unwrap()
+        .tracks
         .iter()
         .flatten()
         .map(|t| t.id)
@@ -479,13 +498,12 @@ fn a_filter_playlist_is_listed_with_its_filters_beside_an_m3u_of_its_name() {
         filter_info.filters, 2,
         "comments and blank lines aren't filters"
     );
-    assert_eq!(filter_info.tracks, 0, "not counted from the library yet");
+    assert_eq!(filter_info.tracks, 0, "nothing in the library matches");
     assert!(filter_info.modified.is_some() && filter_info.problem.is_none());
     assert_eq!((m3u_info.id, m3u_info.kind), (m3u, PlaylistKind::M3u));
     assert_eq!((m3u_info.filters, m3u_info.tracks), (0, 1));
 
     assert_eq!(store.entries(filters).unwrap(), []);
-    assert_eq!(store.tracks(filters).unwrap(), []);
 
     fs::write(&path, format!("{SEVENTIES}album=\"dark side\"\n")).unwrap();
     let list = store.list().unwrap();
@@ -540,4 +558,238 @@ fn file_named_finds_only_m3u_files() {
         None,
         "a queue saved as Rock is Rock.m3u8"
     );
+}
+
+/// A library of three rock albums and a pop one, added out of order:
+/// *Moving Pictures* (Rush, 1981), *2112* (Rush, 1976), *Animals* (Pink Floyd, 1977, two discs),
+/// and *Arrival* (ABBA, 1976).
+fn rock_library(setup: &mut Setup) {
+    let source = setup.source;
+    let album = |setup: &Setup, artist: &str, album: &str, year: i32, genre: &str| {
+        let (artist, album, genre) = (artist.to_owned(), album.to_owned(), genre.to_owned());
+        let root = setup.path(&format!("{artist}/{album}"));
+        move |disc: u32, number: u32, title: &str| {
+            let path = root.join(format!("{disc}-{number:02} {title}.flac"));
+            track(path.to_str().unwrap())
+                .artist(&artist)
+                .album(&album)
+                .title(title)
+                .genre(&genre)
+                .year(year)
+                .disc(disc)
+                .number(number)
+                .seconds(100)
+                .into()
+        }
+    };
+    let rush = album(setup, "Rush", "Moving Pictures", 1981, "Rock");
+    setup.library.add_album(
+        source,
+        &[rush(1, 2, "Red Barchetta"), rush(1, 1, "Tom Sawyer")],
+    );
+    let rush = album(setup, "Rush", "2112", 1976, "Rock");
+    setup.library.add_album(source, &[rush(1, 1, "2112")]);
+    let floyd = album(setup, "Pink Floyd", "Animals", 1977, "Rock");
+    setup.library.add_album(
+        source,
+        &[
+            floyd(2, 1, "Sheep"),
+            floyd(1, 1, "Pigs on the Wing"),
+            floyd(1, 2, "Dogs"),
+        ],
+    );
+    let abba = album(setup, "ABBA", "Arrival", 1976, "Pop");
+    setup
+        .library
+        .add_album(source, &[abba(1, 1, "Dancing Queen")]);
+}
+
+fn titles(tracks: &PlaylistTracks) -> Vec<&str> {
+    tracks
+        .tracks
+        .iter()
+        .map(|track| track.as_ref().unwrap().title.as_deref().unwrap())
+        .collect()
+}
+
+fn adds(entries: &[FilterEntry]) -> Vec<Result<usize, String>> {
+    entries
+        .iter()
+        .map(|entry| entry.adds.clone().map_err(|error| error.to_string()))
+        .collect()
+}
+
+#[test]
+fn a_filter_line_queues_what_all_artists_shows_in_its_order() {
+    let mut setup = Setup::new();
+    rock_library(&mut setup);
+    let (_, id) = setup.playlist("Rock.flt", "genre=rock\n");
+    let tracks = setup.relative().tracks(id).unwrap();
+    assert_eq!(
+        titles(&tracks),
+        [
+            "2112",
+            "Pigs on the Wing",
+            "Dogs",
+            "Sheep",
+            "Tom Sawyer",
+            "Red Barchetta",
+        ],
+        "album year, then album, disc and track"
+    );
+    assert_eq!(tracks.starts, [0]);
+    assert_eq!(tracks.skipped, []);
+}
+
+#[test]
+fn each_line_adds_the_tracks_the_lines_above_it_didnt() {
+    let mut setup = Setup::new();
+    rock_library(&mut setup);
+    let (_, id) = setup.playlist(
+        "Mix.flt",
+        "# mine\nartist=Rush\ngenre=rock\n\ngenre=jazz\nartist=abba\n",
+    );
+    let store = setup.relative();
+    let tracks = store.tracks(id).unwrap();
+    assert_eq!(
+        titles(&tracks),
+        [
+            "2112",
+            "Tom Sawyer",
+            "Red Barchetta",
+            "Pigs on the Wing",
+            "Dogs",
+            "Sheep",
+            "Dancing Queen",
+        ],
+        "the Rush tracks genre=rock also matches come once, where artist=Rush put them"
+    );
+    assert_eq!(
+        tracks.starts,
+        [0, 3, 6, 6],
+        "a line that adds none starts at the next"
+    );
+    let filters = store.filters(id).unwrap();
+    assert_eq!(adds(&filters), [Ok(3), Ok(3), Ok(0), Ok(1)]);
+    let lines: Vec<(usize, &str)> = filters
+        .iter()
+        .map(|entry| (entry.line, entry.text.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (2, "artist=Rush"),
+            (3, "genre=rock"),
+            (5, "genre=jazz"),
+            (6, "artist=abba")
+        ]
+    );
+    let info = &store.list().unwrap()[0];
+    assert_eq!(
+        (info.filters, info.tracks, info.duration),
+        (4, 7, Duration::from_secs(700))
+    );
+}
+
+#[test]
+fn a_line_that_doesnt_parse_is_skipped_and_reported_and_the_rest_kept() {
+    let mut setup = Setup::new();
+    rock_library(&mut setup);
+    let (_, id) = setup.playlist("Seventies.flt", "artist=abba\nyeer>1970\nartist=2112\n");
+    let store = setup.relative();
+    let tracks = store.tracks(id).unwrap();
+    assert_eq!(titles(&tracks), ["Dancing Queen"]);
+    assert_eq!(tracks.starts, [0, 1, 1]);
+    let skipped: Vec<(usize, String)> = tracks
+        .skipped
+        .iter()
+        .map(|skipped| (skipped.line, skipped.error.to_string()))
+        .collect();
+    assert_eq!(
+        skipped,
+        [(2, "unknown field 'yeer' — did you mean 'year'?".to_owned())]
+    );
+    let filters = store.filters(id).unwrap();
+    assert_eq!(filters[1].adds, Err(tracks.skipped[0].error.clone()));
+    assert_eq!(adds(&filters)[2], Ok(0), "artist=2112 matches no artist");
+    assert_eq!(store.list().unwrap()[0].tracks, 1);
+}
+
+#[test]
+fn a_line_matches_preferred_copies_or_every_copy_as_the_library_shows_them() {
+    let mut setup = Setup::new();
+    let (lossless, lossy) = (setup.file("flac/Dogs.flac"), setup.file("mp3/Dogs.mp3"));
+    let source = setup.source;
+    let best = setup
+        .library
+        .add(source, copy(&lossless, flac()).genre("Rock"));
+    let hidden = setup.library.add(source, copy(&lossy, mp3()).genre("Rock"));
+    let (_, id) = setup.playlist("Rock.flt", "genre=rock\n");
+    let ids = |store: &PlaylistStore| -> Vec<Option<TrackId>> {
+        store
+            .tracks(id)
+            .unwrap()
+            .tracks
+            .iter()
+            .map(|track| track.as_ref().unwrap().id)
+            .collect()
+    };
+    assert_eq!(ids(&setup.relative()), [Some(best)]);
+    assert_eq!(ids(&setup.all_copies()), [Some(best), Some(hidden)]);
+}
+
+#[test]
+fn the_counts_follow_the_library_and_the_file() {
+    let mut setup = Setup::new();
+    rock_library(&mut setup);
+    let (path, _) = setup.playlist("Rush.flt", "artist=Rush\n");
+    let store = setup.relative();
+    assert_eq!(store.list().unwrap()[0].tracks, 3);
+    assert_eq!(store.list().unwrap()[0].tracks, 3, "nothing changed");
+
+    let source = setup.source;
+    let added = setup.path("Rush/Signals/1-01 Subdivisions.flac");
+    setup.library.add(
+        source,
+        track(added.to_str().unwrap())
+            .artist("Rush")
+            .album("Signals")
+            .title("Subdivisions"),
+    );
+    assert_eq!(store.list().unwrap()[0].tracks, 4, "the library changed");
+
+    fs::write(&path, "artist=Rush\nartist=Pink Floyd\n").unwrap();
+    let list = store.list().unwrap();
+    assert_eq!(
+        (list[0].filters, list[0].tracks),
+        (2, 7),
+        "the file changed"
+    );
+}
+
+#[test]
+fn a_filter_playlist_that_matches_nothing_queues_nothing() {
+    let mut setup = Setup::new();
+    rock_library(&mut setup);
+    let (_, id) = setup.playlist("Jazz.flt", "genre=jazz\n");
+    let (_, empty) = setup.playlist("Empty.flt", "# nothing yet\n");
+    let store = setup.relative();
+    let tracks = store.tracks(id).unwrap();
+    assert_eq!((tracks.tracks.len(), tracks.starts), (0, vec![0]));
+    assert_eq!(store.tracks(empty).unwrap(), PlaylistTracks::default());
+    assert_eq!(store.filters(empty).unwrap(), []);
+}
+
+#[test]
+fn an_m3us_entries_each_start_at_their_own_track() {
+    let mut setup = Setup::new();
+    let (_, id) = setup.playlist(
+        "Mix.m3u8",
+        "/nowhere/a.mp3\nhttp://radio/x\n/nowhere/b.mp3\n",
+    );
+    let store = setup.relative();
+    let tracks = store.tracks(id).unwrap();
+    assert_eq!(tracks.starts, [0, 1, 2]);
+    assert!(tracks.tracks[1].is_none() && tracks.skipped.is_empty());
+    assert_eq!(store.filters(id).unwrap(), []);
 }

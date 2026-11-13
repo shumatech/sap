@@ -165,6 +165,7 @@ impl AppHarness {
                 dir: playlists.path().to_owned(),
                 paths: PathStyle::Absolute,
                 upgrade: config.playlists.upgrade,
+                all_copies: config.library.duplicates == crate::config::Duplicates::All,
             },
         );
         let services = Services {

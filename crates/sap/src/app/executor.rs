@@ -101,6 +101,14 @@ impl ExecutorOptions {
     }
 }
 
+/// A playlist added to the queue.
+struct Enqueued {
+    /// The entries added, each with its index in the playlist's tracks.
+    added: Vec<(usize, EntryId)>,
+    /// Where the tracks of the preview's entry asked for start, if one was.
+    from: Option<usize>,
+}
+
 /// Intents to state changes and service commands.
 pub struct IntentExecutor {
     player: Arc<dyn Player>,
@@ -181,26 +189,35 @@ impl IntentExecutor {
         Ok(entries.into_iter().zip(ids).collect())
     }
 
-    /// Adds `playlist`, read from `playlists`, to the queue at `at`. The answer is the entries
-    /// added, each with the index in the playlist of the entry it came from.
+    /// Adds `playlist`, read from `playlists`, to the queue at `at`, saying where the tracks of
+    /// its preview's entry `from` start.
     fn enqueue_playlist(
         &mut self,
         playlist: PlaylistId,
         at: Where,
+        from: Option<usize>,
         playlists: &dyn PlaylistRead,
         state: &mut AppState,
-    ) -> Result<Vec<(usize, EntryId)>, LibraryError> {
-        let (indices, tracks): (Vec<usize>, Vec<Track>) = playlists
-            .tracks(playlist)?
+    ) -> Result<Enqueued, LibraryError> {
+        let read = playlists.tracks(playlist)?;
+        let from = from.map(|entry| read.starts.get(entry).copied().unwrap_or(read.tracks.len()));
+        let (indices, tracks): (Vec<usize>, Vec<Track>) = read
+            .tracks
             .into_iter()
             .enumerate()
             .filter_map(|(index, track)| Some((index, track?)))
             .unzip();
         if tracks.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Enqueued {
+                added: Vec::new(),
+                from,
+            });
         }
         let entries = self.add(tracks, at, state);
-        Ok(indices.into_iter().zip(entries).collect())
+        Ok(Enqueued {
+            added: indices.into_iter().zip(entries).collect(),
+            from,
+        })
     }
 
     /// Adds `tracks` to the queue at `at`, undoably.
@@ -352,8 +369,8 @@ impl IntentExecutor {
             }
             _ => return,
         };
-        match self.enqueue_playlist(playlist, at, playlists, state) {
-            Ok(added) if play => {
+        match self.enqueue_playlist(playlist, at, from, playlists, state) {
+            Ok(Enqueued { added, from }) if play => {
                 // The entry asked for, or the next that could be queued.
                 let start = added
                     .iter()
@@ -363,7 +380,7 @@ impl IntentExecutor {
                     self.play(entry, state);
                 }
             }
-            Ok(added) => {
+            Ok(Enqueued { added, .. }) => {
                 if !added.is_empty() {
                     state.toasts.info(added_text(added.len(), at));
                 }

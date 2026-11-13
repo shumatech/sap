@@ -6,11 +6,36 @@
 
 use std::path::PathBuf;
 
-use crate::model::{PlaylistEntry, PlaylistId, PlaylistInfo, Track};
+use crate::filter::ParseError;
+use crate::model::{FilterEntry, PlaylistEntry, PlaylistId, PlaylistInfo, Track};
 use crate::ports::LibraryError;
 
-/// The playlists the library lists, each kept by its id. In v1 each is an M3U file, wherever it
-/// is; v2's saved filters will work out their tracks from the library instead.
+/// What a playlist queues (DESIGN.md §3.8).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlaylistTracks {
+    /// The tracks, in order. An M3U has one per entry: a local file is a track even when it's
+    /// gone, and is marked missing when it's played (A19), and an entry that isn't a local file
+    /// (a stream) is `None`. A filter playlist's are what its lines match, each once.
+    pub tracks: Vec<Option<Track>>,
+    /// For each entry of the preview (an M3U's entry, a filter playlist's line), where its
+    /// tracks start in `tracks`. A line that adds none starts where the next one does, which
+    /// is `tracks.len()` after the last.
+    pub starts: Vec<usize>,
+    /// A filter playlist's lines that don't parse, which add nothing.
+    pub skipped: Vec<SkippedLine>,
+}
+
+/// A filter playlist's line that was skipped because it doesn't parse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedLine {
+    /// Its line in the file, counting from 1.
+    pub line: usize,
+    /// Why.
+    pub error: ParseError,
+}
+
+/// The playlists the library lists, each kept by its id: M3U files, and filter playlists, whose
+/// tracks are worked out from the library.
 pub trait PlaylistRead {
     /// Every playlist, in natural order by name. One that can't be read is listed with its
     /// [`PlaylistInfo::problem`].
@@ -20,22 +45,28 @@ pub trait PlaylistRead {
     /// The library, which lists the playlists, can't be read.
     fn list(&self) -> Result<Vec<PlaylistInfo>, LibraryError>;
 
-    /// The entries of `playlist`, for its preview.
+    /// The entries of an M3U `playlist`, for its preview; none for a filter playlist (see
+    /// [`filters`](Self::filters)).
     ///
     /// # Errors
     ///
     /// The playlist isn't listed, or its file or the library can't be read.
     fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError>;
 
-    /// The tracks to queue for `playlist`: one per entry, in the order of
-    /// [`entries`](Self::entries), so an entry's index finds its track. A local file is a track
-    /// even when it's gone, and is marked missing when it's played (A19); an entry that isn't a
-    /// local file (a stream) is `None`.
+    /// The filters of a filter `playlist`, for its preview, each with the tracks it adds; none
+    /// for an M3U.
     ///
     /// # Errors
     ///
     /// The playlist isn't listed, or its file or the library can't be read.
-    fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError>;
+    fn filters(&self, playlist: PlaylistId) -> Result<Vec<FilterEntry>, LibraryError>;
+
+    /// The tracks to queue for `playlist`, and where each entry of its preview starts in them.
+    ///
+    /// # Errors
+    ///
+    /// The playlist isn't listed, or its file or the library can't be read.
+    fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError>;
 
     /// The file already in the playlist directory that a new playlist called `name` would be
     /// saved over (`<name>.m3u8`, or `<name>.m3u`), listed or not. Saving over it asks first.

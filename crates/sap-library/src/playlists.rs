@@ -5,7 +5,9 @@
 //!
 //! The library's `playlists` table says which playlists there are. Each is a file, wherever it
 //! is: an `.m3u` / `.m3u8` of tracks, or an `.flt` of Library filters (a filter playlist), read
-//! and written through `sap_core::playlist`. Saving one in the
+//! and written through `sap_core::playlist`. A filter playlist's tracks are what its lines match
+//! in the library, each kept the first time a line finds it, worked out again when the file or
+//! the library changes. Saving one in the
 //! playlist directory doesn't list it: the caller asks the library service
 //! (`LibraryCommand::AddPlaylist`). An entry
 //! in the library is its track, and with `playlists.upgrade` a hidden lower-quality copy (or a
@@ -21,19 +23,23 @@
 mod tests;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+use sap_core::filter::{self, ParseError};
 use sap_core::model::{
-    AudioProperties, Codec, Locator, PlaylistEntry, PlaylistId, PlaylistInfo, PlaylistKind, Track,
-    TrackId,
+    AudioProperties, Codec, FilterEntry, Locator, PlaylistEntry, PlaylistId, PlaylistInfo,
+    PlaylistKind, Track, TrackId,
 };
 use sap_core::playlist::{self, FilterList, M3u, M3uEntry, PathStyle, Target};
-use sap_core::ports::{Browse, LibraryError, LibraryRead as _, PlaylistRead, TrackSet};
+use sap_core::ports::{
+    ArtistScope, Browse, LibraryError, LibraryRead as _, PlaylistRead, PlaylistTracks, SkippedLine,
+    TrackSet,
+};
 use sap_core::text::{SortKey, natural_cmp};
 
 use crate::read::{PlaylistRow, ReadConn, playlist_kind};
@@ -48,6 +54,9 @@ pub struct PlaylistSettings {
     pub paths: PathStyle,
     /// Whether an entry that's a hidden copy plays the preferred copy (`playlists.upgrade`).
     pub upgrade: bool,
+    /// Whether a filter playlist's lines match every copy of a duplicate track rather than only
+    /// the preferred one, as the Library shows them (`library.duplicates = "all"`).
+    pub all_copies: bool,
 }
 
 /// Why a playlist couldn't be written.
@@ -70,12 +79,31 @@ pub enum PlaylistError {
     Library(#[from] LibraryError),
 }
 
-/// A playlist file as read, with what its size and modified time were.
-#[derive(Debug)]
-struct Parsed<T> {
+/// A file's size and modified time, which say whether it has changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
     size: u64,
     modified: SystemTime,
+}
+
+/// A playlist file as read, and when.
+#[derive(Debug)]
+struct Parsed<T> {
+    stamp: FileStamp,
     content: Rc<T>,
+}
+
+/// What a filter playlist's lines matched, as of its file's stamp and the library's
+/// `data_version`.
+#[derive(Debug)]
+struct Matched {
+    stamp: (FileStamp, i64),
+    /// Each track once, in the order the lines found them.
+    tracks: Vec<Track>,
+    /// Where each line's tracks start in `tracks`.
+    starts: Vec<usize>,
+    /// How many tracks each line adds, or why it doesn't parse.
+    adds: Vec<Result<usize, ParseError>>,
 }
 
 /// Playlist files read, by path; each read again when its size or modified time changes.
@@ -104,6 +132,8 @@ pub struct PlaylistStore {
     read: Cache<M3u>,
     /// Each filter playlist read.
     filters: Cache<FilterList>,
+    /// What each filter playlist read matched.
+    matched: RefCell<HashMap<PathBuf, Rc<Matched>>>,
 }
 
 impl PlaylistStore {
@@ -116,6 +146,7 @@ impl PlaylistStore {
             tags: TagReader::new(),
             read: RefCell::new(HashMap::new()),
             filters: RefCell::new(HashMap::new()),
+            matched: RefCell::new(HashMap::new()),
         }
     }
 
@@ -225,6 +256,7 @@ impl PlaylistStore {
     fn forget(&self, path: &Path) {
         self.read.borrow_mut().remove(path);
         self.filters.borrow_mut().remove(path);
+        self.matched.borrow_mut().remove(path);
     }
 
     /// Writes `tracks` to the M3U file at `path`, whole, with paths written as `style` says:
@@ -295,11 +327,68 @@ impl PlaylistStore {
         cached(&self.read, path, |bytes| {
             playlist::read(bytes, parent(path))
         })
+        .map(|(m3u, stamp)| (m3u, stamp.modified))
     }
 
-    /// The filter playlist at `path`, read again only if it changed, and when it last changed.
-    fn parsed_filters(&self, path: &Path) -> io::Result<(Rc<FilterList>, SystemTime)> {
+    /// The filter playlist at `path`, read again only if it changed, and its stamp.
+    fn parsed_filters(&self, path: &Path) -> io::Result<(Rc<FilterList>, FileStamp)> {
         cached(&self.filters, path, playlist::read_filters)
+    }
+
+    /// The filter playlist at `path`, its lines with what they match in the library, worked
+    /// out again only if the file or the library changed.
+    fn matched(&self, path: &Path) -> Result<(Rc<FilterList>, Rc<Matched>), LibraryError> {
+        let (filters, file) = self.parsed_filters(path).map_err(LibraryError::new)?;
+        let version = self.library.data_version().map_err(LibraryError::new)?;
+        let stamp = (file, version);
+        if let Some(matched) = self.matched.borrow().get(path)
+            && matched.stamp == stamp
+        {
+            return Ok((filters, Rc::clone(matched)));
+        }
+        let matched = Rc::new(self.run(&filters, stamp)?);
+        self.matched
+            .borrow_mut()
+            .insert(path.to_owned(), Rc::clone(&matched));
+        Ok((filters, matched))
+    }
+
+    /// Runs each of `filters`' lines against the library: the tracks *All artists* shows under
+    /// that filter, in its order (album year → album → disc → track), each kept the first
+    /// time a line finds it. A line that doesn't parse adds nothing.
+    fn run(&self, filters: &FilterList, stamp: (FileStamp, i64)) -> Result<Matched, LibraryError> {
+        let mut seen = HashSet::new();
+        let mut matched = Matched {
+            stamp,
+            tracks: Vec::new(),
+            starts: Vec::with_capacity(filters.lines.len()),
+            adds: Vec::with_capacity(filters.lines.len()),
+        };
+        for line in &filters.lines {
+            let before = matched.tracks.len();
+            matched.starts.push(before);
+            let query = match filter::parse(&line.text) {
+                Ok(query) => query,
+                Err(error) => {
+                    matched.adds.push(Err(error));
+                    continue;
+                }
+            };
+            let browse = Browse {
+                all_copies: self.settings.all_copies,
+                filter: query,
+            };
+            let found = self
+                .library
+                .tracks(&TrackSet::AllAlbums(ArtistScope::All), &browse)?;
+            matched.tracks.extend(
+                found
+                    .into_iter()
+                    .filter(|track| track.id.is_none_or(|id| seen.insert(id))),
+            );
+            matched.adds.push(Ok(matched.tracks.len() - before));
+        }
+        Ok(matched)
     }
 
     /// The library tracks `m3u`'s entries play, by entry, and the tracks by id.
@@ -413,9 +502,20 @@ impl PlaylistStore {
         info.elsewhere = parent(&path) != self.settings.dir;
         if kind == PlaylistKind::Filter {
             match self.parsed_filters(&path) {
-                Ok((filters, modified)) => {
+                Ok((filters, file)) => {
                     info.filters = filters.lines.len();
-                    info.modified = Some(modified);
+                    info.modified = Some(file.modified);
+                    match self.matched(&path) {
+                        Ok((_, matched)) => {
+                            info.tracks = matched.tracks.len();
+                            info.duration = matched
+                                .tracks
+                                .iter()
+                                .filter_map(|track| track.duration)
+                                .sum();
+                        }
+                        Err(error) => info.problem = Some(error.to_string()),
+                    }
                 }
                 Err(error) => info.problem = Some(problem(&error)),
             }
@@ -480,8 +580,6 @@ impl PlaylistRead for PlaylistStore {
         Ok(list)
     }
 
-    // A filter playlist's entries and tracks come from the library (DESIGN.md §3.8), which
-    // isn't read for them yet: it has none.
     fn entries(&self, playlist: PlaylistId) -> Result<Vec<PlaylistEntry>, LibraryError> {
         match self.listed(playlist)? {
             (PlaylistKind::M3u, path) => self.file_entries(&path),
@@ -489,15 +587,58 @@ impl PlaylistRead for PlaylistStore {
         }
     }
 
+    fn filters(&self, playlist: PlaylistId) -> Result<Vec<FilterEntry>, LibraryError> {
+        let path = match self.listed(playlist)? {
+            (PlaylistKind::M3u, _) => return Ok(Vec::new()),
+            (PlaylistKind::Filter, path) => path,
+        };
+        let (filters, matched) = self.matched(&path)?;
+        Ok(filters
+            .lines
+            .iter()
+            .zip(&matched.adds)
+            .map(|(line, adds)| FilterEntry {
+                line: line.line,
+                text: line.text.clone(),
+                adds: adds.clone(),
+            })
+            .collect())
+    }
+
     fn file_named(&self, name: &str) -> Option<PathBuf> {
         self.file_in_dir(playlist::valid_name(name)?, PlaylistKind::M3u)
     }
 
-    fn tracks(&self, playlist: PlaylistId) -> Result<Vec<Option<Track>>, LibraryError> {
-        match self.listed(playlist)? {
-            (PlaylistKind::M3u, path) => self.read_tracks(&path),
-            (PlaylistKind::Filter, _) => Ok(Vec::new()),
-        }
+    fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError> {
+        let path = match self.listed(playlist)? {
+            (PlaylistKind::M3u, path) => {
+                let tracks = self.read_tracks(&path)?;
+                return Ok(PlaylistTracks {
+                    starts: (0..tracks.len()).collect(),
+                    tracks,
+                    skipped: Vec::new(),
+                });
+            }
+            (PlaylistKind::Filter, path) => path,
+        };
+        let (filters, matched) = self.matched(&path)?;
+        let skipped = filters
+            .lines
+            .iter()
+            .zip(&matched.adds)
+            .filter_map(|(line, adds)| {
+                let error = adds.as_ref().err()?.clone();
+                Some(SkippedLine {
+                    line: line.line,
+                    error,
+                })
+            })
+            .collect();
+        Ok(PlaylistTracks {
+            tracks: matched.tracks.iter().cloned().map(Some).collect(),
+            starts: matched.starts.clone(),
+            skipped,
+        })
     }
 }
 
@@ -517,31 +658,31 @@ fn entry(track: &Track) -> M3uEntry {
 }
 
 /// The file at `path`, read and parsed with `parse` unless `cache` has it as it is now, and
-/// when it last changed.
+/// its stamp.
 fn cached<T>(
     cache: &Cache<T>,
     path: &Path,
     parse: impl FnOnce(&[u8]) -> T,
-) -> io::Result<(Rc<T>, SystemTime)> {
+) -> io::Result<(Rc<T>, FileStamp)> {
     let metadata = fs::metadata(path)?;
-    let modified = metadata.modified()?;
-    let size = metadata.len();
+    let stamp = FileStamp {
+        size: metadata.len(),
+        modified: metadata.modified()?,
+    };
     if let Some(parsed) = cache.borrow().get(path)
-        && parsed.size == size
-        && parsed.modified == modified
+        && parsed.stamp == stamp
     {
-        return Ok((Rc::clone(&parsed.content), modified));
+        return Ok((Rc::clone(&parsed.content), stamp));
     }
     let content = Rc::new(parse(&fs::read(path)?));
     cache.borrow_mut().insert(
         path.to_owned(),
         Parsed {
-            size,
-            modified,
+            stamp,
             content: Rc::clone(&content),
         },
     );
-    Ok((content, modified))
+    Ok((content, stamp))
 }
 
 /// Why a playlist's file couldn't be read, as its row says it.
