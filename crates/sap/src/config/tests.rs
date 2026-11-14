@@ -58,6 +58,9 @@ fn values_are_read() {
         borders = "minimal"
         inline_help = false
 
+        [player]
+        layout = "expanded"
+
         [playback]
         seek_small = "5s"
         seek_large = "1m 30s"
@@ -65,6 +68,7 @@ fn values_are_read() {
 
         [library]
         db_path = "~/music.db"
+        artists = "track"
         ignore_articles = ["The", "A", "Die"]
         art_cache_size = "1 GiB"
         "#,
@@ -79,6 +83,11 @@ fn values_are_read() {
     assert!(!config.ui.inline_help);
     assert_eq!(config.ui.theme, "default", "unset keys keep their defaults");
     assert!(Config::default().ui.inline_help, "shown by default");
+    assert_eq!(config.player.layout, crate::config::StartLayout::Expanded);
+    assert_eq!(config.library.artists, crate::config::StartArtists::Track);
+    let defaults = Config::default();
+    assert_eq!(defaults.player.layout, crate::config::StartLayout::Last);
+    assert_eq!(defaults.library.artists, crate::config::StartArtists::Last);
     assert_eq!(config.playback.seek_small, Duration::from_secs(5));
     assert_eq!(config.playback.seek_large, Duration::from_secs(90));
     assert_eq!(config.playback.resume, Resume::None);

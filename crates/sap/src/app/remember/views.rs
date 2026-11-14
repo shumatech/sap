@@ -53,7 +53,8 @@ pub(super) fn save_session(memory: &ViewMemory, session: &mut Session) {
 }
 
 /// What the views take back: the preferences always, the session's part when there's one.
-/// What the Artists pane lists follows the config's rule ([`Preferences::artists_for`]).
+/// What the Artists pane lists is the saved one only when the config says `"last"`
+/// ([`Preferences::artists_for`]).
 pub(super) fn recall(
     preferences: &Preferences,
     session: Option<&Session>,

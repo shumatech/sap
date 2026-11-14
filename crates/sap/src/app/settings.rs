@@ -64,7 +64,7 @@ impl Settings {
             config::Icons::Nerd => IconSet::Nerd,
         };
         let ui = UiState {
-            layout: config.player.layout.into(),
+            layout: config.player.layout.fixed().unwrap_or_default().into(),
             progress: match config.ui.progress_style {
                 config::ProgressStyle::Dots => ProgressStyle::Dots,
                 config::ProgressStyle::Line => ProgressStyle::Line,
@@ -88,7 +88,7 @@ impl Settings {
             ..UiState::default()
         };
         let library = LibraryOptions {
-            artists: match config.library.artists {
+            artists: match config.library.artists.fixed().unwrap_or_default() {
                 config::ArtistsView::Album => ArtistView::Album,
                 config::ArtistsView::Track => ArtistView::Track,
             },

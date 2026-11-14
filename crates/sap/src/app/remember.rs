@@ -17,14 +17,12 @@ use sap_ui::intent::ManagerMode;
 
 use super::App;
 use crate::config::{self, Config, Resume};
-use crate::session::{
-    ConfigSeen, Display, Loaded, Mode, Preferences, Repeat, Session, SessionStore,
-};
+use crate::session::{Display, Loaded, Mode, Preferences, Repeat, Session, SessionStore};
 
 impl App {
-    /// The preferences to save: the app's now, and the config's values they overlap.
+    /// The preferences to save: the app's now.
     #[must_use]
-    pub fn preferences(&self, config: &Config) -> Preferences {
+    pub fn preferences(&self) -> Preferences {
         let state = &self.state;
         let mut preferences = Preferences {
             volume: Some(state.status.volume),
@@ -34,10 +32,6 @@ impl App {
                 RepeatMode::One => Repeat::One,
             },
             layout: Some(config::PlayerLayout::from(state.ui.layout)),
-            config: ConfigSeen {
-                layout: Some(config.player.layout),
-                artists: Some(config.library.artists),
-            },
             ..Preferences::default()
         };
         views::save_preferences(&self.screen.remember(), &mut preferences);
@@ -82,8 +76,8 @@ impl App {
         (session, tracks)
     }
 
-    /// Puts back `preferences`; a preference that's also a config key follows the config's
-    /// rule ([`Preferences::layout_for`]).
+    /// Puts back `preferences`; one that's also a config key is put back only when the config
+    /// says `"last"` ([`Preferences::layout_for`]).
     pub fn restore_preferences(&mut self, preferences: &Preferences, config: &Config) {
         let ui = &mut self.state.ui;
         ui.repeat = match preferences.repeat {
@@ -179,8 +173,8 @@ impl App {
 
     /// Saves the preferences, and the session and its queue too when `with_session`. What can't
     /// be saved is logged: there's no one to tell when sap is exiting.
-    pub fn save(&self, store: &SessionStore, config: &Config, with_session: bool) {
-        if let Err(error) = store.save_preferences(&self.preferences(config)) {
+    pub fn save(&self, store: &SessionStore, with_session: bool) {
+        if let Err(error) = store.save_preferences(&self.preferences()) {
             tracing::warn!(%error, "can't save the preferences");
         }
         if !with_session {

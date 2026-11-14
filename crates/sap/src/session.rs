@@ -24,7 +24,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{ArtistsView, PlayerLayout};
+use crate::config::{ArtistsView, PlayerLayout, StartArtists, StartLayout};
 
 /// The first line of each file.
 const HEADER: &str = "# Written by sap when it exits. Settings go in config.toml.\n";
@@ -120,42 +120,21 @@ pub struct Preferences {
     pub preview: Option<bool>,
     /// Each pane's style (`v`).
     pub styles: Styles,
-    /// The config's values when these were saved, for [`Preferences::layout_for`].
-    pub config: ConfigSeen,
-}
-
-/// The config's values for the preferences it also has, as they were at the last save.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ConfigSeen {
-    /// `player.layout`.
-    pub layout: Option<PlayerLayout>,
-    /// `library.artists`.
-    pub artists: Option<ArtistsView>,
 }
 
 impl Preferences {
-    /// The layout to start with, given the config's `player.layout`: the saved one, unless the
-    /// config's has changed since it was saved, which means it was edited and wins.
+    /// The layout to start with, given the config's `player.layout`: the one it fixes, else
+    /// the one saved (`"last"`), else compact.
     #[must_use]
-    pub fn layout_for(&self, config: PlayerLayout) -> PlayerLayout {
-        overlap(self.layout, self.config.layout, config)
+    pub fn layout_for(&self, config: StartLayout) -> PlayerLayout {
+        config.fixed().or(self.layout).unwrap_or_default()
     }
 
-    /// What the Artists pane lists at first, given the config's `library.artists`, by the
-    /// same rule as [`Preferences::layout_for`].
+    /// What the Artists pane lists at first, given the config's `library.artists`, by the same
+    /// rule as [`Preferences::layout_for`]: else album artists.
     #[must_use]
-    pub fn artists_for(&self, config: ArtistsView) -> ArtistsView {
-        overlap(self.artists, self.config.artists, config)
-    }
-}
-
-/// A preference that's also a config key: `saved`, unless the config's value differs from the
-/// one it had when `saved` was (`seen`).
-fn overlap<T: Copy + PartialEq>(saved: Option<T>, seen: Option<T>, config: T) -> T {
-    match saved {
-        Some(saved) if seen.is_none_or(|seen| seen == config) => saved,
-        _ => config,
+    pub fn artists_for(&self, config: StartArtists) -> ArtistsView {
+        config.fixed().or(self.artists).unwrap_or_default()
     }
 }
 

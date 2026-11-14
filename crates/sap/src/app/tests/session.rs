@@ -55,7 +55,7 @@ fn store() -> (TempDir, SessionStore) {
 fn what_is_saved_comes_back_paused_where_it_was() {
     let (_dir, store) = store();
     let config = Config::default();
-    left_playing().app().save(&store, &config, true);
+    left_playing().app().save(&store, true);
     let saved = fs::read_to_string(store.session_file()).unwrap();
     assert!(
         saved.contains("position = \"1m 23s\""),
@@ -93,7 +93,7 @@ fn what_is_saved_comes_back_paused_where_it_was() {
 #[test]
 fn playback_resume_says_whether_it_plays_or_loads_at_all() {
     let (_dir, store) = store();
-    left_playing().app().save(&store, &Config::default(), true);
+    left_playing().app().save(&store, true);
     let loads = |resume| {
         let mut config = Config::default();
         config.playback.resume = resume;
@@ -118,7 +118,7 @@ fn playback_resume_says_whether_it_plays_or_loads_at_all() {
 fn a_launch_with_paths_saves_the_preferences_and_leaves_the_session() {
     let (_dir, store) = store();
     let config = Config::default();
-    left_playing().app().save(&store, &config, true);
+    left_playing().app().save(&store, true);
     let session = fs::read_to_string(store.session_file()).unwrap();
     let queue = fs::read_to_string(store.queue_file()).unwrap();
 
@@ -131,7 +131,7 @@ fn a_launch_with_paths_saves_the_preferences_and_leaves_the_session() {
     );
     harness.queue(vec![track("Limelight", 259)]);
     harness.keys("ctrl-p");
-    harness.app().save(&store, &config, false);
+    harness.app().save(&store, false);
 
     assert_eq!(fs::read_to_string(store.session_file()).unwrap(), session);
     assert_eq!(fs::read_to_string(store.queue_file()).unwrap(), queue);
@@ -176,7 +176,7 @@ fn an_entry_that_cannot_be_played_is_left_out_and_the_current_one_found() {
 fn nothing_saved_starts_as_the_config_says() {
     let (_dir, store) = store();
     let mut config = Config::default();
-    config.player.layout = crate::config::PlayerLayout::Expanded;
+    config.player.layout = crate::config::StartLayout::Expanded;
     let harness = restored(&store, &config, true);
     assert_eq!(harness.app().state().ui.layout, PlayerLayout::Expanded);
     assert_eq!(titles(&harness), Vec::<String>::new());
@@ -198,9 +198,9 @@ fn the_views_come_back_as_they_were_left() {
     let mut harness = library_harness(&config);
     // Rush, its album, the second track; the Albums pane in text; the queue in two lines.
     harness.keys("1 down right v right down 2 a v 1");
-    harness.app().save(&store, &config, true);
+    harness.app().save(&store, true);
     let (saved_session, _) = harness.app().session();
-    let saved_preferences = harness.app().preferences(&config);
+    let saved_preferences = harness.app().preferences();
     assert_eq!(
         saved_session.library.focus,
         Some(crate::session::Pane::Tracks)
@@ -218,33 +218,45 @@ fn the_views_come_back_as_they_were_left() {
     );
     let (session, _) = back.app().session();
     assert_eq!(session.library, saved_session.library);
-    assert_eq!(back.app().preferences(&config), saved_preferences);
+    assert_eq!(back.app().preferences(), saved_preferences);
 }
 
 #[test]
-fn track_artists_stick_until_the_config_is_edited() {
-    use crate::config::ArtistsView::{Album, Track};
-    let config = Config::default();
-    let artists = |store: &SessionStore, config: &Config| {
-        restored(store, config, false)
-            .app()
-            .preferences(config)
-            .artists
-    };
-    // `t` sticks.
-    let (_toggled_dir, toggled) = store();
-    let mut harness = library_harness(&config);
-    harness.keys("1 t");
-    harness.app().save(&toggled, &config, true);
-    assert_eq!(artists(&toggled, &config), Some(Track));
+fn ctrl_p_and_t_stick_under_last_and_not_under_a_fixed_value() {
+    use crate::config::{StartArtists, StartLayout};
+    let (_dir, store) = store();
+    let last = Config::default();
+    let mut harness = library_harness(&last);
+    harness.keys("1 t ctrl-p");
+    harness.app().save(&store, true);
 
-    // Never toggled, then `library.artists` edited: the edit wins.
-    let (_untouched_dir, untouched) = store();
-    library_harness(&config)
-        .app()
-        .save(&untouched, &config, true);
-    let mut edited = Config::default();
-    edited.library.artists = Track;
-    assert_eq!(artists(&untouched, &edited), Some(Track));
-    assert_eq!(artists(&untouched, &config), Some(Album));
+    // `"last"`: both as they were left.
+    let back = restored(&store, &last, false);
+    assert_eq!(back.app().state().ui.layout, PlayerLayout::Expanded);
+    assert_eq!(
+        back.app().preferences().artists,
+        Some(crate::config::ArtistsView::Track)
+    );
+
+    // Fixed values: those, whatever was saved.
+    let mut fixed = Config::default();
+    fixed.player.layout = StartLayout::Compact;
+    fixed.library.artists = StartArtists::Album;
+    let mut back = restored(&store, &fixed, false);
+    assert_eq!(back.app().state().ui.layout, PlayerLayout::Compact);
+    assert_eq!(
+        back.app().preferences().artists,
+        Some(crate::config::ArtistsView::Album)
+    );
+    // Toggled again under fixed values: this run only, though it's saved for `"last"`.
+    back.keys("1 t ctrl-p");
+    back.app().save(&store, true);
+    let again = restored(&store, &fixed, false);
+    assert_eq!(again.app().state().ui.layout, PlayerLayout::Compact);
+    let under_last = restored(&store, &last, false);
+    assert_eq!(under_last.app().state().ui.layout, PlayerLayout::Expanded);
+    assert_eq!(
+        under_last.app().preferences().artists,
+        Some(crate::config::ArtistsView::Track)
+    );
 }

@@ -108,7 +108,6 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let store = SessionStore::new(paths.state_dir.clone());
     let remember = Remember {
         store: &store,
-        config: &config,
         session: cli.items.is_empty(),
     };
     let preferences = store.load_preferences();
@@ -436,13 +435,12 @@ impl ArtProvider for NoArt {
 /// Where the state is saved, and whether the session is (C6: not after a launch with paths).
 struct Remember<'a> {
     store: &'a SessionStore,
-    config: &'a Config,
     session: bool,
 }
 
 impl Remember<'_> {
     fn save(&self, app: &App) {
-        app.save(self.store, self.config, self.session);
+        app.save(self.store, self.session);
     }
 }
 

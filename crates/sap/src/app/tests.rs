@@ -240,7 +240,7 @@ fn the_config_sets_up_the_ui() {
     config.ui.keymap = config::KeymapPreset::Vim;
     config.ui.icons = config::Icons::Ascii;
     config.ui.theme = "no-such-theme".to_owned();
-    config.player.layout = config::PlayerLayout::Expanded;
+    config.player.layout = config::StartLayout::Expanded;
     config.ui.borders = config::Borders::Minimal;
     config.ui.inline_help = false;
     config
@@ -767,7 +767,7 @@ fn the_library_view_reads_the_library_again_when_it_changes() {
 #[test]
 fn the_config_sets_up_the_library_view() {
     let mut config = Config::default();
-    config.library.artists = config::ArtistsView::Track;
+    config.library.artists = config::StartArtists::Track;
     config.library.duplicates = config::Duplicates::All;
     config.library.enter = config::Enter::Next;
     let settings = Settings::new(&config, Path::new("/nonexistent"), None);

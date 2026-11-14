@@ -39,8 +39,9 @@ progress_style = "dots"
 borders = "full"
 
 [player]
-# The player panel: compact | expanded. Ctrl-P toggles it, and the choice is remembered.
-layout = "compact"
+# The player panel at startup: last | compact | expanded. Ctrl-P toggles it; last starts as
+# Ctrl-P left it, and compact or expanded starts that way every time.
+layout = "last"
 # The time on the right of the progress bar: total | remaining.
 time_right = "total"
 
@@ -67,8 +68,9 @@ db_path = ""
 enter = "replace"
 # Duplicate tracks: best shows only the best copy, all shows every copy.
 duplicates = "best"
-# What the Artists pane lists: album (album artists) | track (track artists). t toggles it.
-artists = "album"
+# What the Artists pane lists at startup: last | album (album artists) | track (track artists).
+# t toggles it; last starts as t left it, and album or track starts that way every time.
+artists = "last"
 # Leading words skipped when sorting names that have no sort tag.
 ignore_articles = ["The"]
 # Image file names, without extension, taken as album covers and artist images.

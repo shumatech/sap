@@ -44,10 +44,6 @@ fn what_is_saved_loads_again() {
             tracks: Some(Style::Details),
             queue: Some(Rows::TwoLine),
         },
-        config: ConfigSeen {
-            layout: Some(PlayerLayout::Compact),
-            artists: Some(ArtistsView::Album),
-        },
     };
     let session = Session {
         display: Display::Inline,
@@ -145,34 +141,56 @@ fn missing_and_unknown_keys_are_fine() {
 }
 
 #[test]
-fn a_saved_preference_wins_unless_the_config_was_edited_since() {
+fn the_saved_layout_and_artists_start_only_when_the_config_says_last() {
+    use ArtistsView::{Album, Track};
     use PlayerLayout::{Compact, Expanded};
-    // (saved, the config when saved, the config now, what starts)
-    let cases = [
-        // Toggled with Ctrl-P; the config as it was.
-        (Some(Expanded), Some(Compact), Compact, Expanded),
-        // The config edited since: it wins.
-        (Some(Compact), Some(Compact), Expanded, Expanded),
-        // Edited to what was toggled: the same either way.
-        (Some(Expanded), Some(Compact), Expanded, Expanded),
-        // Nothing saved: the config.
-        (None, None, Expanded, Expanded),
-        // Saved without the config's value: the saved one.
-        (Some(Expanded), None, Compact, Expanded),
+    let saved = |layout, artists| Preferences {
+        layout,
+        artists,
+        ..Preferences::default()
+    };
+    // (saved, the config, what starts)
+    let layouts = [
+        (Some(Expanded), StartLayout::Last, Expanded),
+        (None, StartLayout::Last, Compact),
+        (Some(Expanded), StartLayout::Compact, Compact),
+        (Some(Compact), StartLayout::Expanded, Expanded),
+        (None, StartLayout::Expanded, Expanded),
     ];
-    for (saved, seen, config, starts) in cases {
-        let preferences = Preferences {
-            layout: saved,
-            config: ConfigSeen {
-                layout: seen,
-                ..ConfigSeen::default()
-            },
-            ..Preferences::default()
-        };
+    for (layout, config, starts) in layouts {
         assert_eq!(
-            preferences.layout_for(config),
+            saved(layout, None).layout_for(config),
             starts,
-            "saved {saved:?}, seen {seen:?}, config {config:?}"
+            "saved {layout:?}, config {config:?}"
         );
     }
+    let artists = [
+        (Some(Track), StartArtists::Last, Track),
+        (None, StartArtists::Last, Album),
+        (Some(Track), StartArtists::Album, Album),
+        (Some(Album), StartArtists::Track, Track),
+    ];
+    for (artists, config, starts) in artists {
+        assert_eq!(
+            saved(None, artists).artists_for(config),
+            starts,
+            "saved {artists:?}, config {config:?}"
+        );
+    }
+}
+
+#[test]
+fn preferences_saved_with_the_configs_values_still_load() {
+    let (_dir, store) = store();
+    fs::create_dir_all(store.preferences_file().parent().unwrap()).unwrap();
+    // As saved before `"last"`: with the config's values in `[config]`.
+    fs::write(
+        store.preferences_file(),
+        "volume = 40\nlayout = \"expanded\"\n\n[config]\nlayout = \"compact\"\nartists = \"album\"\n",
+    )
+    .unwrap();
+    let loaded = store.load_preferences();
+    assert_eq!(loaded.warning, None);
+    assert_eq!(loaded.value.volume, Some(40));
+    assert_eq!(loaded.value.layout, Some(PlayerLayout::Expanded));
 }

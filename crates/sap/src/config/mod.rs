@@ -97,8 +97,8 @@ impl Default for Ui {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Player {
-    /// The player panel's layout.
-    pub layout: PlayerLayout,
+    /// The player panel's layout at startup.
+    pub layout: StartLayout,
     /// What the time on the right of the progress bar shows.
     pub time_right: TimeRight,
 }
@@ -149,8 +149,8 @@ pub struct Library {
     pub enter: Enter,
     /// Which copies of duplicate tracks the Library shows.
     pub duplicates: Duplicates,
-    /// What the Artists pane lists.
-    pub artists: ArtistsView,
+    /// What the Artists pane lists at startup.
+    pub artists: StartArtists,
     /// Leading words skipped when sorting names that have no sort tag.
     pub ignore_articles: Vec<String>,
     /// Image file names (without extension) taken as album covers.
@@ -170,7 +170,7 @@ impl Default for Library {
             db_path: PathBuf::new(),
             enter: Enter::default(),
             duplicates: Duplicates::default(),
-            artists: ArtistsView::default(),
+            artists: StartArtists::default(),
             ignore_articles: strings(&["The"]),
             cover_names: strings(&["cover", "folder", "front", "album", "albumart"]),
             artist_images: strings(&["artist"]),
@@ -340,7 +340,32 @@ setting! {
 }
 
 setting! {
-    /// `player.layout`: the player panel's layout.
+    /// `player.layout`: the player panel's layout at startup.
+    StartLayout {
+        /// As `Ctrl-P` last left it (DESIGN.md §3.17).
+        #[default]
+        Last,
+        /// Always the short layout.
+        Compact,
+        /// Always the tall layout.
+        Expanded,
+    }
+}
+
+impl StartLayout {
+    /// The layout every run starts with, or `None` for the one saved.
+    #[must_use]
+    pub const fn fixed(self) -> Option<PlayerLayout> {
+        match self {
+            Self::Last => None,
+            Self::Compact => Some(PlayerLayout::Compact),
+            Self::Expanded => Some(PlayerLayout::Expanded),
+        }
+    }
+}
+
+setting! {
+    /// A player panel's layout, as saved between runs (`Ctrl-P`).
     PlayerLayout {
         /// The short layout.
         #[default]
@@ -451,7 +476,32 @@ setting! {
 }
 
 setting! {
-    /// `library.artists`: what the Artists pane lists.
+    /// `library.artists`: what the Artists pane lists at startup.
+    StartArtists {
+        /// As `t` last left it (DESIGN.md §3.17).
+        #[default]
+        Last,
+        /// Always album artists.
+        Album,
+        /// Always track artists.
+        Track,
+    }
+}
+
+impl StartArtists {
+    /// What every run's Artists pane starts with, or `None` for what was saved.
+    #[must_use]
+    pub const fn fixed(self) -> Option<ArtistsView> {
+        match self {
+            Self::Last => None,
+            Self::Album => Some(ArtistsView::Album),
+            Self::Track => Some(ArtistsView::Track),
+        }
+    }
+}
+
+setting! {
+    /// What the Artists pane lists, as saved between runs (`t`).
     ArtistsView {
         /// Album artists.
         #[default]
