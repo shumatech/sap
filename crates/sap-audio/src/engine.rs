@@ -150,6 +150,16 @@ pub enum PlayerEvent {
         /// Its description.
         name: String,
     },
+    /// The device a [`PlayerCommand::SetDevice`] asked for wouldn't open; the one before it is
+    /// used again.
+    DeviceRefused {
+        /// The device asked for (`None` for the default).
+        device: Option<String>,
+        /// The device used again (`None` for the default).
+        kept: Option<String>,
+        /// Why.
+        reason: String,
+    },
     /// The volume or mute was set ([`PlayerCommand::SetVolume`], [`PlayerCommand::SetMute`]),
     /// once the status has it: what shows the volume can follow at once.
     VolumeChanged {
@@ -576,10 +586,22 @@ impl Worker {
                 self.apply_gain();
             }
             PlayerCommand::SetDevice(device) => {
-                self.device = device;
+                let before = std::mem::replace(&mut self.device, device);
                 self.lose_output(None);
-                self.retry = Some((Instant::now(), FIRST_RETRY));
-                self.watch_device();
+                match self.open_output(self.track_rate()) {
+                    Ok(name) => self.emit(PlayerEvent::DeviceChanged { name }),
+                    Err(error) => {
+                        // Back to the one before, as a lost device comes back.
+                        let refused = std::mem::replace(&mut self.device, before);
+                        self.emit(PlayerEvent::DeviceRefused {
+                            device: refused,
+                            kept: self.device.clone(),
+                            reason: error.to_string(),
+                        });
+                        self.retry = Some((Instant::now(), FIRST_RETRY));
+                        self.watch_device();
+                    }
+                }
             }
         }
         self.publish();

@@ -186,6 +186,8 @@ impl PlaybackController {
             | PlayerEvent::Resumed
             | PlayerEvent::DeviceLost { .. }
             | PlayerEvent::DeviceChanged { .. }
+            // The app says so, and puts the setting back (`App::device_refused`).
+            | PlayerEvent::DeviceRefused { .. }
             | PlayerEvent::VolumeChanged { .. } => None,
         }
     }

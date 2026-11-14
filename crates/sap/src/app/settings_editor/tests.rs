@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
+use sap_audio::output::DeviceInfo;
 
 /// Makes `edit`, giving the key it changed.
 fn edited(editor: &mut SettingsEditor, edit: SettingEdit) -> Option<&'static str> {
@@ -107,11 +108,9 @@ fn choices_step_both_ways_and_wrap() {
         row(&editor, "playback.seek_small").kind,
         SettingKind::Duration
     );
-    assert_eq!(row(&editor, "playback.device").kind, SettingKind::Fixed);
-    assert_eq!(
-        edited(&mut editor, SettingEdit::Next("playback.device")),
-        None,
-        "not yet"
+    assert!(
+        SETTINGS.iter().all(|spec| spec.edit.is_some()),
+        "every setting changes here"
     );
     assert_eq!(
         edited(&mut editor, SettingEdit::Next("ui.nonexistent")),
@@ -217,4 +216,54 @@ fn durations_step_along_the_ladder_from_between_two_and_stop_at_the_ends() {
     edited(&mut editor, SettingEdit::Undo);
     assert_eq!(value(&editor), "1m 30s");
     assert_eq!(row(&editor, key).choices, Vec::new(), "no chooser");
+}
+
+fn device(id: &str, name: &str, is_default: bool) -> DeviceInfo {
+    DeviceInfo {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        is_default,
+    }
+}
+
+#[test]
+fn devices_are_named_as_the_file_would_and_one_not_there_says_so() {
+    let mut config = Config::default();
+    config.playback.device = "pipewire:hdmi".to_owned();
+    let mut editor = SettingsEditor::new(config, Look::default());
+    assert!(editor.needs_devices());
+    editor.set_devices(&[
+        device("pipewire:usb", "USB Audio", true),
+        device("pipewire:hdmi", "HDMI", false),
+        device("alsa:a", "Speakers", false),
+        device("alsa:b", "Speakers", false),
+    ]);
+    assert!(!editor.needs_devices());
+    let choices = row(&editor, "playback.device").choices;
+    let shown: Vec<(&str, Option<&str>)> = choices
+        .iter()
+        .map(|choice| (choice.value.as_str(), choice.detail.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("default", None),
+            ("USB Audio", Some("the system's default")),
+            ("pipewire:hdmi", None),
+            ("alsa:a", None),
+            ("alsa:b", None),
+        ],
+        "by name, unless the file names it by id or two share the name"
+    );
+    let key = "playback.device";
+    edited(&mut editor, SettingEdit::Next(key));
+    assert_eq!(row(&editor, key).value, "alsa:a");
+
+    let mut config = Config::default();
+    config.playback.device = "Gone".to_owned();
+    let mut editor = SettingsEditor::new(config, Look::default());
+    editor.set_devices(&[device("pipewire:usb", "USB Audio", true)]);
+    let choices = row(&editor, key).choices;
+    assert_eq!(choices.last().unwrap().value, "Gone");
+    assert_eq!(choices.last().unwrap().detail.as_deref(), Some("not found"));
 }

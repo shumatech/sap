@@ -39,6 +39,7 @@ use sap_ui::intent::{Intent, ManagerMode, QueueSort};
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::mouse::Mouse;
 
+pub use self::settings_editor::DeviceList;
 use self::settings_editor::{Look, SettingsEditor};
 use crate::config;
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
@@ -261,6 +262,8 @@ pub struct App {
     config_label: String,
     /// How artwork is drawn here, as `run` set it up: what `ui.artwork = "auto"` chose.
     artwork_shown: Option<sap_ui::graphics::Artwork>,
+    /// Where Settings reads the output devices from; none in tests that don't give one.
+    devices: Option<Box<dyn DeviceList>>,
 }
 
 impl App {
@@ -353,9 +356,15 @@ impl App {
             config_file,
             config_label,
             artwork_shown: None,
+            devices: None,
         };
         app.read_settings();
         app
+    }
+
+    /// Where Settings reads the output devices from.
+    pub fn set_device_list(&mut self, devices: Box<dyn DeviceList>) {
+        self.devices = Some(devices);
     }
 
     /// How artwork is drawn now, for Settings to say.
@@ -450,6 +459,14 @@ impl App {
                     .map_or_else(Vec::new, |intent| self.run(intent))
             }
             AppEvent::Player(event) => {
+                if let PlayerEvent::DeviceRefused {
+                    device,
+                    kept,
+                    reason,
+                } = &event
+                {
+                    self.device_refused(device.as_deref(), kept.as_deref(), reason);
+                }
                 if let Some(message) = self.executor.on_player_event(event, &mut self.state) {
                     tracing::warn!("{message}");
                     self.state.toasts.error(message);

@@ -478,3 +478,66 @@ fn the_seek_keys_move_by_the_steps_set_here() {
         "from 1:15"
     );
 }
+
+struct FakeDevices;
+
+impl crate::app::DeviceList for FakeDevices {
+    fn devices(&self) -> Result<Vec<sap_audio::output::DeviceInfo>, String> {
+        Ok(vec![
+            sap_audio::output::DeviceInfo {
+                id: "pipewire:usb".to_owned(),
+                name: "USB Audio".to_owned(),
+                is_default: true,
+            },
+            sap_audio::output::DeviceInfo {
+                id: "pipewire:hdmi".to_owned(),
+                name: "HDMI".to_owned(),
+                is_default: false,
+            },
+        ])
+    }
+}
+
+#[test]
+fn the_output_device_changes_at_once_and_one_refused_is_put_back() {
+    let mut harness = AppHarness::new();
+    harness.app_mut().set_device_list(Box::new(FakeDevices));
+    to(&mut harness, "playback.device");
+    harness.take_commands();
+    harness.keys("right");
+    assert_eq!(
+        harness.take_commands(),
+        [PlayerCommand::SetDevice(Some("USB Audio".to_owned()))]
+    );
+    let values: Vec<String> = row(&harness, "playback.device")
+        .choices
+        .into_iter()
+        .map(|choice| choice.value)
+        .collect();
+    assert_eq!(values, ["default", "USB Audio", "HDMI"]);
+    harness.keys("right");
+    assert_eq!(
+        harness.take_commands(),
+        [PlayerCommand::SetDevice(Some("HDMI".to_owned()))]
+    );
+
+    // HDMI won't open: the engine kept USB Audio, and so does the setting.
+    harness.engine(PlayerEvent::DeviceRefused {
+        device: Some("HDMI".to_owned()),
+        kept: Some("USB Audio".to_owned()),
+        reason: "busy".to_owned(),
+    });
+    assert_eq!(row(&harness, "playback.device").value, "USB Audio");
+    assert_eq!(
+        harness.toast(),
+        Some(("Couldn't open HDMI: busy".to_owned(), true))
+    );
+    assert!(harness.take_commands().is_empty(), "not sent again");
+
+    harness.keys("left");
+    assert_eq!(
+        harness.take_commands(),
+        [PlayerCommand::SetDevice(None)],
+        "the default"
+    );
+}

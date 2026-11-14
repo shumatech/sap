@@ -86,7 +86,8 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let bus = EventBus::new();
     let service = LibraryService::spawn(&paths.db_file, bus.library_sink())
         .context("can't start the library service")?;
-    let engine = start_engine(&config, &bus)?;
+    let backend = backend(&config);
+    let engine = start_engine(&config, backend, &bus)?;
     let player: Arc<dyn Player> = Arc::new(engine.handle());
     let (mut cache, art) = artwork(&config, cli, paths, &caps, &bus);
 
@@ -125,6 +126,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         app.play(tracks, cli.sort);
     }
     app.set_artwork_shown(cache.artwork());
+    app.set_device_list(Box::new(CpalOutput::new(backend)));
     if config.ui.media_controls {
         app.set_media_controls(media_controls(true, &bus, &art));
     }
@@ -374,8 +376,9 @@ fn add_playlist(path: &Path, playlists: &PlaylistStore, queued: &mut Queued) {
     }
 }
 
-fn start_engine(config: &Config, bus: &EventBus) -> anyhow::Result<AudioEngine> {
-    let backend = match config.playback.backend {
+/// The audio backend `playback.backend` names, or `auto` for one that isn't available here.
+fn backend(config: &Config) -> Backend {
+    match config.playback.backend {
         config::Backend::Auto => Backend::Auto,
         config::Backend::Pipewire => Backend::PipeWire,
         config::Backend::Pulseaudio => Backend::PulseAudio,
@@ -385,7 +388,10 @@ fn start_engine(config: &Config, bus: &EventBus) -> anyhow::Result<AudioEngine> 
             tracing::warn!("playback.backend {other:?} isn't available here; using auto");
             Backend::Auto
         }
-    };
+    }
+}
+
+fn start_engine(config: &Config, backend: Backend, bus: &EventBus) -> anyhow::Result<AudioEngine> {
     let device = Some(config.playback.device.clone()).filter(|device| device != "default");
     AudioEngine::spawn(
         EngineOptions {

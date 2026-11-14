@@ -13,6 +13,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use humantime_serde::re::humantime;
+use sap_audio::engine::PlayerCommand;
+use sap_audio::output::{CpalOutput, DeviceInfo, OutputBackend};
 use sap_core::ports::ArtistView;
 use sap_ui::component::{UiState, ViewCommand};
 use sap_ui::graphics::{Artwork, ImageProtocol};
@@ -46,6 +48,24 @@ pub(crate) enum Choices {
     Themes,
     /// A duration, stepped along [`LADDER`], or typed.
     Duration,
+    /// The output devices: `default`, then the backend's.
+    Devices,
+}
+
+/// The output devices there are, for Settings to list.
+pub trait DeviceList {
+    /// The devices.
+    ///
+    /// # Errors
+    ///
+    /// The audio system can't be asked.
+    fn devices(&self) -> Result<Vec<DeviceInfo>, String>;
+}
+
+impl DeviceList for CpalOutput {
+    fn devices(&self) -> Result<Vec<DeviceInfo>, String> {
+        OutputBackend::devices(self).map_err(|error| error.to_string())
+    }
 }
 
 /// The seek steps `→` and `←` go through, in seconds.
@@ -267,9 +287,18 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["clear", "keep"],
         |c, v| set(&mut c.ui.inline_exit, v),
     ),
-    spec("playback.device", PLAYBACK, "Output device", |c| {
-        c.playback.device.clone()
-    }),
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::Devices,
+            set: |c, v| {
+                v.clone_into(&mut c.playback.device);
+                true
+            },
+        }),
+        ..spec("playback.device", PLAYBACK, "Output device", |c| {
+            c.playback.device.clone()
+        })
+    },
     edit(
         spec("playback.gapless", PLAYBACK, "Gapless", |c| {
             on_off(c.playback.gapless)
@@ -396,6 +425,9 @@ pub(crate) struct SettingsEditor {
     look: Look,
     /// The themes to choose from.
     themes: Vec<String>,
+    /// The output devices, each as `playback.device` would name it and what to say of it, once
+    /// they've been read.
+    devices: Option<Vec<Choice>>,
 }
 
 impl SettingsEditor {
@@ -407,7 +439,52 @@ impl SettingsEditor {
             history: VecDeque::new(),
             themes: theme_names(&look.themes_dir),
             look,
+            devices: None,
         }
+    }
+
+    /// Whether the output devices are still to be read.
+    pub(crate) const fn needs_devices(&self) -> bool {
+        self.devices.is_none()
+    }
+
+    /// The output devices there are. Each is named as `playback.device` names it: by its
+    /// description, unless two share one, or the file names it by its id; the system's default
+    /// says so.
+    pub(crate) fn set_devices(&mut self, devices: &[DeviceInfo]) {
+        let current = &self.config.playback.device;
+        let shared = |name: &str| devices.iter().filter(|device| device.name == name).count() > 1;
+        self.devices = Some(
+            devices
+                .iter()
+                .map(|device| Choice {
+                    value: if device.id == *current || shared(&device.name) {
+                        device.id.clone()
+                    } else {
+                        device.name.clone()
+                    },
+                    detail: device.is_default.then(|| "the system's default".to_owned()),
+                })
+                .collect(),
+        );
+    }
+
+    /// The devices to choose from: `default`, the devices read, and the one in the file if it
+    /// isn't there now.
+    fn device_choices(&self) -> Vec<Choice> {
+        let mut choices = vec![Choice {
+            value: "default".to_owned(),
+            detail: None,
+        }];
+        choices.extend(self.devices.iter().flatten().cloned());
+        let current = &self.config.playback.device;
+        if !choices.iter().any(|choice| choice.value == *current) {
+            choices.push(Choice {
+                value: current.clone(),
+                detail: Some("not found".to_owned()),
+            });
+        }
+        choices
     }
 
     /// The world outside the config.
@@ -450,6 +527,9 @@ impl SettingsEditor {
         else {
             return Vec::new();
         };
+        if matches!(edit.choices, Choices::Devices) {
+            return self.device_choices();
+        }
         let builtins: Vec<&str> = sap_ui::theme::builtin_names().collect();
         self.choices(edit)
             .into_iter()
@@ -470,6 +550,11 @@ impl SettingsEditor {
             Choices::Duration => LADDER
                 .iter()
                 .map(|&seconds| duration(Duration::from_secs(seconds)))
+                .collect(),
+            Choices::Devices => self
+                .device_choices()
+                .into_iter()
+                .map(|choice| choice.value)
                 .collect(),
         }
     }
@@ -646,6 +731,7 @@ impl SettingsEditor {
 impl App {
     /// Makes a change asked for in Settings, applying it to the running app.
     pub(super) fn edit_setting(&mut self, edit: SettingEdit) -> Vec<Effect> {
+        self.read_devices();
         let Some(change) = self.editor.edit(edit) else {
             return Vec::new();
         };
@@ -694,6 +780,12 @@ impl App {
             "playback.gapless" => self
                 .executor
                 .set_gapless(config.playback.gapless, &self.state),
+            "playback.device" => {
+                let device = &config.playback.device;
+                self.player.send(PlayerCommand::SetDevice(
+                    Some(device.clone()).filter(|device| device != "default"),
+                ));
+            }
             "playback.seek_small" | "playback.seek_large" => self
                 .executor
                 .set_seek_steps(config.playback.seek_small, config.playback.seek_large),
@@ -774,8 +866,48 @@ impl App {
         }
     }
 
+    /// Reads the output devices, the first time Settings needs them.
+    fn read_devices(&mut self) {
+        if !self.editor.needs_devices() {
+            return;
+        }
+        let Some(list) = &self.devices else {
+            return;
+        };
+        let devices = list.devices().unwrap_or_else(|error| {
+            tracing::warn!("can't list the output devices: {error}");
+            Vec::new()
+        });
+        self.editor.set_devices(&devices);
+    }
+
+    /// The engine wouldn't open `device` (`None` for the default) and kept `kept`: says why,
+    /// and puts the setting back if it still asks for it.
+    pub(super) fn device_refused(
+        &mut self,
+        device: Option<&str>,
+        kept: Option<&str>,
+        reason: &str,
+    ) {
+        let asked = device.unwrap_or("default");
+        let name = device.unwrap_or("the default device");
+        tracing::warn!("can't open the output device {name}: {reason}");
+        self.state
+            .toasts
+            .error(format!("Couldn't open {name}: {reason}"));
+        if self.editor.config().playback.device == asked {
+            // Not applied: the engine has the kept one already.
+            let kept = kept.unwrap_or("default").to_owned();
+            self.editor.edit(SettingEdit::Try("playback.device", kept));
+            self.read_settings();
+        }
+    }
+
     /// What Settings shows, read again from the editor and the running app.
     pub(super) fn read_settings(&mut self) {
+        if self.settings_shown() {
+            self.read_devices();
+        }
         let live = Live {
             ui: self.state.ui,
             artists: self

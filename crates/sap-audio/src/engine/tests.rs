@@ -511,6 +511,32 @@ fn another_device_can_be_chosen() {
 }
 
 #[test]
+fn a_device_that_wont_open_is_refused_and_the_one_before_used_again() {
+    let harness = Harness::new();
+    harness.load(0, "audio/chirp.flac", true);
+    harness.settle(|status| status.state == PlayState::Paused);
+    harness.capture.refuse_opens(1);
+    harness.send(PlayerCommand::SetDevice(Some("missing".to_owned())));
+    harness.events.wait_for(|event| {
+        matches!(
+            event,
+            PlayerEvent::DeviceRefused { device: Some(device), .. } if device == "missing"
+        )
+    });
+    harness
+        .events
+        .wait_for(|event| matches!(event, PlayerEvent::DeviceChanged { .. }));
+    assert_eq!(
+        harness.capture.opens(),
+        2,
+        "the first, then the one before again"
+    );
+    harness.send(PlayerCommand::Play);
+    harness.finished(0);
+    assert_eq!(harness.capture.frames(), 96_000, "playback carried on");
+}
+
+#[test]
 fn no_device_at_startup_is_an_error() {
     let (output, capture) = CaptureOutput::new(DEVICE);
     capture.refuse_opens(1);
