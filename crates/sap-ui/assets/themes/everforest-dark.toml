@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# The palette is Everforest dark, medium (https://github.com/sainnhe/everforest): bg0, fg,
+# green, grey1, bg2, yellow and red.
+name = "everforest-dark"
+
+[palette]
+bg      = "#2d353b"
+fg      = "#d3c6aa"
+accent  = "#a7c080"
+dim     = "#859289"
+surface = "#3d484d"
+warn    = "#dbbc7f"
+error   = "#e67e80"
+
+[styles]
+"text"                 = { fg = "fg", bg = "bg" }
+"text.dim"             = { fg = "dim" }
+"text.error"           = { fg = "error" }
+"tab.active"           = { fg = "accent", bold = true }
+"tab.inactive"         = { fg = "dim" }
+"tab.status"           = { fg = "dim" }
+"border"               = { fg = "dim" }
+"border.focused"       = { fg = "accent" }
+"pane.title"           = { fg = "fg", bold = true }
+"pane.query"           = { fg = "warn", bold = true }
+"list.secondary"       = { fg = "dim" }
+"list.selected"        = { fg = "bg", bg = "accent" }
+"list.selected.blur"   = { fg = "accent", bg = "surface" }
+"list.playing"         = { fg = "accent", bold = true }
+"list.marked"          = { bg = "surface" }
+"list.gutter"          = { fg = "accent" }
+"list.match"           = { fg = "warn", underline = true }
+"filter.prompt"        = { fg = "dim" }
+"filter.prompt.focused" = { fg = "accent", bold = true }
+"player.title"         = { fg = "accent", bold = true }
+"player.artist"        = { fg = "fg", bold = true }
+"player.album"         = { fg = "fg" }
+"player.label"         = { fg = "dim" }
+"player.status"        = { fg = "fg" }
+"progress.filled"      = { fg = "accent" }
+"progress.empty"       = { fg = "dim" }
+"progress.knob"        = { fg = "fg", bold = true }
+"progress.knob.paused" = { fg = "warn", bold = true }
+"help.key"             = { fg = "accent", bold = true }
+"help.text"            = { fg = "dim" }
+"toast"                = { fg = "fg", bg = "surface" }
+"toast.error"          = { fg = "error", bg = "surface" }
+"overlay.border"       = { fg = "accent" }
+"overlay.title"        = { fg = "fg", bold = true }
+"settings.group"       = { fg = "accent", bold = true }
+"settings.value"       = { fg = "accent" }
+"settings.sample"      = { fg = "dim" }

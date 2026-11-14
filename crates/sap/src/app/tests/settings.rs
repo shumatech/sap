@@ -374,7 +374,7 @@ fn no_color_and_the_command_line_are_said_on_their_rows() {
     );
     to(&mut harness, "ui.theme");
     harness.keys("right right");
-    assert_eq!(row(&harness, "ui.theme").value, "catppuccin-mocha");
+    assert_eq!(row(&harness, "ui.theme").value, "catppuccin-latte");
     assert_eq!(theme(&harness), "mono", "held at mono");
 }
 
@@ -428,14 +428,14 @@ fn the_chooser_shows_each_theme_and_keeps_or_puts_back() {
     });
     to(&mut harness, "ui.theme");
     let choices = row(&harness, "ui.theme").choices;
-    assert_eq!(choices.len(), 7, "six built-ins and the directory's");
-    assert_eq!(choices[6].value, "broken");
-    assert!(choices[6].detail.is_some() && choices[0].detail.is_none());
+    assert_eq!(choices.len(), 13, "twelve built-ins and the directory's");
+    assert_eq!(choices[12].value, "broken");
+    assert!(choices[12].detail.is_some() && choices[0].detail.is_none());
 
     harness.keys("enter down");
     assert_eq!(theme(&harness), "mono", "tried");
     harness.keys("down");
-    assert_eq!(theme(&harness), "catppuccin-mocha");
+    assert_eq!(theme(&harness), "catppuccin-latte");
     harness.keys("esc");
     assert_eq!(theme(&harness), "default", "put back");
     assert_eq!(row(&harness, "ui.theme").value, "default");
@@ -443,7 +443,7 @@ fn the_chooser_shows_each_theme_and_keeps_or_puts_back() {
 
     // Through two to the third, kept: one change for `u`.
     harness.keys("enter down down down enter");
-    assert_eq!(theme(&harness), "gruvbox-dark");
+    assert_eq!(theme(&harness), "catppuccin-mocha");
     assert!(row(&harness, "ui.theme").unsaved);
     harness.keys("u");
     assert_eq!(theme(&harness), "default", "the whole visit undone");
@@ -455,7 +455,7 @@ fn the_chooser_shows_each_theme_and_keeps_or_puts_back() {
     assert_eq!(theme(&harness), "default");
     assert!(harness.toast().is_some_and(|(_, error)| error));
     harness.keys("up enter");
-    assert_eq!(theme(&harness), "solarized-light");
+    assert_eq!(theme(&harness), "tokyo-night");
     harness.keys("u");
     assert_eq!(theme(&harness), "default");
 }

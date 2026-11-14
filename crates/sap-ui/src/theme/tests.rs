@@ -29,10 +29,16 @@ fn every_builtin_loads_cleanly_and_styles_every_key() {
         [
             "default",
             "mono",
+            "catppuccin-latte",
             "catppuccin-mocha",
+            "dracula",
+            "everforest-dark",
+            "github-light",
             "gruvbox-dark",
             "nord",
-            "solarized-light"
+            "solarized-dark",
+            "solarized-light",
+            "tokyo-night"
         ]
     );
     let empty = themes(&[]);

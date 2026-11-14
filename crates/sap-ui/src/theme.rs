@@ -143,13 +143,26 @@ style_keys! {
     SettingsSample = "settings.sample",
 }
 
-/// The built-in themes, by name, with their TOML.
-const BUILTINS: [(&str, &str); 6] = [
+/// The built-in themes, by name, with their TOML: the plain two, then the colored ones by name.
+const BUILTINS: [(&str, &str); 12] = [
     ("default", include_str!("../assets/themes/default.toml")),
     ("mono", include_str!("../assets/themes/mono.toml")),
     (
+        "catppuccin-latte",
+        include_str!("../assets/themes/catppuccin-latte.toml"),
+    ),
+    (
         "catppuccin-mocha",
         include_str!("../assets/themes/catppuccin-mocha.toml"),
+    ),
+    ("dracula", include_str!("../assets/themes/dracula.toml")),
+    (
+        "everforest-dark",
+        include_str!("../assets/themes/everforest-dark.toml"),
+    ),
+    (
+        "github-light",
+        include_str!("../assets/themes/github-light.toml"),
     ),
     (
         "gruvbox-dark",
@@ -157,8 +170,16 @@ const BUILTINS: [(&str, &str); 6] = [
     ),
     ("nord", include_str!("../assets/themes/nord.toml")),
     (
+        "solarized-dark",
+        include_str!("../assets/themes/solarized-dark.toml"),
+    ),
+    (
         "solarized-light",
         include_str!("../assets/themes/solarized-light.toml"),
+    ),
+    (
+        "tokyo-night",
+        include_str!("../assets/themes/tokyo-night.toml"),
     ),
 ];
 
