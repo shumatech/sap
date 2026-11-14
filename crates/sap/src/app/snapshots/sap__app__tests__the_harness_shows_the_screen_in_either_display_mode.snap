@@ -36,12 +36,12 @@ inline
 │ Rush · Moving Pictures                                                         │
 │ FLAC                                                                           │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
-│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
+│ ␣ play/pause  , . prev/next  [ ] seek  - + volume  ^R repeat  q quit  ? help   │
 │.aaaaaaaaaa.....................................................................│
 │.bbbbccc........................................................................│
 │.cccc...........................................................................│
 │.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
-│.a.cccccccccc..aaa.ccccccccc..aaa.cccc..aa.ccccccccccc..a.cccc..a.cccc..........│
+│.a.cccccccccc..aaa.ccccccccc..aaa.cccc..aaa.cccccc..aa.cccccc..a.cccc..a.cccc...│
 a: fg Cyan, bold
 b: bold
 c: dim

@@ -42,7 +42,10 @@ const GLOBAL: &[Spec] = &[
     item(&[Action::PlayPause], "play/pause", 9),
     item(&[Action::Previous, Action::Next], "prev/next", 8),
     item(&[Action::SeekBack, Action::SeekForward], "seek", 7),
-    item(&[Action::ToggleDisplay], "full screen", 6),
+    item(&[Action::VolumeDown, Action::VolumeUp], "volume", 6),
+    item(&[Action::CycleRepeat], "repeat", 4),
+    // `?` and 1–4 go full screen too, so it's the first to give way.
+    item(&[Action::ToggleDisplay], "full screen", 3),
     item(&[Action::Quit], "quit", 5),
     HELP,
 ];

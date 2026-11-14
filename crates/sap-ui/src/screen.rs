@@ -9,7 +9,8 @@
 //!
 //! [`Arrangement`] fits the screen to the terminal (§3.13): the expanded player drops to compact
 //! when it doesn't fit, then a full screen too short for the manager looks like inline mode, and
-//! a terminal too narrow for the help bar goes without it.
+//! a terminal too narrow for the help bar goes without it, as the inline player does when
+//! `ui.inline_help` is off. With no help bar, a toast borrows the player's details line.
 
 #[cfg(test)]
 mod tests;
@@ -63,7 +64,7 @@ impl Arrangement {
     /// How the screen in `ui`'s display mode fits a terminal of `size`.
     #[must_use]
     pub fn new(ui: &UiState, size: Size) -> Self {
-        let help = size.width >= HELP_MIN_WIDTH;
+        let help = size.width >= HELP_MIN_WIDTH && !(ui.inline && ui.hide_inline_help);
         // The tab bar and the help bar.
         let bars = 1 + u16::from(help);
         let fits = |layout: PlayerLayout| {
@@ -84,7 +85,7 @@ impl Arrangement {
         }
     }
 
-    /// The height of an inline viewport: the player and the help bar.
+    /// The height of an inline viewport: the player, and the help bar if it's shown.
     #[must_use]
     pub fn inline_height(self) -> u16 {
         self.layout.rows() + u16::from(self.help)
@@ -539,17 +540,23 @@ impl Screen {
                 height,
                 ..area
             };
+            let (bar, details) = render_player(frame, player, arranged.layout, ctx);
             self.hits = Hits {
                 tabs: Vec::new(),
                 player,
-                bar: render_player(frame, player, arranged.layout, ctx),
+                bar,
                 manager: Rect::default(),
             };
-            // With no tab bar, a toast takes the help bar's row.
+            // With no tab bar, a toast takes the help bar's row, else the player's details line.
             match ctx.toasts.current(ctx.now) {
-                Some(toast) if arranged.help => render_toast(frame, help_row, toast, ctx),
-                _ if arranged.help => render_help(frame, help_row, &global_help(ctx), ctx),
-                _ => {}
+                Some(toast) if arranged.help => render_toast(frame, help_row, toast, true, ctx),
+                Some(toast) => {
+                    if let Some(row) = details {
+                        render_toast(frame, row, toast, false, ctx);
+                    }
+                }
+                None if arranged.help => render_help(frame, help_row, &global_help(ctx), ctx),
+                None => {}
             }
             return;
         }
@@ -583,7 +590,7 @@ impl Screen {
             Some(overlay) => overlay.help(ctx),
             None => self.focused(ctx.ui.mode).help(ctx),
         });
-        let bar = render_player(frame, player, arranged.layout, ctx);
+        let (bar, _) = render_player(frame, player, arranged.layout, ctx);
         self.hits = Hits {
             tabs,
             player,
@@ -716,14 +723,15 @@ fn render_tabs(
 }
 
 /// The player, returning where its position bar is.
+/// Draws the player in `area`, and says where its position bar and its details line are.
 fn render_player(
     frame: &mut Frame<'_>,
     area: Rect,
     layout: PlayerLayout,
     ctx: &ViewCtx<'_>,
-) -> Option<Rect> {
+) -> (Option<Rect>, Option<Rect>) {
     if area.is_empty() {
-        return None;
+        return (None, None);
     }
     let entry = ctx.playing;
     let art = entry.map(|entry| ArtKey::File(entry.track.locator.clone()));
@@ -747,8 +755,9 @@ fn render_player(
         panel = panel.artwork(painter);
     }
     let bar = panel.bar_area(area);
+    let details = panel.details_row(area);
     frame.render_widget(panel, area);
-    bar
+    (bar, details)
 }
 
 fn global_help(ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
@@ -759,16 +768,25 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, items: &[HelpItem], ctx: &View
     frame.render_widget(HelpBar::new(items, ctx.theme), area);
 }
 
-/// A toast in a row of its own, where the tab bar isn't shown.
-fn render_toast(frame: &mut Frame<'_>, area: Rect, toast: &Toast, ctx: &ViewCtx<'_>) {
+/// A toast in a row of its own where the tab bar isn't shown, after a space if `pad`, over
+/// what's drawn there.
+fn render_toast(frame: &mut Frame<'_>, area: Rect, toast: &Toast, pad: bool, ctx: &ViewCtx<'_>) {
     let key = if toast.error {
         StyleKey::ToastError
     } else {
         StyleKey::Toast
     };
-    let text = ellipsize_end(&toast.text, usize::from(area.width.saturating_sub(1)));
+    let pad = if pad { " " } else { "" };
+    let room = usize::from(area.width).saturating_sub(pad.len());
+    let text = ellipsize_end(&toast.text, room);
+    let buf = frame.buffer_mut();
+    for x in area.left()..area.right() {
+        if let Some(cell) = buf.cell_mut(Position::new(x, area.y)) {
+            cell.reset();
+        }
+    }
     let line = Line::from(vec![
-        Span::raw(" "),
+        Span::raw(pad),
         Span::styled(text, ctx.theme.style(key)),
     ]);
     frame.render_widget(line, area);

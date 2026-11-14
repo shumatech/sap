@@ -3,8 +3,8 @@ source: crates/sap-ui/src/widgets/tests.rs
 expression: out
 ---
 default Global (80)
-│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
-│.a.bbbbbbbbbb..aaa.bbbbbbbbb..aaa.bbbb..aa.bbbbbbbbbbb..a.bbbb..a.bbbb..........│
+│ ␣ play/pause  , . prev/next  [ ] seek  - + volume  ^R repeat  q quit  ? help   │
+│.a.bbbbbbbbbb..aaa.bbbbbbbbb..aaa.bbbb..aaa.bbbbbb..aa.bbbbbb..a.bbbb..a.bbbb...│
 a: fg Cyan, bold
 b: dim
 default Queue (100)
@@ -23,8 +23,8 @@ default Queue (40)
 a: fg Cyan, bold
 b: dim
 mono Global (80)
-│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
-│.a.bbbbbbbbbb..aaa.bbbbbbbbb..aaa.bbbb..aa.bbbbbbbbbbb..a.bbbb..a.bbbb..........│
+│ ␣ play/pause  , . prev/next  [ ] seek  - + volume  ^R repeat  q quit  ? help   │
+│.a.bbbbbbbbbb..aaa.bbbbbbbbb..aaa.bbbb..aaa.bbbbbb..aa.bbbbbb..a.bbbb..a.bbbb...│
 a: bold
 b: dim
 mono Queue (100)

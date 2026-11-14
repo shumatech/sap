@@ -56,6 +56,7 @@ fn values_are_read() {
         mouse = false
         media_controls = false
         borders = "minimal"
+        inline_help = false
 
         [playback]
         seek_small = "5s"
@@ -75,7 +76,9 @@ fn values_are_read() {
     assert!(!config.ui.mouse);
     assert!(!config.ui.media_controls);
     assert_eq!(config.ui.borders, Borders::Minimal);
+    assert!(!config.ui.inline_help);
     assert_eq!(config.ui.theme, "default", "unset keys keep their defaults");
+    assert!(Config::default().ui.inline_help, "shown by default");
     assert_eq!(config.playback.seek_small, Duration::from_secs(5));
     assert_eq!(config.playback.seek_large, Duration::from_secs(90));
     assert_eq!(config.playback.resume, Resume::None);

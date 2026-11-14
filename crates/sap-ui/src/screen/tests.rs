@@ -364,6 +364,25 @@ fn the_screen_is_arranged_for_its_size() {
         ],
         [9, 5, 4]
     );
+
+    // `ui.inline_help = false`: the inline player alone; a full screen keeps its bar.
+    let hidden = |inline, layout, width, height| {
+        let ui = UiState {
+            inline,
+            layout,
+            hide_inline_help: true,
+            ..UiState::default()
+        };
+        let arranged = Arrangement::new(&ui, Size::new(width, height));
+        (arranged.help, arranged.inline_height())
+    };
+    assert_eq!(hidden(true, expanded, 80, 24), (false, 8));
+    assert_eq!(hidden(true, compact, 80, 24), (false, 4));
+    assert!(hidden(false, compact, 80, 24).0, "full screen");
+    assert!(
+        hidden(false, compact, 80, 6).0,
+        "full screen, too short for the manager"
+    );
 }
 
 #[test]
@@ -616,8 +635,33 @@ fn a_toast_shows_over_the_scan_and_inline_in_the_help_row() {
     world.ui.inline = true;
     let _ = writeln!(out, "inline, an error, in the help row");
     out.push_str(&render(&mut screen, &world, 80, 5));
-    let _ = writeln!(out, "too narrow for the help row: not shown");
+    let _ = writeln!(out, "too narrow for the help row: on the details line");
     out.push_str(&render(&mut screen, &world, 28, 4));
+    insta::assert_snapshot!(out);
+}
+
+#[test]
+fn without_its_help_bar_the_inline_player_shows_toasts_on_its_details_line() {
+    let mut out = String::new();
+    let mut world = World::playing();
+    world.ui.inline = true;
+    world.ui.hide_inline_help = true;
+    let mut screen = Screen::new();
+    for layout in [PlayerLayout::Compact, PlayerLayout::Expanded] {
+        world.ui.layout = layout;
+        let rows = Arrangement::new(&world.ui, Size::new(80, 24)).inline_height();
+        world.toasts = crate::toast::Toasts::default();
+        let _ = writeln!(out, "{layout:?}, no help bar");
+        out.push_str(&render(&mut screen, &world, 80, rows));
+        world.toasts.info("Volume 85%");
+        let _ = writeln!(out, "{layout:?}, a toast");
+        out.push_str(&render(&mut screen, &world, 80, rows));
+    }
+    world.ui.layout = PlayerLayout::Compact;
+    world.ui.inline = false;
+    world.toasts = crate::toast::Toasts::default();
+    let _ = writeln!(out, "full screen keeps its help bar");
+    out.push_str(&render(&mut screen, &world, 80, 5));
     insta::assert_snapshot!(out);
 }
 

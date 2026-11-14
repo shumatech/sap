@@ -602,7 +602,8 @@ fn help_bars_show_the_bound_keys() {
     // As DESIGN.md §3.5–§3.7 shows them.
     assert_eq!(
         bar(&keymap, KeyContext::Global, short),
-        "␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help"
+        "␣ play/pause  , . prev/next  [ ] seek  - + volume  ^R repeat  ^F full screen  q quit  \
+         ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::LibraryAlbums, short),

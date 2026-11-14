@@ -79,6 +79,7 @@ impl Settings {
                 config::Borders::Full => Borders::Full,
                 config::Borders::Minimal => Borders::Minimal,
             },
+            hide_inline_help: !config.ui.inline_help,
             keys: if icon_set == IconSet::Ascii {
                 LabelStyle::Ascii
             } else {

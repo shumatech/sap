@@ -124,6 +124,8 @@ pub struct UiState {
     pub keys: LabelStyle,
     /// How panes are framed.
     pub borders: Borders,
+    /// Whether the inline player goes without its help bar (`ui.inline_help = false`).
+    pub hide_inline_help: bool,
 }
 
 /// What components read while handling keys and drawing. Nothing in it can be changed: a

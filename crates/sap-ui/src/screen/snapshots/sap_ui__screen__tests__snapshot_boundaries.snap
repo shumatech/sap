@@ -167,7 +167,7 @@ too short for the manager (80×11)
 │ 🬝🬂▇🬎🬎▇🬂🬏  Rush · Moving Pictures                                               │
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1 · 1981 · FLAC                                                │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
-│ ␣ play/pause  , . prev/next  [ ] seek  ^F full screen  q quit  ? help          │
+│ ␣ play/pause  , . prev/next  [ ] seek  - + volume  ^R repeat  q quit  ? help   │
 │................................................................................│
 │................................................................................│
 │................................................................................│
@@ -178,7 +178,7 @@ too short for the manager (80×11)
 │.defggfeh..iiiijjj..............................................................│
 │.hklmmlkh..jjjjjjjjjjjjjjjjjjjjj................................................│
 │.aaannaaa..jjjj.oooooooooooooijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj.jjjj.│
-│.c.jjjjjjjjjj..ccc.jjjjjjjjj..ccc.jjjj..cc.jjjjjjjjjjj..c.jjjj..c.jjjj..........│
+│.c.jjjjjjjjjj..ccc.jjjjjjjjj..ccc.jjjj..ccc.jjjjjj..cc.jjjjjj..c.jjjj..c.jjjj...│
 a: fg #2A2A30, bg #2A2A30
 b: fg #38383F, bg #2A2A30
 c: fg Cyan, bold
@@ -269,7 +269,7 @@ inline, expanded fits (60×9)
 │   🬁▀▂▁🬈🬃🬇🬅▁▂▀🬀     Format  FLAC                            │
 │      ▇▇▇▇▇▇                                                │
 │                    1:02 ━━━━━━●······················ 4:36 │
-│ ␣ play/pause  , . prev/next  [ ] seek  ? help              │
+│ ␣ play/pause  , . prev/next  [ ] seek  - + volume  ? help  │
 │.aaaaaaaaaaaaaaaa...bbbbbbbbbb..............................│
 │.aaaaacdeedcaaaaa...ffff....................................│
 │.aaghijkkkkjihlaa...........................................│
@@ -278,7 +278,7 @@ inline, expanded fits (60×9)
 │.aalwxykkkkyxwlaa...tttttttt................................│
 │.aaaaazABBAzaaaaa...........................................│
 │.aaaaaaaaaaaaaaaa...tttt.CCCCCCftttttttttttttttttttttt.tttt.│
-│.b.tttttttttt..bbb.ttttttttt..bbb.tttt..b.tttt..............│
+│.b.tttttttttt..bbb.ttttttttt..bbb.tttt..bbb.tttttt..b.tttt..│
 a: fg #2A2A30, bg #2A2A30
 b: fg Cyan, bold
 c: fg #2B2B31, bg #2A2A30

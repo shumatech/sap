@@ -43,6 +43,10 @@ pub struct Config {
 /// `[ui]`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a key of the file's [ui], on or off"
+)]
 pub struct Ui {
     /// The theme name: built in, or a file in the themes directory.
     pub theme: String,
@@ -62,6 +66,8 @@ pub struct Ui {
     pub inline_exit: InlineExit,
     /// Whether inline mode keeps a line of history per track played.
     pub inline_history: bool,
+    /// Whether the inline player shows its help bar.
+    pub inline_help: bool,
     /// How every progress bar is drawn.
     pub progress_style: ProgressStyle,
     /// How panes are framed.
@@ -80,6 +86,7 @@ impl Default for Ui {
             media_controls: true,
             inline_exit: InlineExit::default(),
             inline_history: false,
+            inline_help: true,
             progress_style: ProgressStyle::default(),
             borders: Borders::default(),
         }

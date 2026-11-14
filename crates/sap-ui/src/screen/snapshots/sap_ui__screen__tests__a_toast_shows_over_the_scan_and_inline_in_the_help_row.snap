@@ -48,16 +48,17 @@ b: bold
 c: dim
 d: fg Cyan
 e: fg Red, reversed
-too narrow for the help row: not shown
+too narrow for the help row: on the details line
 │ Tom Sawyer          ▶  1/2 │
 │ Rush · Moving Pictures     │
-│ Track 1 · 1981 · FLAC      │
+│ Couldn't play Black Dog —… │
 │ 1:02 ━━━●············ 4:36 │
 │.aaaaaaaaaa.................│
 │.bbbbccc....................│
-│.ccccccccccccccccccccc......│
-│.cccc.dddbcccccccccccc.cccc.│
+│.dddddddddddddddddddddddddd.│
+│.cccc.eeebcccccccccccc.cccc.│
 a: fg Cyan, bold
 b: bold
 c: dim
-d: fg Cyan
+d: fg Red, reversed
+e: fg Cyan

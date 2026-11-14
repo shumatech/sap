@@ -1,0 +1,89 @@
+---
+source: crates/sap-ui/src/screen/tests.rs
+expression: out
+---
+Compact, no help bar
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush · Moving Pictures                                                         │
+│ Track 1 · 1981 · FLAC                                                          │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│.aaaaaaaaaa.....................................................................│
+│.bbbbccc........................................................................│
+│.ccccccccccccccccccccc..........................................................│
+│.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+Compact, a toast
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush · Moving Pictures                                                         │
+│ Volume 85%                                                                     │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│.aaaaaaaaaa.....................................................................│
+│.bbbbccc........................................................................│
+│.dddddddddd.....................................................................│
+│.cccc.eeeeeeeeeeeeeeebcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: reversed
+e: fg Cyan
+Expanded, no help bar
+│ Tom Sawyer                                                           ▶ Playing │
+│ Rush                                                                    1 of 2 │
+│ Moving Pictures                                                        vol 80% │
+│ Track   1                                                                      │
+│ Year    1981                                                                   │
+│ Format  FLAC                                                                   │
+│                                                                                │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│.aaaaaaaaaa.....................................................................│
+│.bbbb...........................................................................│
+│................................................................................│
+│.cccccccc.......................................................................│
+│.cccccccc.......................................................................│
+│.cccccccc.......................................................................│
+│................................................................................│
+│.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan
+Expanded, a toast
+│ Tom Sawyer                                                           ▶ Playing │
+│ Rush                                                                    1 of 2 │
+│ Moving Pictures                                                        vol 80% │
+│ Track   1                                                                      │
+│ Year    1981                                                                   │
+│ Format  FLAC                                                                   │
+│ Volume 85%                                                                     │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│.aaaaaaaaaa.....................................................................│
+│.bbbb...........................................................................│
+│................................................................................│
+│.cccccccc.......................................................................│
+│.cccccccc.......................................................................│
+│.cccccccc.......................................................................│
+│.dddddddddd.....................................................................│
+│.cccc.eeeeeeeeeeeeeeebcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: reversed
+e: fg Cyan
+full screen keeps its help bar
+│ Tom Sawyer                                                    ▶  1/2   vol 80% │
+│ Rush · Moving Pictures                                                         │
+│ Track 1 · 1981 · FLAC                                                          │
+│ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
+│ ␣ play/pause  , . prev/next  [ ] seek  - + volume  ^R repeat  q quit  ? help   │
+│.aaaaaaaaaa.....................................................................│
+│.bbbbccc........................................................................│
+│.ccccccccccccccccccccc..........................................................│
+│.cccc.dddddddddddddddbcccccccccccccccccccccccccccccccccccccccccccccccccccc.cccc.│
+│.a.cccccccccc..aaa.ccccccccc..aaa.cccc..aaa.cccccc..aa.cccccc..a.cccc..a.cccc...│
+a: fg Cyan, bold
+b: bold
+c: dim
+d: fg Cyan

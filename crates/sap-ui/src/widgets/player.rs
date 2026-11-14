@@ -281,6 +281,24 @@ impl<'a> PlayerPanel<'a> {
         self.bar_on(self.progress_row(text)?)
     }
 
+    /// The details line when the panel is drawn in `area`, if it has room for one: compact's
+    /// third line (`Track 1 · 1981 · FLAC`), or expanded's last above the position bar. What a
+    /// toast borrows when there's no help bar.
+    #[must_use]
+    pub fn details_row(&self, area: Rect) -> Option<Rect> {
+        let (_, text) = self.split(area)?;
+        let y = match self.layout {
+            PlayerLayout::Compact if text.height > 2 => text.y + 2,
+            PlayerLayout::Expanded if text.height > 2 => text.bottom() - 2,
+            _ => return None,
+        };
+        Some(Rect {
+            y,
+            height: 1,
+            ..text
+        })
+    }
+
     /// The position line in `text`, if it has room for one.
     fn progress_row(&self, text: Rect) -> Option<Rect> {
         let y = match self.layout {

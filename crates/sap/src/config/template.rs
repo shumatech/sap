@@ -30,6 +30,8 @@ media_controls = true
 inline_exit = "clear"
 # Whether inline mode leaves a line in the scrollback for each track played.
 inline_history = false
+# Whether the inline player shows its help bar. Without it, toasts take the player's details line.
+inline_help = true
 # How every progress bar is drawn: dots | line | blocks | ascii.
 progress_style = "dots"
 # How panes are framed: full | minimal.
