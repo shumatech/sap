@@ -33,7 +33,7 @@ use sap_library::scanner::ScanError;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
-use sap_ui::intent::ManagerMode;
+use sap_ui::intent::{ManagerMode, QueueSort};
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::mouse::Mouse;
 
@@ -590,11 +590,17 @@ impl App {
         }
     }
 
-    /// Queues `tracks` and plays the first that can be played.
-    pub fn play(&mut self, tracks: Vec<Track>) {
+    /// Queues `tracks`, sorts the queue as `sort` says (`--sort`), and plays the first that can
+    /// be played. The sort is a queue edit of its own, so undoing it gives `tracks`' order.
+    pub fn play(&mut self, tracks: Vec<Track>, sort: Option<QueueSort>) {
         let tracks = tracks.into_iter().map(Arc::new).collect();
-        let entries = self.state.queue.apply(QueueOp::Append(tracks));
-        if let Some(&first) = entries.first() {
+        if self.state.queue.apply(QueueOp::Append(tracks)).is_empty() {
+            return;
+        }
+        if let Some(sort) = sort {
+            self.executor.sort_queue(sort, &mut self.state);
+        }
+        if let Some(first) = self.state.queue.entries().first().map(|entry| entry.id) {
             self.executor.play(first, &mut self.state);
         }
         self.follow_player();

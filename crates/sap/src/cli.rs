@@ -6,7 +6,14 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use clap::error::ErrorKind;
 use clap::{ArgAction, ArgMatches, CommandFactory as _, FromArgMatches as _, Parser};
+use sap_core::queue::SortKey;
+use sap_ui::intent::QueueSort;
+
+/// The keys `--sort` takes, as its errors list them.
+const SORT_KEYS: &str = "artist, album, title, track, year or genre (KEY:desc for high to low), \
+                         or shuffle";
 
 /// Simple Audio Player: a terminal music player and library manager.
 #[derive(Debug, Default, Parser)]
@@ -25,6 +32,11 @@ pub struct Cli {
     /// The ITEMs and `-p` names, in the order they were given.
     #[arg(skip)]
     pub items: Vec<CliItem>,
+
+    /// Sort the queue once it's loaded: artist, album, title, track, year or genre (KEY:desc
+    /// for high to low), or shuffle
+    #[arg(short, long, value_name = "KEY", value_parser = parse_sort)]
+    pub sort: Option<QueueSort>,
 
     /// Start in full screen
     #[arg(short, long, conflicts_with = "inline")]
@@ -90,13 +102,42 @@ impl Cli {
             .collect();
         items.sort_by_key(|(index, _)| *index);
         cli.items = items.into_iter().map(|(_, item)| item).collect();
+        if cli.sort.is_some() && cli.items.is_empty() {
+            return Err(Self::command().error(
+                ErrorKind::MissingRequiredArgument,
+                "--sort needs files, folders or playlists to play",
+            ));
+        }
         Ok(cli)
     }
 }
 
+/// `--sort`'s KEY: a sort menu's key, any case, with `:desc` for high to low; or `shuffle`.
+fn parse_sort(text: &str) -> Result<QueueSort, String> {
+    let lower = text.to_ascii_lowercase();
+    let (name, descending) = match lower.split_once(':') {
+        Some((name, "desc")) => (name, true),
+        Some(_) => return Err(format!("use KEY or KEY:desc, KEY being {SORT_KEYS}")),
+        None => (lower.as_str(), false),
+    };
+    let key = match name {
+        "artist" => SortKey::Artist,
+        "album" => SortKey::Album,
+        "title" => SortKey::Title,
+        "track" => SortKey::TrackNumber,
+        "year" => SortKey::Year,
+        "genre" => SortKey::Genre,
+        "shuffle" if descending => return Err("a shuffle has no direction".to_owned()),
+        "shuffle" => return Ok(QueueSort::Shuffle),
+        _ => return Err(format!("the keys are {SORT_KEYS}")),
+    };
+    Ok(QueueSort::By { key, descending })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Cli, CliItem};
+    use super::{Cli, CliItem, QueueSort, SortKey, parse_sort};
+    use clap::error::ErrorKind;
     use clap::{CommandFactory as _, Parser as _};
 
     #[test]
@@ -169,6 +210,52 @@ mod tests {
         assert!(
             Cli::try_parse_ordered_from(["sap", "-p"]).is_err(),
             "-p needs a name"
+        );
+    }
+
+    #[test]
+    fn sort_takes_the_menus_keys_with_desc_or_shuffle() {
+        let by = |key, descending| Ok(QueueSort::By { key, descending });
+        assert_eq!(parse_sort("artist"), by(SortKey::Artist, false));
+        assert_eq!(parse_sort("album"), by(SortKey::Album, false));
+        assert_eq!(parse_sort("title"), by(SortKey::Title, false));
+        assert_eq!(parse_sort("track"), by(SortKey::TrackNumber, false));
+        assert_eq!(parse_sort("Year:DESC"), by(SortKey::Year, true), "any case");
+        assert_eq!(parse_sort("genre:desc"), by(SortKey::Genre, true));
+        assert_eq!(parse_sort("SHUFFLE"), Ok(QueueSort::Shuffle));
+        assert_eq!(
+            parse_sort("shuffle:desc"),
+            Err("a shuffle has no direction".to_owned())
+        );
+        assert!(
+            parse_sort("yeer")
+                .unwrap_err()
+                .contains("artist, album, title")
+        );
+        assert!(
+            parse_sort("year:up")
+                .unwrap_err()
+                .starts_with("use KEY or KEY:desc")
+        );
+
+        let cli = Cli::try_parse_ordered_from(["sap", "-s", "year:desc", "a.flac"]).unwrap();
+        assert_eq!(cli.sort, by(SortKey::Year, true).ok());
+        let cli = Cli::try_parse_ordered_from(["sap", "--sort=shuffle", "-p", "Rock"]).unwrap();
+        assert_eq!(cli.sort, Some(QueueSort::Shuffle));
+        let error = Cli::try_parse_ordered_from(["sap", "--sort", "yeer", "a.flac"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
+        assert!(error.to_string().contains("the keys are artist"), "{error}");
+    }
+
+    #[test]
+    fn sort_needs_something_to_play() {
+        let error = Cli::try_parse_ordered_from(["sap", "--sort", "shuffle"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        assert!(
+            error
+                .to_string()
+                .contains("--sort needs files, folders or playlists to play"),
+            "{error}"
         );
     }
 }

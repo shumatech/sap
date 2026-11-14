@@ -159,6 +159,13 @@ impl IntentExecutor {
         }
     }
 
+    /// Sorts the whole queue as the sort menu does, as a queue edit of its own.
+    pub fn sort_queue(&mut self, sort: QueueSort, state: &mut AppState) {
+        state.queue.clear_selection();
+        state.queue.apply(QueueOp::Sort(self.sort_spec(sort)));
+        self.playback.refresh_next(&state.queue, state.ui.repeat);
+    }
+
     /// Plays `entry` from its start.
     pub fn play(&mut self, entry: EntryId, state: &mut AppState) {
         self.playback.play(&mut state.queue, entry, false);

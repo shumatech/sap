@@ -131,7 +131,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         app.state_mut().terminal = Size::new(width, height);
     }
     if !tracks.is_empty() {
-        app.play(tracks);
+        app.play(tracks, cli.sort);
     }
     #[cfg(all(feature = "mpris", target_os = "linux"))]
     if config.ui.media_controls {
@@ -728,7 +728,7 @@ mod tests {
                 )
             })
             .collect();
-        harness.app_mut().play(tracks);
+        harness.app_mut().play(tracks, None);
         let queue = &harness.app().state().queue;
         assert_eq!(queue.len(), 2);
         let first = queue.entries()[0].id;

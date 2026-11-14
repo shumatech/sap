@@ -10,7 +10,7 @@ use sap_core::model::{AudioProperties, Codec, Locator, Track};
 use sap_core::queue::{RepeatMode, SortKey, SortSpec};
 use sap_core::status::PlayState;
 use sap_library::service::LibraryEvent;
-use sap_ui::intent::ManagerMode;
+use sap_ui::intent::{ManagerMode, QueueSort};
 use sap_ui::keymap::LabelStyle;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::widgets::PlayerLayout;
@@ -606,6 +606,59 @@ fn the_shuffle_reorders_the_queue_with_the_seed() {
     assert_ne!(
         titles(&harness),
         ["Tom Sawyer", "Time", "Kashmir", "Breathe", "Sirius"]
+    );
+}
+
+#[test]
+fn the_command_lines_sort_is_an_edit_of_its_own_and_plays_from_the_top() {
+    let mut harness = AppHarness::new();
+    harness.app_mut().play(
+        mixed(),
+        Some(QueueSort::By {
+            key: SortKey::Year,
+            descending: true,
+        }),
+    );
+    assert_eq!(
+        titles(&harness),
+        ["Sirius", "Tom Sawyer", "Kashmir", "Breathe", "Time"],
+        "newest first; one album's tracks by number"
+    );
+    let queue = &harness.app().state().queue;
+    let top = &queue.entries()[0];
+    assert_eq!(queue.current(), Some(top.id));
+    let locator = top.track.locator.clone();
+    assert!(matches!(
+        &harness.player().take_commands()[..],
+        [PlayerCommand::Load { locator: loaded, .. }] if *loaded == locator
+    ));
+    harness.keys("2 u");
+    assert_eq!(
+        titles(&harness),
+        ["Tom Sawyer", "Time", "Kashmir", "Breathe", "Sirius"],
+        "the order given"
+    );
+}
+
+#[test]
+fn the_command_lines_shuffle_takes_a_seed() {
+    let mut queued = AppHarness::new();
+    queued.queue(mixed());
+    let mut expected = queued.app().state().queue.clone();
+    expected.apply(QueueOp::Sort(SortSpec::new(SortKey::Random(
+        crate::harness::SHUFFLE_SEED,
+    ))));
+    let mut harness = AppHarness::new();
+    harness.app_mut().play(mixed(), Some(QueueSort::Shuffle));
+    let shuffled: Vec<_> = expected
+        .entries()
+        .iter()
+        .map(|entry| entry.track.display_title().into_owned())
+        .collect();
+    assert_eq!(titles(&harness), shuffled);
+    assert_eq!(
+        harness.app().state().queue.current(),
+        Some(harness.app().state().queue.entries()[0].id)
     );
 }
 
