@@ -781,6 +781,23 @@ impl PlaylistStore {
             .collect())
     }
 
+    /// The files of the listed playlists of the kinds sap reads, in the order they were listed,
+    /// without reading them: for finding a playlist by its name.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    pub fn listed_files(&self) -> Result<Vec<PathBuf>, LibraryError> {
+        let rows = self.library.playlists().map_err(LibraryError::new)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                playlist_kind(&row.kind)?;
+                row.path
+            })
+            .collect())
+    }
+
     /// The file of `playlist`, a row of the library's `playlists`.
     ///
     /// # Errors

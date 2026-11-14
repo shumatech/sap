@@ -5,10 +5,8 @@
 
 use std::process::ExitCode;
 
-use clap::Parser as _;
-
 fn main() -> ExitCode {
-    let cli = sap::cli::Cli::parse();
+    let cli = sap::cli::Cli::parse_ordered();
     match sap::run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

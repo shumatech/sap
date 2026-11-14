@@ -39,7 +39,8 @@ use crate::bootstrap::Startup;
 use crate::cli::Cli;
 use crate::config::{self, Config};
 use crate::input::{self, InputReader};
-use crate::play_paths::{self, Play};
+use crate::play_names;
+use crate::play_paths::{self, Item, Play};
 use crate::session::{Display, SessionStore};
 
 /// Why sap won't start when it isn't in a terminal.
@@ -60,7 +61,7 @@ const TICK_SLACK: Duration = Duration::from_millis(5);
 /// that stops working.
 pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
-    if !(terminal || play_paths::reads_stdin(&cli.paths)) {
+    if !(terminal || play_paths::reads_stdin(&cli.items)) {
         bail!("{NO_TERMINAL}");
     }
     let mut config = startup.config.clone();
@@ -77,7 +78,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     };
     let library = read()?;
     let playlists = PlaylistStore::new(read()?, playlist_settings(&config, &paths.playlists_dir));
-    let tracks = command_line_tracks(cli, &playlists)?;
+    let tracks = command_line_tracks(cli, &playlists, &paths.home)?;
 
     let caps = probe();
     tracing::info!("terminal: {}", caps.summary());
@@ -108,7 +109,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let remember = Remember {
         store: &store,
         config: &config,
-        session: cli.paths.is_empty(),
+        session: cli.items.is_empty(),
     };
     let preferences = store.load_preferences();
     let saved = remember.session.then(|| store.load_session());
@@ -168,12 +169,17 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     closed.context("can't put the terminal back")
 }
 
-/// The tracks the command line's paths name.
-fn command_line_tracks(cli: &Cli, playlists: &PlaylistStore) -> anyhow::Result<Vec<Track>> {
-    if play_paths::reads_stdin(&cli.paths) {
-        piped_tracks(cli, playlists)
+/// The tracks the command line's items name, files shown under `home` with `~`.
+fn command_line_tracks(
+    cli: &Cli,
+    playlists: &PlaylistStore,
+    home: &Path,
+) -> anyhow::Result<Vec<Track>> {
+    if play_paths::reads_stdin(&cli.items) {
+        piped_tracks(cli, playlists, home)
     } else {
-        tracks_to_play(&cli.paths, playlists)
+        let items = play_paths::with_stdin(&cli.items, io::empty())?;
+        tracks_to_play(&items, playlists, home)
     }
 }
 
@@ -181,16 +187,16 @@ fn command_line_tracks(cli: &Cli, playlists: &PlaylistStore) -> anyhow::Result<V
 /// paths are read from stdin first, so what's wrong with them is said even without a terminal;
 /// then stdout must be the terminal, which takes stdin's place for keys. (Without `-`, stdin
 /// and stdout must be the terminal before anything is read.)
-fn piped_tracks(cli: &Cli, playlists: &PlaylistStore) -> anyhow::Result<Vec<Track>> {
+fn piped_tracks(cli: &Cli, playlists: &PlaylistStore, home: &Path) -> anyhow::Result<Vec<Track>> {
     if io::stdin().is_terminal() {
         bail!("`-` reads paths from stdin, but nothing is piped in");
     }
-    let paths = play_paths::with_stdin(&cli.paths, io::stdin().lock())
+    let items = play_paths::with_stdin(&cli.items, io::stdin().lock())
         .context("can't read the paths on stdin")?;
-    if paths.is_empty() {
+    if items.is_empty() {
         bail!("nothing to play: no paths on stdin");
     }
-    let tracks = tracks_to_play(&paths, playlists)?;
+    let tracks = tracks_to_play(&items, playlists, home)?;
     if !io::stdout().is_terminal() {
         bail!("{NO_TERMINAL}");
     }
@@ -229,12 +235,16 @@ fn playlist_settings(config: &Config, dir: &std::path::Path) -> PlaylistSettings
     }
 }
 
-/// The tracks `paths` play, what's wrong with them said on stderr.
-fn tracks_to_play(paths: &[PathBuf], playlists: &PlaylistStore) -> anyhow::Result<Vec<Track>> {
-    if paths.is_empty() {
+/// The tracks `items` play, what's wrong with them said on stderr.
+fn tracks_to_play(
+    items: &[Item],
+    playlists: &PlaylistStore,
+    home: &Path,
+) -> anyhow::Result<Vec<Track>> {
+    if items.is_empty() {
         return Ok(Vec::new());
     }
-    let found = queued(paths, playlists);
+    let found = queued(items, playlists, home);
     for problem in &found.problems {
         eprintln!("sap: {problem}");
     }
@@ -253,16 +263,18 @@ struct Queued {
     problems: Vec<String>,
 }
 
-/// The tracks `paths` play, each path's in its place: audio files with their tags (an
-/// unreadable one left out), and playlists as loading them in the Playlists view queues them
-/// (a stream left out).
-fn queued(paths: &[PathBuf], playlists: &PlaylistStore) -> Queued {
-    let found = play_paths::collect(paths);
+/// The tracks `items` play, each one's in its place: audio files with their tags (an
+/// unreadable one left out), and playlists, by file or by name, as loading them in the
+/// Playlists view queues them (a stream left out). Files are shown under `home` with `~`.
+fn queued(items: &[Item], playlists: &PlaylistStore, home: &Path) -> Queued {
+    let found = play_paths::collect(items);
     let mut queued = Queued {
         tracks: Vec::new(),
         problems: found.problems,
     };
     let reader = TagReader::new();
+    // Read the first time a name needs them.
+    let mut listed: Option<Vec<PathBuf>> = None;
     for item in found.items {
         match item {
             Play::Files(files) => {
@@ -274,6 +286,26 @@ fn queued(paths: &[PathBuf], playlists: &PlaylistStore) -> Queued {
                 }
             }
             Play::Playlist(path) => add_playlist(&path, playlists, &mut queued),
+            Play::Named { name, item } => {
+                let listed = match &listed {
+                    Some(listed) => listed,
+                    None => match playlists.listed_files() {
+                        Ok(files) => listed.insert(files),
+                        Err(error) => {
+                            queued
+                                .problems
+                                .push(format!("{name}: can't read the playlists: {error}"));
+                            continue;
+                        }
+                    },
+                };
+                match play_names::find(&name, listed) {
+                    Ok(path) => add_playlist(path, playlists, &mut queued),
+                    Err(unmatched) => queued
+                        .problems
+                        .push(play_names::unmatched_text(&name, item, &unmatched, home)),
+                }
+            }
         }
     }
     queued
@@ -451,7 +483,7 @@ fn watch_signals(bus: &EventBus) {
 fn starts_inline(cli: &Cli, config: &Config, caps: &GraphicsCaps, saved: Option<Display>) -> bool {
     let wanted = if cli.fullscreen {
         false
-    } else if cli.inline || !cli.paths.is_empty() {
+    } else if cli.inline || !cli.items.is_empty() {
         true
     } else {
         match config.ui.start {
@@ -574,6 +606,7 @@ mod tests {
     use sap_library::fixture::{LibraryFixture, track};
 
     use super::*;
+    use crate::cli::CliItem;
     use crate::harness::AppHarness;
 
     fn caps(outcome: ProbeOutcome) -> GraphicsCaps {
@@ -593,7 +626,7 @@ mod tests {
         let answered = caps(ProbeOutcome::Answered);
         let config = Config::default();
         let with_paths = Cli {
-            paths: vec!["album".into()],
+            items: vec![CliItem::Path("album".into())],
             ..Cli::default()
         };
         assert!(starts_inline(&with_paths, &config, &answered, None));
@@ -727,12 +760,25 @@ mod tests {
         std::fs::write(dir.path().join("Empty.m3u"), "").unwrap();
         let library = LibraryFixture::new();
         let playlists = store(&library, dir.path());
-        let error = tracks_to_play(&[dir.path().to_path_buf()], &playlists).unwrap_err();
+        let home = Path::new("/home/me");
+        let error =
+            tracks_to_play(&[Item::Given(dir.path().to_path_buf())], &playlists, home).unwrap_err();
         assert_eq!(error.to_string(), "nothing to play");
-        let error = tracks_to_play(&[dir.path().join("Empty.m3u")], &playlists).unwrap_err();
+        let error = tracks_to_play(
+            &[Item::Given(dir.path().join("Empty.m3u"))],
+            &playlists,
+            home,
+        )
+        .unwrap_err();
         assert_eq!(error.to_string(), "nothing to play", "an empty playlist");
+        let error = tracks_to_play(&[Item::Name("Nowhere".into())], &playlists, home).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "nothing to play",
+            "a name that isn't listed"
+        );
         assert!(
-            tracks_to_play(&[], &playlists).unwrap().is_empty(),
+            tracks_to_play(&[], &playlists, home).unwrap().is_empty(),
             "no paths: nothing to queue"
         );
     }
@@ -782,8 +828,10 @@ mod tests {
                 root.join("Lists/Nothing.flt"),
                 root.join("notes.txt"),
                 root.join("Lists/Nowhere.m3u"),
-            ],
+            ]
+            .map(Item::Given),
             &playlists,
+            root,
         );
         let played: Vec<&Locator> = found.tracks.iter().map(|track| &track.locator).collect();
         assert_eq!(
@@ -804,14 +852,98 @@ mod tests {
             .map(|problem| problem.replace(&format!("{}/", root.display()), ""))
             .collect();
         assert_eq!(problems.len(), 5, "{problems:#?}");
-        assert_eq!(problems[0], "Lists/Nowhere.m3u: no such file or folder");
-        assert_eq!(problems[1], "Mix: 1 stream left out");
+        assert_eq!(problems[0], "Mix: 1 stream left out");
         assert_eq!(
-            problems[2],
+            problems[1],
             "Rock: line 2 skipped: unknown field 'yeer' — did you mean 'year'?"
         );
-        assert_eq!(problems[3], "Nothing matches no tracks");
-        assert!(problems[4].starts_with("notes.txt: "), "{problems:#?}");
+        assert_eq!(problems[2], "Nothing matches no tracks");
+        assert!(problems[3].starts_with("notes.txt: "), "{problems:#?}");
+        assert_eq!(
+            problems[4], "Lists/Nowhere.m3u: no such file, folder or playlist",
+            "no file there, and no playlist by that name"
+        );
         assert_eq!(playlists.list().unwrap(), [], "nothing was listed");
+    }
+
+    #[test]
+    fn listed_playlists_play_by_name_in_their_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let lists = root.join("Music/Playlists");
+        std::fs::create_dir_all(&lists).unwrap();
+        let song = root.join("song.flac");
+        std::fs::copy(sap_fixtures::path("audio/same-song.flac"), &song).unwrap();
+        let other = root.join("other.flac");
+        std::fs::copy(&song, &other).unwrap();
+        let mut library = LibraryFixture::new();
+        let mut list = |name: &str, text: &str| {
+            let path = lists.join(name);
+            std::fs::write(&path, text).unwrap();
+            let write = library.write();
+            write
+                .add_playlist_file(&path, std::time::SystemTime::now())
+                .unwrap();
+            write.commit().unwrap();
+        };
+        list("Road Trip.m3u8", &format!("{}\n", song.display()));
+        list("Rock.m3u", &format!("{}\n", other.display()));
+        list("Rock.flt", "genre=rock\n");
+        // A folder in the way of a name.
+        std::fs::create_dir(root.join("Road Trip")).unwrap();
+        std::fs::copy(&other, root.join("Road Trip/folder.flac")).unwrap();
+        let playlists = store(&library, root);
+
+        let found = queued(
+            &[
+                Item::Given("road trip".into()),
+                Item::Given(root.join("Road Trip")),
+                Item::Name(root.join("Road Trip").display().to_string()),
+                Item::Name("Road Trip".into()),
+                Item::Given("Rock".into()),
+                Item::Name("Rock.m3u".into()),
+                Item::Given("Rok".into()),
+                Item::Name("Rok".into()),
+                Item::Piped("Road Trip".into()),
+            ],
+            &playlists,
+            root,
+        );
+        let played: Vec<PathBuf> = found
+            .tracks
+            .iter()
+            .map(|track| {
+                let Locator::File(path) = &track.locator;
+                path.strip_prefix(root).unwrap().to_path_buf()
+            })
+            .collect();
+        assert_eq!(
+            played,
+            [
+                "song.flac",
+                "Road Trip/folder.flac",
+                "song.flac",
+                "other.flac"
+            ]
+            .map(PathBuf::from),
+            "by name ignoring case; the folder is a path; -p gets past a folder"
+        );
+        let problems: Vec<String> = found
+            .problems
+            .iter()
+            .map(|problem| problem.replace(&root.display().to_string(), "R"))
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                "Road Trip: no such file or folder",
+                "R/Road Trip: no playlist is called that",
+                "Rock: 2 playlists are called that (~/Music/Playlists/Rock.m3u, \
+                 ~/Music/Playlists/Rock.flt); give the file, or the name with its extension",
+                "Rok: no such file, folder or playlist",
+                "Rok: no playlist is called that",
+            ],
+            "a piped line is never a name"
+        );
     }
 }

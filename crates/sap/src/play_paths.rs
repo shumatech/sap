@@ -9,8 +9,11 @@
 //! leaving out hidden files and folders, and playlist files. Each folder's files are in natural
 //! order (`Disc 2` before `Disc 10`), and the paths keep the order they were given in.
 //!
+//! An ITEM that's no file or folder is a listed playlist's name, looked up by the caller, as
+//! `-p NAME` always is.
+//!
 //! `-` stands for the paths on stdin, one a line, so `fd -e flac | sap -` plays what `fd` finds
-//! ([`with_stdin`]).
+//! ([`with_stdin`]). A line is a path only, never a name.
 
 use std::ffi::OsString;
 use std::fs;
@@ -21,13 +24,33 @@ use sap_core::model::PlaylistKind;
 use sap_core::text::natural_cmp;
 use sap_library::sources::AUDIO_EXTENSIONS;
 
-/// What a path plays.
+use crate::cli::CliItem;
+
+/// What the command line names, with `-`'s lines read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    /// An ITEM: a path, else a listed playlist's name.
+    Given(PathBuf),
+    /// A line from stdin: a path only.
+    Piped(PathBuf),
+    /// A `-p` name.
+    Name(String),
+}
+
+/// What an item plays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Play {
     /// Audio files: a folder's, or a file named.
     Files(Vec<PathBuf>),
     /// A playlist file.
     Playlist(PathBuf),
+    /// A listed playlist's name, to look up.
+    Named {
+        /// The name, as given.
+        name: String,
+        /// Whether it was an ITEM, no file or folder being there, rather than a `-p` name.
+        item: bool,
+    },
 }
 
 /// What the paths play, and what couldn't be read.
@@ -39,32 +62,43 @@ pub struct PlayPaths {
     pub problems: Vec<String>,
 }
 
-/// Whether `paths` asks for the paths on stdin: one of them is `-`.
+/// Whether `items` asks for the paths on stdin: one of them is `-`.
 #[must_use]
-pub fn reads_stdin(paths: &[PathBuf]) -> bool {
-    paths.iter().any(|path| path.as_os_str() == "-")
+pub fn reads_stdin(items: &[CliItem]) -> bool {
+    items.iter().any(is_dash)
 }
 
-/// `paths` with `-` replaced by the paths read from `input`, one a line, in place. Blank lines
+fn is_dash(item: &CliItem) -> bool {
+    matches!(item, CliItem::Path(path) if path.as_os_str() == "-")
+}
+
+/// `items` with `-` replaced by the paths read from `input`, one a line, in place. Blank lines
 /// are skipped, and a line's `\r` before its newline is dropped. A second `-` finds nothing
-/// left to read.
+/// left to read. Without a `-`, `input` isn't read.
 ///
 /// # Errors
 ///
 /// `input` can't be read.
-pub fn with_stdin(paths: &[PathBuf], mut input: impl BufRead) -> io::Result<Vec<PathBuf>> {
+pub fn with_stdin(items: &[CliItem], mut input: impl BufRead) -> io::Result<Vec<Item>> {
     let mut expanded = Vec::new();
-    for path in paths {
-        if path.as_os_str() != "-" {
-            expanded.push(path.clone());
-            continue;
+    for item in items {
+        match item {
+            CliItem::Path(path) if !is_dash(item) => {
+                expanded.push(Item::Given(path.clone()));
+                continue;
+            }
+            CliItem::Name(name) => {
+                expanded.push(Item::Name(name.clone()));
+                continue;
+            }
+            CliItem::Path(_) => {}
         }
         let mut line = Vec::new();
         while input.read_until(b'\n', &mut line)? > 0 {
             let text = line.strip_suffix(b"\n").unwrap_or(&line);
             let text = text.strip_suffix(b"\r").unwrap_or(text);
             if !text.is_empty() {
-                expanded.push(PathBuf::from(os_string(text)));
+                expanded.push(Item::Piped(PathBuf::from(os_string(text))));
             }
             line.clear();
         }
@@ -84,11 +118,21 @@ fn os_string(bytes: &[u8]) -> OsString {
     String::from_utf8_lossy(bytes).into_owned().into()
 }
 
-/// What `paths` play.
+/// What `items` play.
 #[must_use]
-pub fn collect(paths: &[PathBuf]) -> PlayPaths {
+pub fn collect(items: &[Item]) -> PlayPaths {
     let mut found = PlayPaths::default();
-    for path in paths {
+    for item in items {
+        let path = match item {
+            Item::Given(path) | Item::Piped(path) => path,
+            Item::Name(name) => {
+                found.items.push(Play::Named {
+                    name: name.clone(),
+                    item: false,
+                });
+                continue;
+            }
+        };
         match fs::metadata(path) {
             Ok(metadata) if metadata.is_dir() => {
                 let mut files = Vec::new();
@@ -102,6 +146,16 @@ pub fn collect(paths: &[PathBuf]) -> PlayPaths {
                 found.items.push(Play::Playlist(path.clone()));
             }
             Ok(_) => found.items.push(Play::Files(vec![path.clone()])),
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    && let Item::Given(_) = item
+                    && let Some(name) = path.to_str() =>
+            {
+                found.items.push(Play::Named {
+                    name: name.to_owned(),
+                    item: true,
+                });
+            }
             Err(error) => found
                 .problems
                 .push(format!("{}: {}", path.display(), describe(&error))),
@@ -164,44 +218,66 @@ fn describe(error: &io::Error) -> String {
 mod tests {
     use super::*;
 
-    fn paths(names: &[&str]) -> Vec<PathBuf> {
-        names.iter().map(PathBuf::from).collect()
+    fn given(names: &[&str]) -> Vec<CliItem> {
+        names
+            .iter()
+            .map(|name| CliItem::Path(PathBuf::from(name)))
+            .collect()
+    }
+
+    fn piped(names: &[&str]) -> Vec<Item> {
+        names
+            .iter()
+            .map(|name| Item::Piped(PathBuf::from(name)))
+            .collect()
+    }
+
+    /// What `paths` play, each as a line from stdin: a path only.
+    fn collect_paths(paths: &[PathBuf]) -> PlayPaths {
+        collect(&paths.iter().cloned().map(Item::Piped).collect::<Vec<_>>())
     }
 
     #[test]
     fn a_dash_is_the_paths_on_stdin_in_place() {
         let input = "Rush/YYZ.flac\n\n  spaced name.flac\r\nlast.flac".as_bytes();
         assert_eq!(
-            with_stdin(&paths(&["first.flac", "-", "after"]), input).unwrap(),
-            paths(&[
-                "first.flac",
-                "Rush/YYZ.flac",
-                "  spaced name.flac",
-                "last.flac",
-                "after"
-            ]),
+            with_stdin(&given(&["first.flac", "-", "after"]), input).unwrap(),
+            [
+                Item::Given("first.flac".into()),
+                Item::Piped("Rush/YYZ.flac".into()),
+                Item::Piped("  spaced name.flac".into()),
+                Item::Piped("last.flac".into()),
+                Item::Given("after".into()),
+            ],
             "blank lines skipped, a CRLF's CR dropped, no newline needed at the end"
         );
         assert_eq!(
-            with_stdin(&paths(&["-", "-"]), "a\nb\n".as_bytes()).unwrap(),
-            paths(&["a", "b"]),
+            with_stdin(&given(&["-", "-"]), "a\nb\n".as_bytes()).unwrap(),
+            piped(&["a", "b"]),
             "the second finds nothing left"
         );
+        assert_eq!(with_stdin(&given(&["-"]), "".as_bytes()).unwrap(), []);
+        let names = [CliItem::Name("-".into()), CliItem::Name("Rock".into())];
         assert_eq!(
-            with_stdin(&paths(&["-"]), "".as_bytes()).unwrap(),
-            paths(&[])
+            with_stdin(&names, "unread\n".as_bytes()).unwrap(),
+            [Item::Name("-".into()), Item::Name("Rock".into())],
+            "a name is never stdin"
         );
-        assert!(reads_stdin(&paths(&["a", "-"])));
-        assert!(!reads_stdin(&paths(&["a", "-b", "./-"])));
+        assert!(reads_stdin(&given(&["a", "-"])));
+        assert!(!reads_stdin(&given(&["a", "-b", "./-"])));
+        assert!(!reads_stdin(&names));
     }
 
     #[cfg(unix)]
     #[test]
     fn a_path_on_stdin_can_be_any_bytes() {
         use std::os::unix::ffi::OsStrExt as _;
-        let read = with_stdin(&paths(&["-"]), &b"caf\xe9.flac\n"[..]).unwrap();
+        let read = with_stdin(&given(&["-"]), &b"caf\xe9.flac\n"[..]).unwrap();
+        let Item::Piped(path) = &read[0] else {
+            panic!("{read:?}");
+        };
         assert_eq!(
-            read[0].as_os_str().as_bytes(),
+            path.as_os_str().as_bytes(),
             b"caf\xe9.flac",
             "Latin-1, as it was"
         );
@@ -222,6 +298,9 @@ mod tests {
             .flat_map(|item| match item {
                 Play::Files(files) => files.iter().map(|file| name(file)).collect(),
                 Play::Playlist(path) => vec![format!("▶{}", name(path))],
+                Play::Named { name, item } => {
+                    vec![format!("?{name}{}", if *item { "" } else { " (-p)" })]
+                }
             })
             .collect()
     }
@@ -244,7 +323,7 @@ mod tests {
         ] {
             touch(root, name);
         }
-        let found = collect(&[root.join("Album")]);
+        let found = collect_paths(&[root.join("Album")]);
         assert_eq!(
             names(&found, root),
             [
@@ -266,7 +345,7 @@ mod tests {
         touch(root, "a.flac");
         touch(root, "song.weird");
         touch(root, "Folder/x.wav");
-        let found = collect(&[
+        let found = collect_paths(&[
             root.join("b.flac"),
             root.join("nowhere.flac"),
             root.join("song.weird"),
@@ -294,7 +373,7 @@ mod tests {
         touch(root, "Real/one.flac");
         fs::create_dir(root.join("Music")).unwrap();
         std::os::unix::fs::symlink(root.join("Real"), root.join("Music/Linked")).unwrap();
-        let found = collect(&[root.join("Music")]);
+        let found = collect_paths(&[root.join("Music")]);
         assert_eq!(names(&found, root), ["Music/Linked/one.flac"]);
     }
 
@@ -314,7 +393,7 @@ mod tests {
         ] {
             touch(root, name);
         }
-        let found = collect(&[
+        let found = collect_paths(&[
             root.join("Road Trip.M3U8"),
             root.join("a.flac"),
             root.join("Album"),
@@ -340,11 +419,33 @@ mod tests {
             root.join("Old.m3u").display(),
             root.join("a.flac").display()
         );
-        let read = with_stdin(&paths(&["-"]), lines.as_bytes()).unwrap();
+        let read = with_stdin(&given(&["-"]), lines.as_bytes()).unwrap();
         assert_eq!(
             names(&collect(&read), root),
             ["▶Old.m3u", "a.flac"],
             "stdin's lines too"
         );
+    }
+
+    #[test]
+    fn an_item_thats_no_file_or_folder_is_a_name_and_a_line_never_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "Rock/1.flac");
+        let rock = root.join("Rock").display().to_string();
+        let found = collect(&[
+            Item::Given(rock.clone().into()),
+            Item::Name(rock.clone()),
+            Item::Given("Road Trip".into()),
+            Item::Given(root.join("Rok.flt")),
+            Item::Piped("Road Trip".into()),
+        ]);
+        let shown = names(&found, root);
+        assert_eq!(shown[0], "Rock/1.flac", "a folder comes first");
+        assert_eq!(shown[1], format!("?{rock} (-p)"), "-p is always a name");
+        assert_eq!(shown[2], "?Road Trip");
+        assert!(shown[3].starts_with('?') && shown[3].ends_with("Rok.flt"));
+        assert_eq!(shown.len(), 4, "the line is a path: {shown:?}");
+        assert_eq!(found.problems, ["Road Trip: no such file or folder"]);
     }
 }

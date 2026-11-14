@@ -1274,3 +1274,26 @@ fn a_playlist_file_plays_by_its_path_listed_or_not() {
     let store = setup.relative();
     assert_eq!(store.tracks(id).unwrap(), store.file_tracks(&flt).unwrap());
 }
+
+#[test]
+fn the_listed_files_are_the_rows_files_without_reading_them() {
+    let mut setup = Setup::new();
+    let (rock, _) = setup.playlist("Rock.flt", "genre=rock\n");
+    let (trip, _) = setup.playlist("Road Trip.m3u8", "");
+    setup
+        .library
+        .db()
+        .conn()
+        .execute(
+            "INSERT INTO playlists (kind, path, added_at) VALUES ('smart', '/x/Smart', 0)",
+            [],
+        )
+        .unwrap();
+    fs::remove_file(&trip).unwrap();
+    let store = setup.relative();
+    assert_eq!(
+        store.listed_files().unwrap(),
+        [rock, trip],
+        "a gone file is still listed; a kind sap doesn't know isn't"
+    );
+}

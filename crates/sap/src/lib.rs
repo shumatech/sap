@@ -12,6 +12,7 @@ pub mod config;
 mod harness;
 pub mod input;
 pub mod media;
+pub mod play_names;
 pub mod play_paths;
 pub mod run;
 pub mod session;
