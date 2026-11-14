@@ -529,6 +529,11 @@ impl Screen {
         if area.is_empty() {
             return;
         }
+        // The theme's background (and text color) under everything, so what's drawn over it
+        // keeps it unless its own style sets another.
+        frame
+            .buffer_mut()
+            .set_style(area, ctx.theme.style(StyleKey::Text));
         let arranged = Arrangement::new(ctx.ui, area.as_size());
         self.manager_shown = arranged.manager;
         let help_rows = u16::from(arranged.help);
@@ -784,9 +789,11 @@ fn render_toast(frame: &mut Frame<'_>, area: Rect, toast: &Toast, pad: bool, ctx
     let room = usize::from(area.width).saturating_sub(pad.len());
     let text = ellipsize_end(&toast.text, room);
     let buf = frame.buffer_mut();
+    let text_style = ctx.theme.style(StyleKey::Text);
     for x in area.left()..area.right() {
         if let Some(cell) = buf.cell_mut(Position::new(x, area.y)) {
             cell.reset();
+            cell.set_style(text_style);
         }
     }
     let line = Line::from(vec![

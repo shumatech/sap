@@ -1091,3 +1091,35 @@ fn a_click_on_the_rest_of_the_player_plays_or_pauses() {
     draw(&mut screen, &world, 80, 6);
     assert_eq!(click(&mut screen, &world, MouseKind::Press, 30, 1), toggle);
 }
+
+#[test]
+fn a_theme_with_a_background_has_it_under_everything() {
+    use ratatui::style::Color;
+    let mut world = World::playing();
+    world.theme = crate::theme::Theme::builtin("nord").unwrap();
+    let background = world.theme.style(StyleKey::Text).bg;
+    assert!(matches!(background, Some(Color::Rgb(..))), "{background:?}");
+    world
+        .toasts
+        .error("Couldn't play Black Dog — skipped (unsupported codec)");
+    for (inline, hide_help, width, height) in [
+        (false, false, 80, 24),
+        (true, false, 80, 5),
+        (true, true, 80, 4),
+    ] {
+        world.ui.inline = inline;
+        world.ui.hide_inline_help = hide_help;
+        let mut screen = Screen::new();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| screen.render(frame, &world.ctx()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let bare = buffer
+            .content()
+            .iter()
+            .filter(|cell| cell.bg == Color::Reset)
+            .count();
+        assert_eq!(bare, 0, "inline {inline}, help hidden {hide_help}");
+    }
+}
