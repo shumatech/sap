@@ -402,6 +402,27 @@ impl ArtworkCache {
         self.clear();
     }
 
+    /// Follows a change of the terminal's cell size (its font size changed): artwork is laid
+    /// out for `cell` from now on, and images, which are drawn in pixels, are encoded again for
+    /// it. Those drawn at the old size are deleted from a kitty terminal through `out`. The
+    /// answer is whether the cell size changed.
+    ///
+    /// # Errors
+    ///
+    /// When writing to `out` fails. Nothing has changed then.
+    pub fn set_cell(&mut self, cell: CellSize, mut out: &mut dyn Write) -> io::Result<bool> {
+        if cell == self.cell {
+            return Ok(false);
+        }
+        self.delete_kitty_images(&mut out)?;
+        self.cell = cell;
+        if let Some(artwork @ Artwork::Image(_)) = self.artwork {
+            self.encoder = Encoder::new(artwork, cell).map(Arc::new);
+            self.clear();
+        }
+        Ok(true)
+    }
+
     /// The artwork mode, or `None` for no artwork.
     #[must_use]
     pub fn artwork(&self) -> Option<Artwork> {
@@ -867,6 +888,55 @@ pub(crate) mod tests {
             sends(&mut cache, &also_red),
             "the other screen doesn't have it, so it isn't the old encoding"
         );
+    }
+
+    #[test]
+    fn a_new_cell_size_encodes_images_again_and_deletes_the_old_kitty_ones() {
+        let mut kitty_caps = caps();
+        kitty_caps.cell = CellSize::new(8, 16);
+        let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
+        cache.configure(Some(Artwork::Image(ImageProtocol::Kitty)), &kitty_caps);
+        let red = request(ArtKey::Album(AlbumId(1)));
+        cache.update([red.clone()]);
+        cache.poll();
+        assert!(matches!(cache.lookup(&red), Lookup::Ready(_)));
+        assert_eq!(cache.cols(4), 8);
+
+        let mut out = Vec::new();
+        let same = CellSize::new(8, 16).unwrap();
+        assert!(!cache.set_cell(same, &mut out).unwrap());
+        assert_eq!(out, b"", "nothing deleted");
+        assert!(matches!(cache.lookup(&red), Lookup::Ready(_)), "kept");
+
+        // A larger font, its cells a little narrower for their height.
+        let larger = CellSize::new(10, 24).unwrap();
+        assert!(cache.set_cell(larger, &mut out).unwrap());
+        assert_eq!(String::from_utf8(out).unwrap(), KITTY_DELETE_ALL);
+        assert!(cache.is_empty());
+        assert!(matches!(cache.lookup(&red), Lookup::Pending));
+        assert_eq!(cache.cols(4), 10, "laid out for the new cells");
+        assert_eq!(
+            cache.encoder.as_deref().map(|encoder| encoder.pixels(2, 1)),
+            Some((20, 24)),
+            "encoded for them"
+        );
+    }
+
+    #[test]
+    fn text_art_follows_a_new_cell_size_without_starting_again() {
+        let mut cache = blocks_cache(Arc::new(FakeArt::default()));
+        let red = request(ArtKey::Album(AlbumId(1)));
+        cache.update([red.clone()]);
+        cache.poll();
+        let mut out = Vec::new();
+        assert!(
+            cache
+                .set_cell(CellSize::new(10, 25).unwrap(), &mut out)
+                .unwrap()
+        );
+        assert_eq!(out, b"");
+        assert!(matches!(cache.lookup(&red), Lookup::Ready(_)), "kept");
+        assert_eq!(cache.cols(4), 10);
     }
 
     #[test]

@@ -31,6 +31,33 @@ impl CellSize {
     }
 }
 
+/// Follows the terminal's cell size as its window reports it, to notice the font size changing
+/// while sap runs (DESIGN.md §3.4). The terminal says it was resized, and the cell size may be
+/// new with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CellWatch {
+    last: Option<CellSize>,
+}
+
+impl CellWatch {
+    /// A watch starting from the window's cell size at startup, if it reports one.
+    #[must_use]
+    pub const fn new(now: Option<CellSize>) -> Self {
+        Self { last: now }
+    }
+
+    /// The window's cell size after a resize, `now`, when it isn't the one seen last. `None`
+    /// when it's the same, or the window doesn't report one (the last one stands).
+    pub fn changed(&mut self, now: Option<CellSize>) -> Option<CellSize> {
+        let now = now?;
+        if self.last == Some(now) {
+            return None;
+        }
+        self.last = Some(now);
+        Some(now)
+    }
+}
+
 /// The width in columns of square artwork `rows` tall, at least one column.
 #[must_use]
 pub fn art_cols(rows: u16, cell: CellSize) -> u16 {
@@ -308,6 +335,24 @@ mod tests {
     }
 
     const CELL: Response = Response::CellSize(Some((8, 18)));
+
+    #[test]
+    fn a_cell_watch_reports_only_a_new_cell_size() {
+        let cell = |width, height| CellSize::new(width, height);
+        let mut watch = CellWatch::new(cell(8, 16));
+        assert_eq!(watch.changed(cell(8, 16)), None, "the same");
+        assert_eq!(watch.changed(None), None, "unknown: the last one stands");
+        assert_eq!(watch.changed(cell(10, 20)), cell(10, 20));
+        assert_eq!(watch.changed(cell(10, 20)), None);
+        assert_eq!(watch.changed(cell(8, 16)), cell(8, 16), "and back");
+
+        let mut unknown = CellWatch::new(None);
+        assert_eq!(
+            unknown.changed(cell(9, 18)),
+            cell(9, 18),
+            "the first one seen"
+        );
+    }
 
     #[test]
     fn square_art() {

@@ -210,6 +210,11 @@ impl<C: Console> TerminalSession<C> {
         self.viewport
     }
 
+    /// The terminal's output, for writing to it between frames (deleting kitty images).
+    pub fn out(&mut self) -> &mut dyn Write {
+        self.console.out()
+    }
+
     /// Whether the session is suspended.
     #[must_use]
     pub const fn is_suspended(&self) -> bool {

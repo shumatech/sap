@@ -21,10 +21,11 @@ mod text_art;
 pub(crate) use cache::tests as testing;
 pub use cache::{ArtRequest, ArtworkCache, DEFAULT_CAPACITY, Lookup};
 pub use caps::{
-    Artwork, ArtworkSetting, CellSize, GraphicsCaps, ImageProtocol, ProbeOutcome, art_cols,
+    Artwork, ArtworkSetting, CellSize, CellWatch, GraphicsCaps, ImageProtocol, ProbeOutcome,
+    art_cols,
 };
 pub use encoder::{EncodedArt, ImageRenderer};
 pub use generic::generic_image;
 pub use painter::ArtPainter;
-pub use probe::{PROBE_TIMEOUT, PROBE_TIMEOUT_ANSWERING, probe};
+pub use probe::{PROBE_TIMEOUT, PROBE_TIMEOUT_ANSWERING, probe, window_cell};
 pub use text_art::{SAMPLE_HEIGHT, SAMPLE_WIDTH, SymbolSet, TextArt, TextCell};

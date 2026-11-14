@@ -27,7 +27,7 @@ use sap_library::playlists::{PlaylistSettings, PlaylistStore};
 use sap_library::sources::FolderSource;
 use sap_library::{LibraryDb, LibraryService, ReadConn, TagReader};
 use sap_ui::graphics::{ArtPainter, ArtworkCache, ArtworkSetting, GraphicsCaps, ProbeOutcome};
-use sap_ui::graphics::{Artwork, probe};
+use sap_ui::graphics::{Artwork, CellWatch, probe, window_cell};
 use sap_ui::terminal::{
     Crossterm, DisplayMode, InlineExit, ScreenHook, SessionOptions, TerminalSession,
     install_panic_hook,
@@ -408,6 +408,8 @@ fn event_loop(
     bus: &EventBus,
     input: &InputReader,
 ) -> anyhow::Result<()> {
+    // A font size change is a resize with a new cell size.
+    let mut cells = CellWatch::new(window_cell());
     loop {
         if cache.poll() {
             app.mark_dirty();
@@ -425,9 +427,22 @@ fn event_loop(
             }
         }
         let event = bus.recv(wait(app)).unwrap_or(AppEvent::Tick);
+        let mut resized = matches!(event, AppEvent::Resize(_));
         let mut effects = app.update(event);
         while let Some(event) = bus.try_recv() {
+            resized |= matches!(event, AppEvent::Resize(_));
             effects.extend(app.update(event));
+        }
+        if resized
+            && let Some(cell) = cells.changed(window_cell())
+            && cache.set_cell(cell, session.out())?
+        {
+            tracing::debug!(
+                width = cell.width,
+                height = cell.height,
+                "the cell size changed"
+            );
+            app.mark_dirty();
         }
         for effect in effects {
             match effect {

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use ratatui_image::picker::ProtocolType;
 use ratatui_image::picker::cap_parser::{Parser, QueryStdioOptions, Response};
 
-use super::caps::{GraphicsCaps, Hints, ProbeOutcome, interpret};
+use super::caps::{CellSize, GraphicsCaps, Hints, ProbeOutcome, interpret};
 
 /// How long to wait for the terminal when nothing has arrived yet.
 pub const PROBE_TIMEOUT: Duration = Duration::from_millis(200);
@@ -26,6 +26,14 @@ pub const PROBE_TIMEOUT_ANSWERING: Duration = Duration::from_secs(1);
 /// `CSI ? flags u`, which ratatui-image's parser skips. It goes outside any tmux passthrough, so
 /// inside tmux it's tmux that answers (or doesn't).
 const KEYBOARD_QUERY: &str = "\x1b[?u";
+
+/// The cell size the terminal's window reports (its size in pixels over its size in cells),
+/// without writing to the terminal: cheap enough for every resize. `None` when it reports no
+/// pixel size, as some terminals and multiplexers don't.
+#[must_use]
+pub fn window_cell() -> Option<CellSize> {
+    terminal::window_cell()
+}
 
 /// Queries the terminal for its image protocol and cell size, and whether it has the kitty
 /// keyboard protocol.
