@@ -147,12 +147,24 @@ impl AppHarness {
 
     /// With `config`. Themes come from the built-ins only.
     pub(crate) fn with_config(config: &Config) -> Self {
+        Self::build(config, None)
+    }
+
+    /// With `config`, read from `file`, which Settings writes.
+    pub(crate) fn with_config_file(config: &Config, file: &Path) -> Self {
+        Self::build(config, Some(file))
+    }
+
+    fn build(config: &Config, file: Option<&Path>) -> Self {
         let player = Arc::new(FakePlayer::default());
         player.set_status(|status| status.volume = 70);
         let library = LibraryFixture::new();
         let clock = Arc::new(ManualClock::new());
         let library_control = Arc::new(FakeLibraryControl::default());
-        let settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
+        let mut settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
+        if let Some(file) = file {
+            file.clone_into(&mut settings.config_file);
+        }
         // Shuffles come out the same every run.
         let options = ExecutorOptions {
             seeds: Seeds::Fixed(SHUFFLE_SEED),

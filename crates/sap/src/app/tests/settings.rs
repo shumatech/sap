@@ -108,14 +108,145 @@ fn what_inline_mode_leaves_on_quitting_goes_to_the_terminal() {
 
 #[test]
 fn saved_playlists_write_paths_as_settings_says() {
+    // The harness's store writes absolute paths; relative is chosen here.
     let mut harness = AppHarness::new();
     harness.queue(vec![track("Tom Sawyer", 276)]);
     to(&mut harness, "playlists.paths");
-    harness.keys("right 2 w A b s enter");
-    let text = fs::read_to_string(harness.playlist_dir().join("Abs.m3u8")).unwrap();
+    harness.keys("right right 2 w R e l enter");
+    let text = fs::read_to_string(harness.playlist_dir().join("Rel.m3u8")).unwrap();
+    let entry = text.lines().find(|line| !line.starts_with('#')).unwrap();
     assert!(
-        text.lines()
-            .any(|line| line == "/music/Rush/Moving Pictures/Tom Sawyer.flac"),
+        entry.starts_with("..") && entry.ends_with("music/Rush/Moving Pictures/Tom Sawyer.flac"),
         "{text}"
+    );
+}
+
+/// A harness reading `config.toml` (the commented defaults) in a directory of its own.
+fn with_file() -> (AppHarness, tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.toml");
+    fs::write(&file, crate::config::DEFAULT_FILE).unwrap();
+    let harness = AppHarness::with_config_file(&Config::default(), &file);
+    (harness, dir, file)
+}
+
+fn line<'a>(text: &'a str, key: &str) -> &'a str {
+    text.lines()
+        .find(|line| line.starts_with(&format!("{key} =")))
+        .unwrap()
+}
+
+#[test]
+fn changes_are_written_once_settings_is_left_and_not_before() {
+    let (mut harness, _dir, file) = with_file();
+    to(&mut harness, "ui.progress_style");
+    harness.keys("right down left");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        crate::config::DEFAULT_FILE,
+        "nothing written while in Settings"
+    );
+    // The help overlay and the error view are over Settings, not away from it.
+    harness.keys("? esc ! esc");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        crate::config::DEFAULT_FILE
+    );
+
+    harness.keys("1");
+    let text = fs::read_to_string(&file).unwrap();
+    assert_eq!(line(&text, "progress_style"), "progress_style = \"line\"");
+    assert_eq!(line(&text, "borders"), "borders = \"minimal\"");
+    let (toast, error) = harness.toast().unwrap();
+    assert!(!error);
+    assert!(toast.starts_with("Saved 2 settings to "), "{toast}");
+    assert!(toast.ends_with("config.toml"), "{toast}");
+
+    // Nothing held now: leaving again writes nothing.
+    fs::write(&file, "# by hand\n").unwrap();
+    harness.keys("5 2");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "# by hand\n");
+    let config = crate::config::Config::parse(&text).unwrap().0;
+    assert_eq!(config.ui.progress_style, crate::config::ProgressStyle::Line);
+}
+
+#[test]
+fn going_inline_quitting_suspending_and_sigterm_write_too() {
+    for (keys, event) in [
+        ("ctrl-f", None),
+        ("q", None),
+        ("ctrl-z", None),
+        ("", Some(AppEvent::Terminate)),
+    ] {
+        let (mut harness, _dir, file) = with_file();
+        to(&mut harness, "ui.borders");
+        harness.keys("right");
+        if !keys.is_empty() {
+            harness.keys(keys);
+        }
+        if let Some(event) = event {
+            harness.event(event);
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        assert_eq!(line(&text, "borders"), "borders = \"minimal\"", "{keys}");
+    }
+}
+
+#[test]
+fn a_file_that_does_not_parse_keeps_the_changes_until_settings_is_left_again() {
+    let (mut harness, _dir, file) = with_file();
+    fs::write(&file, "[ui\n").unwrap();
+    to(&mut harness, "ui.borders");
+    harness.keys("right 1");
+    let (toast, error) = harness.toast().unwrap();
+    assert!(error);
+    assert!(
+        toast.starts_with("Couldn't save settings: config.toml line 1: ")
+            && toast.ends_with("they're kept until you leave Settings again"),
+        "{toast}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "[ui\n");
+    assert_eq!(
+        harness.app().state().ui.borders,
+        sap_ui::widgets::Borders::Minimal,
+        "still applied"
+    );
+    // Not tried again until Settings is left again.
+    fs::write(&file, crate::config::DEFAULT_FILE).unwrap();
+    harness.keys("2");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        crate::config::DEFAULT_FILE
+    );
+    harness.keys("5 1");
+    let text = fs::read_to_string(&file).unwrap();
+    assert_eq!(line(&text, "borders"), "borders = \"minimal\"");
+}
+
+#[test]
+fn undo_goes_on_after_a_write_and_is_written_the_next_time() {
+    let (mut harness, _dir, file) = with_file();
+    to(&mut harness, "ui.inline_help");
+    harness.keys("enter 1");
+    assert_eq!(
+        line(&fs::read_to_string(&file).unwrap(), "inline_help"),
+        "inline_help = false"
+    );
+    let unsaved = |harness: &AppHarness| {
+        harness
+            .app()
+            .settings
+            .iter()
+            .filter(|row| row.unsaved)
+            .count()
+    };
+    harness.keys("5");
+    assert_eq!(unsaved(&harness), 0);
+    harness.keys("u");
+    assert_eq!(unsaved(&harness), 1, "the undo is held");
+    harness.keys("2");
+    assert_eq!(
+        line(&fs::read_to_string(&file).unwrap(), "inline_help"),
+        "inline_help = true"
     );
 }

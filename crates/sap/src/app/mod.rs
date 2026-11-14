@@ -19,6 +19,7 @@ mod settings_editor;
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -247,6 +248,10 @@ pub struct App {
     editor: SettingsEditor,
     /// What Settings shows, from the editor.
     settings: Vec<SettingRow>,
+    /// The config file Settings writes; empty for none.
+    config_file: PathBuf,
+    /// The config file as toasts name it, with `~`.
+    config_label: String,
 }
 
 impl App {
@@ -275,6 +280,11 @@ impl App {
             });
         }
         let status = services.player.status();
+        let config_label = if config_file.as_os_str().is_empty() {
+            String::new()
+        } else {
+            tilde(&config_file, &places.home)
+        };
         let mut app = Self {
             state: AppState {
                 status,
@@ -294,12 +304,10 @@ impl App {
                     ManagerMode::Sources,
                     Box::new(SourcesView::new(places.clone())),
                 );
-                let file = if config_file.as_os_str().is_empty() {
-                    String::new()
-                } else {
-                    tilde(&config_file, &places.home)
-                };
-                screen.set_view(ManagerMode::Settings, Box::new(SettingsView::new(file)));
+                screen.set_view(
+                    ManagerMode::Settings,
+                    Box::new(SettingsView::new(config_label.clone())),
+                );
                 screen.set_places(places);
                 screen
             },
@@ -321,6 +329,8 @@ impl App {
             seeks: SeekWatch::default(),
             settings: Vec::new(),
             editor: SettingsEditor::new(config),
+            config_file,
+            config_label,
         };
         app.read_settings();
         app
@@ -387,6 +397,7 @@ impl App {
 
     /// Applies `event`, returning what the terminal has to do.
     pub fn update(&mut self, event: AppEvent) -> Vec<Effect> {
+        let settings_shown = self.settings_shown();
         let effects = match event {
             AppEvent::Key(chord) => {
                 let ctx = view_ctx!(self, None);
@@ -432,6 +443,7 @@ impl App {
             self.screen.command(mode, command);
         }
         self.write_held(&effects);
+        self.write_settings(settings_shown, &effects);
         self.follow_player();
         self.follow_media();
         // A toast this update made starts its time now, and one whose time is up goes.

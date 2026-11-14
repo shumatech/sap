@@ -5,6 +5,7 @@
 //! doesn't know are reported and otherwise ignored, so a config written for a newer version still
 //! loads.
 
+mod save;
 mod size;
 pub(crate) mod template;
 
@@ -17,6 +18,7 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use serde::{Deserialize, Serialize};
 
+pub use save::{SaveError, save_changes};
 pub use size::{ByteSize, InvalidSize};
 pub use template::DEFAULT_FILE;
 

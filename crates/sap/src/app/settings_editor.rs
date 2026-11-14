@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 
 use super::{App, Effect};
 use crate::config::template::DEFAULT_FILE;
-use crate::config::{Config, Duplicates};
+use crate::config::{Config, Duplicates, save_changes};
 
 /// How many changes `u` can undo, as the queue's undo does.
 const HISTORY: usize = 50;
@@ -319,6 +319,38 @@ impl SettingsEditor {
             .collect()
     }
 
+    /// Each setting changed from the file's value, with its value as the file spells it: an
+    /// on/off as `true`/`false`, the rest as text.
+    pub(crate) fn changes(&self) -> Vec<(&'static str, toml_edit::Value)> {
+        SETTINGS
+            .iter()
+            .filter_map(|spec| {
+                let value = (spec.value)(&self.config);
+                if value == (spec.value)(&self.loaded) {
+                    return None;
+                }
+                let toggle = spec
+                    .edit
+                    .as_ref()
+                    .is_some_and(|edit| edit.choices == ON_OFF);
+                Some((
+                    spec.key,
+                    if toggle {
+                        toml_edit::Value::from(value == "on")
+                    } else {
+                        toml_edit::Value::from(value)
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// The changes were written: the file has the running values now. The history stays, so
+    /// `u` goes on undoing.
+    pub(crate) fn written(&mut self) {
+        self.loaded = self.config.clone();
+    }
+
     /// Makes `edit`, giving the key of the setting it changed; `None` if nothing changed.
     pub(crate) fn edit(&mut self, edit: SettingEdit) -> Option<&'static str> {
         let (key, value) = match edit {
@@ -415,6 +447,44 @@ impl App {
         self.read_settings();
         self.dirty = true;
         effects
+    }
+
+    /// Whether Settings is on screen.
+    pub(super) fn settings_shown(&self) -> bool {
+        self.state.ui.mode == ManagerMode::Settings && !self.state.ui.inline
+    }
+
+    /// Writes the settings changed to the config file once Settings is done with them
+    /// (DESIGN.md §3.9a): when it stops showing (`was_shown` before this update), and when sap
+    /// quits or is suspended. A toast says what was written, or why nothing was; then the
+    /// changes stay held until Settings is left again.
+    pub(super) fn write_settings(&mut self, was_shown: bool, effects: &[Effect]) {
+        let left = was_shown && !self.settings_shown();
+        let stopping = self.state.quit || effects.contains(&Effect::Suspend);
+        if !(left || stopping) || self.config_file.as_os_str().is_empty() {
+            return;
+        }
+        let changes = self.editor.changes();
+        if changes.is_empty() {
+            return;
+        }
+        match save_changes(&self.config_file, &changes) {
+            Ok(()) => {
+                self.editor.written();
+                self.read_settings();
+                let count = changes.len();
+                let settings = if count == 1 { "setting" } else { "settings" };
+                self.state
+                    .toasts
+                    .info(format!("Saved {count} {settings} to {}", self.config_label));
+            }
+            Err(error) => {
+                tracing::warn!("can't save the settings: {error}");
+                self.state.toasts.error(format!(
+                    "Couldn't save settings: {error}; they're kept until you leave Settings again"
+                ));
+            }
+        }
     }
 
     /// What Settings shows, read again from the editor and the running app.

@@ -64,6 +64,8 @@ serde_ignored = "0.1.14"
 signal-hook = "0.3.18"
 thiserror = "2.0.21"
 toml = "1.2.0"
+# Writes config.toml from Settings, keeping its comments and layout (DESIGN.md §3.9a).
+toml_edit = "0.25.18"
 # The text field's editing (grapheme-aware); sap maps its own key chords to it.
 tui-input = { version = "0.15.5", default-features = false }
 tracing = "0.1.44"
