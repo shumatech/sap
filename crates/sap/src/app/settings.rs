@@ -28,26 +28,70 @@ pub struct Settings {
     pub places: Places,
     /// What was wrong in the config's keys or theme, to log (and later show).
     pub warnings: Vec<String>,
-    /// The config, for the Settings mode.
+    /// The config as the file has it, for the Settings mode: without the command line's
+    /// overrides, which `run` sets apart.
     pub config: Config,
     /// The config file the settings are written to; set from the bootstrap paths.
     pub config_file: PathBuf,
+    /// Where user themes are.
+    pub themes_dir: PathBuf,
+    /// Whether `NO_COLOR` holds the theme at `mono`.
+    pub no_color: bool,
+    /// What the command line overrides for this run; set by `run`.
+    pub overrides: Overrides,
+}
+
+/// What the command line overrides for this run (`--theme`, `--no-art`, `-f`/`-i`), for Settings
+/// to say on those settings' rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overrides {
+    /// `--theme NAME`.
+    pub theme: Option<String>,
+    /// `--no-art`.
+    pub no_art: bool,
+    /// `--fullscreen` or `--inline`, as given.
+    pub display: Option<&'static str>,
+}
+
+/// The key bindings `config` asks for: its preset with `[keys]` on top, and what was wrong
+/// with `[keys]`.
+pub(super) fn keymap(config: &Config) -> (Keymap, Vec<String>) {
+    let preset = match config.ui.keymap {
+        config::KeymapPreset::Standard => Preset::Standard,
+        config::KeymapPreset::Vim => Preset::Vim,
+    };
+    let overrides = config
+        .keys
+        .iter()
+        .map(|(name, binding)| (name.as_str(), binding.keys()));
+    Keymap::build(preset, overrides)
+}
+
+/// The icon set `ui.icons` names.
+pub(super) const fn icon_set(icons: config::Icons) -> IconSet {
+    match icons {
+        config::Icons::Unicode => IconSet::Unicode,
+        config::Icons::Ascii => IconSet::Ascii,
+        config::Icons::Nerd => IconSet::Nerd,
+    }
+}
+
+/// How help shows keys with `set`: in ASCII with ASCII icons.
+pub(super) fn label_style(set: IconSet) -> LabelStyle {
+    if set == IconSet::Ascii {
+        LabelStyle::Ascii
+    } else {
+        LabelStyle::Short
+    }
 }
 
 impl Settings {
     /// From `config`, with themes from `themes_dir`. `no_color_env` is `NO_COLOR`'s value.
     #[must_use]
     pub fn new(config: &Config, themes_dir: &Path, no_color_env: Option<&std::ffi::OsStr>) -> Self {
-        let preset = match config.ui.keymap {
-            config::KeymapPreset::Standard => Preset::Standard,
-            config::KeymapPreset::Vim => Preset::Vim,
-        };
-        let overrides = config
-            .keys
-            .iter()
-            .map(|(name, binding)| (name.as_str(), binding.keys()));
-        let (keymap, mut warnings) = Keymap::build(preset, overrides);
-        let theme = match Theme::choose(&config.ui.theme, themes_dir, no_color(no_color_env)) {
+        let (keymap, mut warnings) = keymap(config);
+        let no_color = no_color(no_color_env);
+        let theme = match Theme::choose(&config.ui.theme, themes_dir, no_color) {
             Ok(loaded) => {
                 warnings.extend(loaded.warnings);
                 loaded.theme
@@ -60,22 +104,14 @@ impl Settings {
                 Theme::default()
             }
         };
-        let icon_set = match config.ui.icons {
-            config::Icons::Unicode => IconSet::Unicode,
-            config::Icons::Ascii => IconSet::Ascii,
-            config::Icons::Nerd => IconSet::Nerd,
-        };
+        let icon_set = icon_set(config.ui.icons);
         let ui = UiState {
             layout: config.player.layout.fixed().unwrap_or_default().into(),
             progress: config.ui.progress_style.into(),
             time_right: config.player.time_right.into(),
             borders: config.ui.borders.into(),
             hide_inline_help: !config.ui.inline_help,
-            keys: if icon_set == IconSet::Ascii {
-                LabelStyle::Ascii
-            } else {
-                LabelStyle::Short
-            },
+            keys: label_style(icon_set),
             ..UiState::default()
         };
         let library = LibraryOptions {
@@ -93,6 +129,9 @@ impl Settings {
             warnings,
             config: config.clone(),
             config_file: PathBuf::new(),
+            themes_dir: themes_dir.to_owned(),
+            no_color,
+            overrides: Overrides::default(),
         }
     }
 }

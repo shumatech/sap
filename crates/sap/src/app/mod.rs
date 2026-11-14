@@ -39,7 +39,7 @@ use sap_ui::intent::{Intent, ManagerMode, QueueSort};
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::mouse::Mouse;
 
-use self::settings_editor::SettingsEditor;
+use self::settings_editor::{Look, SettingsEditor};
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::{DisplayMode, InlineExit};
@@ -52,7 +52,7 @@ pub use library::LibraryControl;
 pub use playback::PlaybackController;
 pub use player::Player;
 pub use playlists::Playlists;
-pub use settings::Settings;
+pub use settings::{Overrides, Settings};
 
 /// Something for the app to act on.
 #[derive(Debug)]
@@ -268,6 +268,9 @@ impl App {
             warnings,
             config,
             config_file,
+            themes_dir,
+            no_color,
+            overrides,
         } = settings;
         let mut toasts = Toasts::default();
         for warning in &warnings {
@@ -328,7 +331,14 @@ impl App {
             media_shown: None,
             seeks: SeekWatch::default(),
             settings: Vec::new(),
-            editor: SettingsEditor::new(config),
+            editor: SettingsEditor::new(
+                config,
+                Look {
+                    themes_dir,
+                    no_color,
+                    overrides,
+                },
+            ),
             config_file,
             config_label,
         };

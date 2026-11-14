@@ -32,7 +32,7 @@ fn values_are_shown_as_the_file_spells_them() {
     let mut config = Config::default();
     config.playback.seek_small = Duration::from_secs(90);
     config.ui.mouse = false;
-    let rows = SettingsEditor::new(config).rows(&live());
+    let rows = SettingsEditor::new(config, Look::default()).rows(&live());
     let value = |key: &str| {
         rows.iter()
             .find(|row| row.key == key)
@@ -56,7 +56,10 @@ fn every_choice_is_a_value_the_setting_takes() {
         let Some(edit) = &spec.edit else {
             continue;
         };
-        for &choice in edit.choices {
+        let Choices::Fixed(choices) = edit.choices else {
+            continue;
+        };
+        for &choice in choices {
             let mut config = Config::default();
             assert!((edit.set)(&mut config, choice), "{}: {choice}", spec.key);
             assert_eq!((spec.value)(&config), choice, "{}", spec.key);
@@ -64,8 +67,7 @@ fn every_choice_is_a_value_the_setting_takes() {
         let mut config = Config::default();
         assert!(!(edit.set)(&mut config, "nonsense"), "{}", spec.key);
         assert!(
-            edit.choices
-                .contains(&(spec.value)(&Config::default()).as_str()),
+            choices.contains(&(spec.value)(&Config::default()).as_str()),
             "{}'s default is one of its choices",
             spec.key
         );
@@ -82,7 +84,7 @@ fn row(editor: &SettingsEditor, key: &str) -> SettingRow {
 
 #[test]
 fn choices_step_both_ways_and_wrap() {
-    let mut editor = SettingsEditor::new(Config::default());
+    let mut editor = SettingsEditor::new(Config::default(), Look::default());
     let key = "ui.progress_style";
     let mut seen = Vec::new();
     for _ in 0..5 {
@@ -95,15 +97,19 @@ fn choices_step_both_ways_and_wrap() {
     assert_eq!(row(&editor, key).value, "ascii", "back past dots, wrapping");
     assert_eq!(row(&editor, "ui.inline_help").kind, SettingKind::Toggle);
     assert_eq!(row(&editor, key).kind, SettingKind::Choice);
-    assert_eq!(row(&editor, "ui.theme").kind, SettingKind::Fixed);
+    assert_eq!(row(&editor, "ui.artwork").kind, SettingKind::Fixed);
     assert_eq!(row(&editor, "playback.device").kind, SettingKind::Fixed);
-    assert_eq!(editor.edit(SettingEdit::Next("ui.theme")), None, "not yet");
+    assert_eq!(
+        editor.edit(SettingEdit::Next("ui.artwork")),
+        None,
+        "not yet"
+    );
     assert_eq!(editor.edit(SettingEdit::Next("ui.nonexistent")), None);
 }
 
 #[test]
 fn changes_are_held_until_back_to_the_files_value_and_undone_in_order() {
-    let mut editor = SettingsEditor::new(Config::default());
+    let mut editor = SettingsEditor::new(Config::default(), Look::default());
     let unsaved = |editor: &SettingsEditor| {
         editor
             .rows(&live())
@@ -150,7 +156,7 @@ fn changes_are_held_until_back_to_the_files_value_and_undone_in_order() {
 
 #[test]
 fn the_history_keeps_the_last_fifty_changes() {
-    let mut editor = SettingsEditor::new(Config::default());
+    let mut editor = SettingsEditor::new(Config::default(), Look::default());
     for _ in 0..60 {
         editor.edit(SettingEdit::Next("ui.progress_style"));
     }

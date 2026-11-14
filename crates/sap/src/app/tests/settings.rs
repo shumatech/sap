@@ -250,3 +250,130 @@ fn undo_goes_on_after_a_write_and_is_written_the_next_time() {
         "inline_help = true"
     );
 }
+
+fn theme(harness: &AppHarness) -> String {
+    harness.app().theme.name().to_owned()
+}
+
+fn row(harness: &AppHarness, key: &str) -> sap_ui::views::SettingRow {
+    harness
+        .app()
+        .settings
+        .iter()
+        .find(|row| row.key == key)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn themes_step_through_the_built_ins_and_the_themes_directory() {
+    let themes = tempfile::tempdir().unwrap();
+    fs::write(
+        themes.path().join("dusk.toml"),
+        "name = \"dusk\"\nextends = \"default\"\n\n[palette]\naccent = \"#ff8800\"\n",
+    )
+    .unwrap();
+    fs::write(themes.path().join("broken.toml"), "[palette\n").unwrap();
+    fs::write(themes.path().join("notes.txt"), "not a theme").unwrap();
+    let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
+        themes.path().clone_into(&mut settings.themes_dir);
+    });
+    to(&mut harness, "ui.theme");
+    harness.keys("right");
+    assert_eq!(theme(&harness), "mono");
+    assert_eq!(row(&harness, "ui.theme").value, "mono");
+    // Back past `default`, round to the directory's: `dusk`, then `broken`, which is undone.
+    harness.keys("left left");
+    assert_eq!(theme(&harness), "dusk");
+    harness.keys("left");
+    assert_eq!(theme(&harness), "dusk", "kept");
+    assert_eq!(row(&harness, "ui.theme").value, "dusk");
+    let (toast, error) = harness.toast().unwrap();
+    assert!(error);
+    assert!(
+        toast.starts_with("Couldn't load the theme \"broken\": "),
+        "{toast}"
+    );
+    harness.keys("u");
+    assert_eq!(
+        theme(&harness),
+        "default",
+        "the undo of dusk, not of broken"
+    );
+}
+
+#[test]
+fn icons_and_the_key_preset_change_the_screen_and_the_keys() {
+    let mut harness = AppHarness::new();
+    to(&mut harness, "ui.icons");
+    harness.keys("right");
+    assert_eq!(harness.app().icons.playing, ">");
+    assert_eq!(harness.app().state().ui.keys, LabelStyle::Ascii);
+    let screen = harness.snapshot(100, 30);
+    assert!(
+        screen.contains(" Left Right change "),
+        "keys in ASCII: {screen}"
+    );
+    assert!(screen.contains("< ascii >"), "{screen}");
+
+    to(&mut harness, "ui.keymap");
+    assert_eq!(
+        row(&harness, "ui.keymap").sample,
+        sap_ui::views::Sample::None
+    );
+    harness.keys("right");
+    assert!(matches!(
+        row(&harness, "ui.keymap").sample,
+        sap_ui::views::Sample::Text(text) if text.contains("j k")
+    ));
+    // `j` moves down in a list now: from the key bindings to the mouse.
+    harness.keys("j");
+    let screen = harness.snapshot(100, 30);
+    assert!(
+        screen.lines().any(|line| line.contains("| Mouse")),
+        "{screen}"
+    );
+}
+
+#[test]
+fn no_color_and_the_command_line_are_said_on_their_rows() {
+    let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
+        settings.overrides = crate::app::Overrides {
+            theme: Some("nord".to_owned()),
+            no_art: true,
+            display: Some("--fullscreen"),
+        };
+    });
+    assert_eq!(
+        row(&harness, "ui.theme").note.as_deref(),
+        Some("--theme nord this run")
+    );
+    assert_eq!(
+        row(&harness, "ui.artwork").note.as_deref(),
+        Some("--no-art this run")
+    );
+    assert_eq!(
+        row(&harness, "ui.start").note.as_deref(),
+        Some("--fullscreen this run")
+    );
+    to(&mut harness, "ui.theme");
+    harness.keys("right");
+    assert_eq!(
+        row(&harness, "ui.theme").note,
+        None,
+        "chosen here: it takes over"
+    );
+    assert_eq!(theme(&harness), "mono");
+
+    let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
+        settings.no_color = true;
+    });
+    assert_eq!(
+        row(&harness, "ui.theme").note.as_deref(),
+        Some("mono while NO_COLOR is set")
+    );
+    to(&mut harness, "ui.theme");
+    harness.keys("right right");
+    assert_eq!(row(&harness, "ui.theme").value, "catppuccin-mocha");
+    assert_eq!(theme(&harness), "mono", "held at mono");
+}

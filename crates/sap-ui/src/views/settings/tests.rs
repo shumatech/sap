@@ -35,6 +35,7 @@ fn setting(
             SettingKind::Choice
         },
         unsaved: false,
+        note: None,
     }
 }
 

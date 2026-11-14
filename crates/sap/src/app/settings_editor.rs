@@ -7,6 +7,8 @@
 //! to the running app.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -14,14 +16,16 @@ use humantime_serde::re::humantime;
 use sap_core::ports::ArtistView;
 use sap_ui::component::{UiState, ViewCommand};
 use sap_ui::intent::{ManagerMode, SettingEdit};
+use sap_ui::theme::{Icons, Theme};
 use sap_ui::views::{Applies, Sample, SettingKind, SettingRow};
 use sap_ui::widgets::PlayerLayout;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::settings::{Overrides, icon_set, keymap, label_style};
 use super::{App, Effect};
 use crate::config::template::DEFAULT_FILE;
-use crate::config::{Config, Duplicates, save_changes};
+use crate::config::{Config, Duplicates, KeymapPreset, save_changes};
 
 /// How many changes `u` can undo, as the queue's undo does.
 const HISTORY: usize = 50;
@@ -29,8 +33,34 @@ const HISTORY: usize = 50;
 /// How a setting changes: its values in order, and how to set one in a [`Config`] (`false` for a
 /// value it doesn't take).
 pub(crate) struct Edit {
-    pub choices: &'static [&'static str],
+    pub choices: Choices,
     pub set: fn(&mut Config, &str) -> bool,
+}
+
+/// A setting's values.
+pub(crate) enum Choices {
+    /// These, in order.
+    Fixed(&'static [&'static str]),
+    /// The themes: the built-ins, then the themes directory's.
+    Themes,
+}
+
+impl Edit {
+    /// Whether it's an on/off.
+    fn toggle(&self) -> bool {
+        matches!(self.choices, Choices::Fixed(choices) if choices == ON_OFF)
+    }
+}
+
+/// What Settings needs to know of the world outside the config.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Look {
+    /// Where user themes are.
+    pub themes_dir: PathBuf,
+    /// Whether `NO_COLOR` holds the theme at `mono`.
+    pub no_color: bool,
+    /// What the command line overrides for this run.
+    pub overrides: Overrides,
 }
 
 /// One setting.
@@ -92,17 +122,33 @@ const fn edit(
     choices: &'static [&'static str],
     set: fn(&mut Config, &str) -> bool,
 ) -> Spec {
-    spec.edit = Some(Edit { choices, set });
+    spec.edit = Some(Edit {
+        choices: Choices::Fixed(choices),
+        set,
+    });
     spec
 }
 
 /// Every setting, in the order shown. ReplayGain, inline history and source watching join with
 /// the steps that build them.
 pub(crate) const SETTINGS: &[Spec] = &[
-    spec("ui.theme", APPEARANCE, "Theme", |c| c.ui.theme.clone()),
-    sample(
-        spec("ui.icons", APPEARANCE, "Icons", |c| text(&c.ui.icons)),
-        |_, _| Sample::Icons,
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::Themes,
+            set: |c, v| {
+                v.clone_into(&mut c.ui.theme);
+                true
+            },
+        }),
+        ..spec("ui.theme", APPEARANCE, "Theme", |c| c.ui.theme.clone())
+    },
+    edit(
+        sample(
+            spec("ui.icons", APPEARANCE, "Icons", |c| text(&c.ui.icons)),
+            |_, _| Sample::Icons,
+        ),
+        &["unicode", "ascii", "nerd"],
+        |c, v| set(&mut c.ui.icons, v),
     ),
     spec("ui.artwork", APPEARANCE, "Artwork", |c| text(&c.ui.artwork)),
     edit(
@@ -120,9 +166,19 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["full", "minimal"],
         |c, v| set(&mut c.ui.borders, v),
     ),
-    spec("ui.keymap", APPEARANCE, "Key bindings", |c| {
-        text(&c.ui.keymap)
-    }),
+    edit(
+        sample(
+            spec("ui.keymap", APPEARANCE, "Key bindings", |c| {
+                text(&c.ui.keymap)
+            }),
+            |c, _| match c.ui.keymap {
+                KeymapPreset::Vim => Sample::Text("j k gg G in every list".to_owned()),
+                KeymapPreset::Standard => Sample::None,
+            },
+        ),
+        &["default", "vim"],
+        |c, v| set(&mut c.ui.keymap, v),
+    ),
     spec("ui.mouse", APPEARANCE, "Mouse", |c| on_off(c.ui.mouse)),
     edit(
         sample(
@@ -275,15 +331,54 @@ pub(crate) struct SettingsEditor {
     config: Config,
     /// Each change's key and the value before it, the last change's last.
     history: VecDeque<(&'static str, String)>,
+    /// The world outside the config.
+    look: Look,
+    /// The themes to choose from.
+    themes: Vec<String>,
 }
 
 impl SettingsEditor {
-    /// The editor for `config`, as loaded.
-    pub(crate) fn new(config: Config) -> Self {
+    /// The editor for `config`, as loaded from the file, in `look`.
+    pub(crate) fn new(config: Config, look: Look) -> Self {
         Self {
             loaded: config.clone(),
             config,
             history: VecDeque::new(),
+            themes: theme_names(&look.themes_dir),
+            look,
+        }
+    }
+
+    /// The world outside the config.
+    pub(crate) const fn look(&self) -> &Look {
+        &self.look
+    }
+
+    /// The command line's `--theme` no longer holds: a theme was chosen here.
+    pub(crate) fn theme_chosen(&mut self) {
+        self.look.overrides.theme = None;
+    }
+
+    /// What a row says of the command line or `NO_COLOR`, for `key`.
+    fn note(&self, key: &str) -> Option<String> {
+        let overrides = &self.look.overrides;
+        match key {
+            "ui.theme" if self.look.no_color => Some("mono while NO_COLOR is set".to_owned()),
+            "ui.theme" => overrides
+                .theme
+                .as_ref()
+                .map(|theme| format!("--theme {theme} this run")),
+            "ui.artwork" if overrides.no_art => Some("--no-art this run".to_owned()),
+            "ui.start" => overrides.display.map(|flag| format!("{flag} this run")),
+            _ => None,
+        }
+    }
+
+    /// `edit`'s values.
+    fn choices(&self, edit: &Edit) -> Vec<String> {
+        match edit.choices {
+            Choices::Fixed(choices) => choices.iter().map(|&choice| choice.to_owned()).collect(),
+            Choices::Themes => self.themes.clone(),
         }
     }
 
@@ -309,9 +404,10 @@ impl SettingsEditor {
                     sample: (spec.sample)(&self.config, live),
                     kind: match &spec.edit {
                         None => SettingKind::Fixed,
-                        Some(edit) if edit.choices == ON_OFF => SettingKind::Toggle,
+                        Some(edit) if edit.toggle() => SettingKind::Toggle,
                         Some(_) => SettingKind::Choice,
                     },
+                    note: self.note(spec.key),
                     unsaved: value != (spec.value)(&self.loaded),
                     value,
                 }
@@ -329,10 +425,7 @@ impl SettingsEditor {
                 if value == (spec.value)(&self.loaded) {
                     return None;
                 }
-                let toggle = spec
-                    .edit
-                    .as_ref()
-                    .is_some_and(|edit| edit.choices == ON_OFF);
+                let toggle = spec.edit.as_ref().is_some_and(Edit::toggle);
                 Some((
                     spec.key,
                     if toggle {
@@ -377,16 +470,19 @@ impl SettingsEditor {
     /// The value after (or before) `key`'s current one, wrapping.
     fn step(&self, key: &str, forward: bool) -> Option<String> {
         let spec = find(key)?;
-        let choices = spec.edit.as_ref()?.choices;
+        let choices = self.choices(spec.edit.as_ref()?);
         let current = (spec.value)(&self.config);
         let len = choices.len();
-        let at = choices.iter().position(|&choice| choice == current);
+        if choices.is_empty() {
+            return None;
+        }
+        let at = choices.iter().position(|choice| *choice == current);
         let next = match (at, forward) {
             (Some(at), true) => (at + 1) % len,
             (Some(at), false) => (at + len - 1) % len,
             (None, _) => 0,
         };
-        Some(choices[next].to_owned())
+        Some(choices[next].clone())
     }
 
     /// Sets `key` to `value` in the running config.
@@ -406,7 +502,29 @@ impl App {
         let config = self.editor.config();
         let ui = &mut self.state.ui;
         let mut effects = Vec::new();
+        let mut failed = None;
         match key {
+            "ui.theme" => {
+                let look = self.editor.look();
+                let name = &config.ui.theme;
+                match Theme::choose(name, &look.themes_dir, look.no_color) {
+                    Ok(loaded) => {
+                        for warning in loaded.warnings {
+                            tracing::warn!("theme \"{name}\": {warning}");
+                        }
+                        self.theme = loaded.theme;
+                    }
+                    Err(error) => {
+                        failed = Some(format!("Couldn't load the theme \"{name}\": {error}"));
+                    }
+                }
+            }
+            "ui.icons" => {
+                let set = icon_set(config.ui.icons);
+                self.icons = Icons::new(set);
+                ui.keys = label_style(set);
+            }
+            "ui.keymap" => self.keymap = keymap(config).0,
             "ui.progress_style" => ui.progress = config.ui.progress_style.into(),
             "ui.borders" => ui.borders = config.ui.borders.into(),
             "player.layout" => {
@@ -443,6 +561,14 @@ impl App {
             ),
             // The rest wait for the next start or rescan.
             _ => {}
+        }
+        if let Some(message) = failed {
+            // Back as it was; the value isn't taken.
+            self.editor.edit(SettingEdit::Undo);
+            tracing::warn!("{message}");
+            self.state.toasts.error(message);
+        } else if key == "ui.theme" {
+            self.editor.theme_chosen();
         }
         self.read_settings();
         self.dirty = true;
@@ -500,6 +626,28 @@ impl App {
         };
         self.settings = self.editor.rows(&live);
     }
+}
+
+/// The themes to choose from: the built-ins, then the `.toml` files in `dir` that aren't named as
+/// a built-in, in order.
+fn theme_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = sap_ui::theme::builtin_names().map(str::to_owned).collect();
+    let mut found: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension()? != "toml" {
+                return None;
+            }
+            path.file_stem()?.to_str().map(str::to_owned)
+        })
+        .filter(|name| !names.contains(name))
+        .collect();
+    found.sort_by(|a, b| sap_core::text::natural_cmp(a, b));
+    names.extend(found);
+    names
 }
 
 /// What the config template's comment says `key` does; empty when it has none.

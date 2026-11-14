@@ -127,6 +127,8 @@ pub struct SettingRow {
     pub kind: SettingKind,
     /// Whether it's been changed from the config file's value, the change not written yet.
     pub unsaved: bool,
+    /// What holds it for this run (`--theme dusk this run`), shown in the sample's place.
+    pub note: Option<String>,
 }
 
 /// The Settings view.
@@ -307,6 +309,10 @@ impl Row<'_> {
     fn render_sample(&self, area: Rect, buf: &mut Buffer) {
         let theme = self.ctx.theme;
         let style = theme.style(StyleKey::SettingsSample);
+        if let Some(note) = &self.setting.note {
+            put(buf, area, note, theme.style(StyleKey::TextDim));
+            return;
+        }
         match &self.setting.sample {
             Sample::None => {}
             Sample::Text(text) => put(buf, area, text, style),

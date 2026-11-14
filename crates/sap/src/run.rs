@@ -32,7 +32,9 @@ use sap_ui::terminal::{
 };
 use sap_ui::views::Places;
 
-use crate::app::{App, AppEvent, Effect, EventBus, ExecutorOptions, Player, Services, Settings};
+use crate::app::{
+    App, AppEvent, Effect, EventBus, ExecutorOptions, Overrides, Player, Services, Settings,
+};
 use crate::bootstrap::Startup;
 use crate::cli::Cli;
 use crate::config::{self, Config};
@@ -98,6 +100,9 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         music: paths.music_dir.clone(),
     };
     settings.config_file.clone_from(&paths.config_file);
+    // Settings shows and writes the file's values, saying what the command line overrides.
+    settings.config = startup.config.clone();
+    settings.overrides = overrides(cli);
     let theme_has_color = settings.theme.uses_color();
     if !theme_has_color && cache.artwork() == Some(Artwork::Blocks) {
         // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
@@ -215,6 +220,21 @@ fn attach_terminal() -> anyhow::Result<()> {
 #[cfg(not(unix))]
 fn attach_terminal() -> anyhow::Result<()> {
     bail!("`-` isn't supported here yet")
+}
+
+/// What the command line overrides for this run, for Settings to say.
+fn overrides(cli: &Cli) -> Overrides {
+    Overrides {
+        theme: cli.theme.clone(),
+        no_art: cli.no_art,
+        display: if cli.fullscreen {
+            Some("--fullscreen")
+        } else if cli.inline {
+            Some("--inline")
+        } else {
+            None
+        },
+    }
 }
 
 /// Where playlists live and how they're written, from `[playlists]` and the resolved directory.
