@@ -430,9 +430,9 @@ setting! {
     /// `library.enter`: what ⏎ does in the Library.
     Enter {
         /// Adds to the end of the queue.
-        #[default]
         Append,
-        /// Replaces the queue.
+        /// Replaces the queue, as ⏎ on a playlist does.
+        #[default]
         Replace,
         /// Inserts after the current track.
         Next,

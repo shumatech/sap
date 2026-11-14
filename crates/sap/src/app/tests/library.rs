@@ -27,13 +27,24 @@ pub(super) fn library_harness(config: &Config) -> AppHarness {
 }
 
 #[test]
-fn enter_appends_the_artists_tracks_and_plays_them() {
+fn enter_replaces_the_queue_with_the_artists_tracks_and_plays_them() {
     let mut harness = library_harness(&Config::default());
+    harness.queue(vec![track("Limelight", 259)]);
+    harness.keys("enter");
+    assert_eq!(titles(&harness), ["Pigs on the Wing", "Dogs"]);
+    assert_eq!(told(&harness), ["load 01 Pigs on the Wing"]);
+    assert_eq!(harness.player().status().state, PlayState::Playing);
+}
+
+#[test]
+fn library_enter_append_adds_to_the_end_and_plays_them() {
+    let mut config = Config::default();
+    config.library.enter = config::Enter::Append;
+    let mut harness = library_harness(&config);
     harness.queue(vec![track("Limelight", 259)]);
     harness.keys("enter");
     assert_eq!(titles(&harness), ["Limelight", "Pigs on the Wing", "Dogs"]);
     assert_eq!(told(&harness), ["load 01 Pigs on the Wing"]);
-    assert_eq!(harness.player().status().state, PlayState::Playing);
 }
 
 #[test]
@@ -73,10 +84,8 @@ fn undo_in_the_queue_takes_an_add_back() {
 }
 
 #[test]
-fn library_enter_replace_plays_the_pane_from_the_track() {
-    let mut config = Config::default();
-    config.library.enter = config::Enter::Replace;
-    let mut harness = library_harness(&config);
+fn enter_on_a_track_plays_its_pane_from_the_track() {
+    let mut harness = library_harness(&Config::default());
     harness.queue(vec![track("Limelight", 259)]);
     harness.keys("down right right down enter");
     assert_eq!(titles(&harness), ["Tom Sawyer", "Red Barchetta", "YYZ"]);
@@ -114,7 +123,10 @@ fn c_reveals_the_playing_track_in_the_library() {
     harness.take_commands();
     // `a` adds the highlighted track, so it shows where `c` went.
     harness.keys("c a");
-    assert_eq!(titles(&harness), ["YYZ", "YYZ"]);
+    assert_eq!(
+        titles(&harness),
+        ["Tom Sawyer", "Red Barchetta", "YYZ", "YYZ"]
+    );
 }
 
 #[test]

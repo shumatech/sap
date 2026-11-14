@@ -63,8 +63,8 @@ resume = "paused"
 # The library database. Empty means the platform data directory
 # (~/.local/share/sap/library.db on Linux).
 db_path = ""
-# What Enter does in the Library: append | replace | next.
-enter = "append"
+# What Enter does in the Library: replace (the queue, as Enter on a playlist does) | append | next.
+enter = "replace"
 # Duplicate tracks: best shows only the best copy, all shows every copy.
 duplicates = "best"
 # What the Artists pane lists: album (album artists) | track (track artists). t toggles it.

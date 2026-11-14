@@ -121,9 +121,10 @@ impl LibraryPane {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Enter {
     /// Add to the end of the queue and play.
-    #[default]
     Append,
-    /// Replace the queue and play. A track brings the rest of its pane, and plays from itself.
+    /// Replace the queue and play, as `⏎` on a playlist does. A track brings the rest of its
+    /// pane, and plays from itself.
+    #[default]
     Replace,
     /// Add after the current track and play.
     Next,

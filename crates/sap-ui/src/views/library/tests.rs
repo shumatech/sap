@@ -662,10 +662,10 @@ fn enter_and_add_keys_take_the_focused_entry() {
         intent(&mut view, &world, Action::Activate),
         Intent::Play {
             tracks: tracks(everything.clone()),
-            at: Where::End,
+            at: Where::Replace,
             from: None,
         },
-        "an artist: all their tracks"
+        "an artist: all their tracks, in the queue's place"
     );
     for (action, at) in [
         (Action::Append, Where::End),
@@ -777,6 +777,18 @@ fn library_enter_says_where_enter_puts_the_tracks() {
             at: Where::Replace,
             from: None,
         }
+    );
+
+    let mut view = view_with(Enter::Append);
+    view.focus = LibraryPane::Tracks;
+    assert_eq!(
+        intent(&mut view, &world, Action::Activate),
+        Intent::Play {
+            tracks: every_copy(TrackSet::Tracks(vec![yyz])),
+            at: Where::End,
+            from: None,
+        },
+        "append: a track is itself"
     );
 
     let mut view = view_with(Enter::Next);
