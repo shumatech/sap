@@ -2,7 +2,7 @@
 source: crates/sap/src/app/tests/playlists.rs
 expression: "harness.snapshot(100, 16)"
 ---
-│ sap   1 Library    2 Queue   [3 Playlists]   4 Sources                                  1 playlist │
+│ sap   1 Library    2 Queue   [3 Playlists]   4 Sources    5 Settings                    1 playlist │
 │┏ Playlists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Road Trip ────────────────────────────────┐│
 │┃▌Road Trip                                           ┃│ 1  Tom Sawyer — Rush                      ││
 │┃▌    4 tracks (2 missing) · 11:20 · modified 3 days… ┃│ 2  ! Radio                                ││
@@ -18,7 +18,7 @@ expression: "harness.snapshot(100, 16)"
 │ Track 1 · FLAC                                                                                     │
 │ 0:00                                                                                               │
 │ ⏎ play  a append  A prepend  i play next  → preview  o open  n rename  d remove  ? help            │
-│aaaaa.bbbbbbbbbbb..bbbbbbbbb..ccccccccccccc..bbbbbbbbbbb.................................bbbbbbbbbb.│
+│aaaaa.bbbbbbbbbbb..bbbbbbbbb..ccccccccccccc..bbbbbbbbbbb..bbbbbbbbbbbb...................bbbbbbbbbb.│
 │dcccccccccccdddddddddddddddddddddddddddddddddddddddddddbeeeeeeeeeeebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
 │ddffffffffffffffffffffffffffffffffffffffffffffffffffffdb.b.........................................b│
 │ddffffgggggggggggggggggggggggggggggggggggggggggggggggfdb.b..h.bbbbb................................b│

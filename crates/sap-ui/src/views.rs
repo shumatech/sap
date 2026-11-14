@@ -12,6 +12,7 @@ mod picker;
 mod playlists;
 mod queue;
 mod save_dialog;
+mod settings;
 mod sources;
 
 pub use errors::ErrorsView;
@@ -20,4 +21,5 @@ pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use picker::{FilePickerView, PickerOutcome, Places, tilde};
 pub use playlists::PlaylistsView;
 pub use queue::{QueueStyle, QueueView};
+pub use settings::{Applies, Sample, SettingRow, SettingsView};
 pub use sources::SourcesView;

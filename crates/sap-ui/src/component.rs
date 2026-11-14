@@ -20,6 +20,7 @@ use crate::memory::ViewMemory;
 use crate::mouse::Mouse;
 use crate::theme::{Icons, Theme};
 use crate::toast::Toasts;
+use crate::views::SettingRow;
 use crate::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 /// What a component did with a key.
@@ -166,6 +167,8 @@ pub struct ViewCtx<'a> {
     pub scans: &'a [Scan],
     /// The toast showing (as of `now`), and the errors so far.
     pub toasts: &'a Toasts,
+    /// The settings Settings mode shows, from the running config.
+    pub settings: &'a [SettingRow],
 }
 
 /// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.

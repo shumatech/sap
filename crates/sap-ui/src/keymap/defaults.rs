@@ -101,6 +101,7 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(C::Global, A::ShowQueue, &[c('2')], "Queue"),
     b(C::Global, A::ShowPlaylists, &[c('3')], "Playlists"),
     b(C::Global, A::ShowSources, &[c('4')], "Sources"),
+    b(C::Global, A::ShowSettings, &[c('5')], "Settings"),
     b(
         C::Global,
         A::ToggleDisplay,

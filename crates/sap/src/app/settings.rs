@@ -3,7 +3,7 @@
 
 //! The config's UI settings, turned into what `sap-ui` takes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sap_core::ports::ArtistView;
 use sap_ui::component::UiState;
@@ -30,6 +30,10 @@ pub struct Settings {
     pub places: Places,
     /// What was wrong in the config's keys or theme, to log (and later show).
     pub warnings: Vec<String>,
+    /// The config, for the Settings mode.
+    pub config: Config,
+    /// The config file the settings are written to; set from the bootstrap paths.
+    pub config_file: PathBuf,
 }
 
 impl Settings {
@@ -107,6 +111,8 @@ impl Settings {
             library,
             places: Places::default(),
             warnings,
+            config: config.clone(),
+            config_file: PathBuf::new(),
         }
     }
 }

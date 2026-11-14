@@ -5,7 +5,7 @@ expression: out
 the queue's keys, then the lists' and the global ones
 │                                                                                │
 │    ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    │
-│    ┃ Search ▏                                                  47 matches ┃    │
+│    ┃ Search ▏                                                  48 matches ┃    │
 │    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
 │    ┃  Queue                                                               ┃    │
 │    ┃▌   ⏎           Play the entry                                        ┃    │

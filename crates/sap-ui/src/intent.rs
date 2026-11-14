@@ -26,11 +26,19 @@ pub enum ManagerMode {
     Playlists,
     /// Music sources (`4`).
     Sources,
+    /// The common config settings (`5`).
+    Settings,
 }
 
 impl ManagerMode {
     /// Every mode, in tab order.
-    pub const ALL: [Self; 4] = [Self::Library, Self::Queue, Self::Playlists, Self::Sources];
+    pub const ALL: [Self; 5] = [
+        Self::Library,
+        Self::Queue,
+        Self::Playlists,
+        Self::Sources,
+        Self::Settings,
+    ];
 
     /// The tab's name.
     #[must_use]
@@ -40,6 +48,7 @@ impl ManagerMode {
             Self::Queue => "Queue",
             Self::Playlists => "Playlists",
             Self::Sources => "Sources",
+            Self::Settings => "Settings",
         }
     }
 
@@ -51,6 +60,7 @@ impl ManagerMode {
             Self::Queue => 1,
             Self::Playlists => 2,
             Self::Sources => 3,
+            Self::Settings => 4,
         }
     }
 }

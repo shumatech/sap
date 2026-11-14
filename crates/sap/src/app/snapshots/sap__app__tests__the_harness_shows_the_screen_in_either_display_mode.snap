@@ -3,7 +3,7 @@ source: crates/sap/src/app/tests.rs
 expression: "format!(\"full screen\\n{full}inline\\n{inline}\")"
 ---
 full screen
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                         │
+│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources    5 Settings           │
 │ Filter ▏                                                                       │
 │┏ Library ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃                                                                              ┃│
@@ -15,7 +15,7 @@ full screen
 │ FLAC                                                                           │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  ? help│
-│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc........................│
+│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc..cccccccccccc..........│
 │ccccccccc.......................................................................│
 │dbbbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..............................................................................d│

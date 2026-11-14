@@ -99,6 +99,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         home: paths.home.clone(),
         music: paths.music_dir.clone(),
     };
+    settings.config_file.clone_from(&paths.config_file);
     let theme_has_color = settings.theme.uses_color();
     if !theme_has_color && cache.artwork() == Some(Artwork::Blocks) {
         // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.

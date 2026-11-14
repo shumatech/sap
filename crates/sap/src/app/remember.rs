@@ -55,6 +55,7 @@ impl App {
                 ManagerMode::Queue => Mode::Queue,
                 ManagerMode::Playlists => Mode::Playlists,
                 ManagerMode::Sources => Mode::Sources,
+                ManagerMode::Settings => Mode::Settings,
             },
             current,
             // To the millisecond, which is plenty and reads better.
@@ -107,6 +108,7 @@ impl App {
             Mode::Queue => ManagerMode::Queue,
             Mode::Playlists => ManagerMode::Playlists,
             Mode::Sources => ManagerMode::Sources,
+            Mode::Settings => ManagerMode::Settings,
         };
         self.screen.set_playlist_dir(session.playlist_dir.clone());
         // An entry's place among those that could be read.

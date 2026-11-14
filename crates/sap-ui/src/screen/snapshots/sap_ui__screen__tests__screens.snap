@@ -3,7 +3,7 @@ source: crates/sap-ui/src/screen/tests.rs
 expression: out
 ---
 full screen, nothing playing
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                         │
+│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources    5 Settings           │
 │ Filter ▏                                                                       │
 │┏ Library ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃                                                                              ┃│
@@ -19,7 +19,7 @@ full screen, nothing playing
 │                                                                                │
 │                                                                                │
 │ ⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  ? help│
-│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc........................│
+│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc..cccccccccccc..........│
 │ccccccccc.......................................................................│
 │dbbbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..............................................................................d│
@@ -40,7 +40,7 @@ b: fg Cyan, bold
 c: dim
 d: fg Cyan
 full screen, queue, playing
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
+│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    5 Settings           │
 │┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                Artist                   Year  Time ┃│
 │┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
@@ -56,7 +56,7 @@ full screen, queue, playing
 │ Track 1 · 1981 · FLAC                                                          │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
+│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..bbbbbbbbbbbb..........│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
 │ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
@@ -79,7 +79,7 @@ d: fg Cyan
 e: fg Black, bg Cyan, bold
 f: fg Black, bg Cyan
 full screen, sources, expanded
-│ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
+│ sap   1 Library    2 Queue    3 Playlists   [4 Sources]   5 Settings           │
 │┏ Sources ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃▌+ Add source…                                                                ┃│
 │┃▌    You have no sources yet. Press ⏎ to add a music folder.                  ┃│
@@ -95,7 +95,7 @@ full screen, sources, expanded
 │                                                                                │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ⏎ browse  a add  r rescan  R rescan all  x cancel scan  d remove  ? help       │
-│aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc........................│
+│aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc..bbbbbbbbbbbb..........│
 │dcccccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │ddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed│
 │ddeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeed│
@@ -118,7 +118,7 @@ d: fg Cyan
 e: fg Black, bg Cyan
 f: fg Black, bg Cyan, dim
 full screen, minimal borders
-│ sap   1 Library    2 Queue    3 Playlists   [4 Sources]                        │
+│ sap   1 Library    2 Queue    3 Playlists   [4 Sources]   5 Settings           │
 │ Sources                                         1/1 · listed in priority order │
 │▌+ Add source…                                                                  │
 │▌    You have no sources yet. Press ⏎ to add a music folder.                    │
@@ -134,7 +134,7 @@ full screen, minimal borders
 │                                                                                │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ⏎ browse  a add  r rescan  R rescan all  x cancel scan  d remove  ? help       │
-│aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc........................│
+│aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..ccccccccccc..bbbbbbbbbbbb..........│
 │.ccccccc........................................................................│
 │deeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 │deeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeeee│

@@ -586,6 +586,8 @@ pub(crate) struct World {
     pub(crate) scans: Vec<Scan>,
     /// The toast showing, and the errors so far.
     pub(crate) toasts: Toasts,
+    /// What Settings shows.
+    pub(crate) settings: Vec<crate::views::SettingRow>,
 }
 
 impl World {
@@ -605,6 +607,7 @@ impl World {
             wall: SystemTime::UNIX_EPOCH + Duration::from_hours(500_000),
             scans: Vec::new(),
             toasts: Toasts::default(),
+            settings: Vec::new(),
         }
     }
 
@@ -675,6 +678,7 @@ impl World {
             wall: self.wall,
             scans: &self.scans,
             toasts: &self.toasts,
+            settings: &self.settings,
         }
     }
 }

@@ -3,7 +3,7 @@ source: crates/sap-ui/src/screen/tests.rs
 expression: out
 ---
 full screen, over a scan
-│ sap  [1 Library]   2    3    4                    Added 12 tracks to the queue │
+│ sap  [1 Library]   2    3    4    5               Added 12 tracks to the queue │
 │ Filter ▏                                                                       │
 │┏ Library ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃                                                                              ┃│
@@ -15,7 +15,7 @@ full screen, over a scan
 │ Track 1 · 1981 · FLAC                                                          │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  ? help│
-│aaaaa.bbbbbbbbbbb..ccc..ccc..ccc...................dddddddddddddddddddddddddddd.│
+│aaaaa.bbbbbbbbbbb..ccc..ccc..ccc..ccc..............dddddddddddddddddddddddddddd.│
 │ccccccccc.......................................................................│
 │ebbbbbbbbbeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 │e..............................................................................e│

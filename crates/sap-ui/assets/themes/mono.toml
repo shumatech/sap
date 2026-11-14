@@ -41,3 +41,6 @@ name = "mono"
 "toast.error"          = { bold = true, reverse = true }
 "overlay.border"       = { bold = true }
 "overlay.title"        = { bold = true }
+"settings.group"       = { bold = true, underline = true }
+"settings.value"       = { bold = true }
+"settings.sample"      = { dim = true }

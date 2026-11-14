@@ -49,3 +49,6 @@ error   = "#bf616a"
 "toast.error"          = { fg = "error", bg = "surface" }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { fg = "fg", bold = true }
+"settings.group"       = { fg = "accent", bold = true }
+"settings.value"       = { fg = "accent" }
+"settings.sample"      = { fg = "dim" }

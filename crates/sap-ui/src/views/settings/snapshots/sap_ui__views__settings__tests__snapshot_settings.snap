@@ -1,0 +1,142 @@
+---
+source: crates/sap-ui/src/views/settings/tests.rs
+expression: out
+---
+full borders, on a next-start setting
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Appearance                                                                                   ┃│
+│┃  Theme                nord                                                                   ┃│
+│┃  Icons                unicode  ▶ ‖ ■ ⇄                                                       ┃│
+│┃  Progress bars        dots     ━━━━━━━━━━━━········                                          ┃│
+│┃ Player                                                                                       ┃│
+│┃  Layout               last     compact now                                                   ┃│
+│┃ Inline player                                                                                ┃│
+│┃▌ Start in             last                                                                 ↻ ┃│
+│┃  Help bar             on                                                                     ┃│
+│┃ Library                                                                                      ┃│
+│┃  ⏎ in the Library     replace                                                                ┃│
+│┃  Prefer embedded art  off                                                                  ↻ ┃│
+│┃                                                                                              ┃│
+│┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
+│┃ What Start in does, as the config file says.                                                 ┃│
+│┃ ui.start · default last · applies the next time sap starts                                   ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5/8 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.bbbbbbbbbb...................................................................................a│
+│a.......................aaaa...................................................................a│
+│a.......................aaaaaaa..ccccccc.......................................................a│
+│a.......................aaaa.....aaaaaaaaaaaacccccccc..........................................a│
+│a.bbbbbb.......................................................................................a│
+│a.......................aaaa.....ccccccccccc...................................................a│
+│a.bbbbbbbbbbbbb................................................................................a│
+│aadddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeda│
+│a.......................aa.....................................................................a│
+│a.bbbbbbb......................................................................................a│
+│a.......................aaaaaaa................................................................a│
+│a.......................aaa..................................................................c.a│
+│a..............................................................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..............................................................................................a│
+│a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
+minimal borders
+│ Settings                                                       5/8 · ~/.config/sap/config.toml │
+│ Appearance                                                                                     │
+│  Theme                nord                                                                     │
+│  Icons                unicode  ▶ ‖ ■ ⇄                                                         │
+│  Progress bars        dots     ━━━━━━━━━━━━········                                            │
+│ Player                                                                                         │
+│  Layout               last     compact now                                                     │
+│ Inline player                                                                                  │
+│▌ Start in             last                                                                   ↻ │
+│  Help bar             on                                                                       │
+│ Library                                                                                        │
+│  ⏎ in the Library     replace                                                                  │
+│  Prefer embedded art  off                                                                    ↻ │
+│────────────────────────────────────────────────────────────────────────────────────────────────│
+│ What Start in does, as the config file says.                                                   │
+│ ui.start · default last · applies the next time sap starts                                     │
+│.aaaaaaaa.......................................................................................│
+│.aaaaaaaaaa.....................................................................................│
+│.......................bbbb.....................................................................│
+│.......................bbbbbbb..ccccccc.........................................................│
+│.......................bbbb.....bbbbbbbbbbbbcccccccc............................................│
+│.aaaaaa.........................................................................................│
+│.......................bbbb.....ccccccccccc.....................................................│
+│.aaaaaaaaaaaaa..................................................................................│
+│bddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddded│
+│.......................bb.......................................................................│
+│.aaaaaaa........................................................................................│
+│.......................bbbbbbb..................................................................│
+│.......................bbb....................................................................c.│
+│cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+│................................................................................................│
+│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.....................................│
+a: fg Cyan, bold
+b: fg Cyan
+c: dim
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
+below 60 columns: no samples, a one-row footer
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Appearance                                     ┃│
+│┃  Theme                nord                     ┃│
+│┃  Icons                unicode                  ┃│
+│┃  Progress bars        dots                     ┃│
+│┃ Player                                         ┃│
+│┃  Layout               last                     ┃│
+│┃ Inline player                                  ┃│
+│┃▌ Start in             last                   ↻ ┃│
+│┃  Help bar             on                       ┃│
+│┃ Library                                        ┃│
+│┃  ⏎ in the Library     replace                  ┃│
+│┃  Prefer embedded art  off                    ↻ ┃│
+│┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
+│┃ What Start in does, as the config file says.   ┃│
+│┗━━━━━━━━━━━━━━ 5/8 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.bbbbbbbbbb.....................................a│
+│a.......................aaaa.....................a│
+│a.......................aaaaaaa..................a│
+│a.......................aaaa.....................a│
+│a.bbbbbb.........................................a│
+│a.......................aaaa.....................a│
+│a.bbbbbbbbbbbbb..................................a│
+│aacccccccccccccccccccccccccccccccccccccccccccccdca│
+│a.......................aa.......................a│
+│a.bbbbbbb........................................a│
+│a.......................aaaaaaa..................a│
+│a.......................aaa....................e.a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Black, bg Cyan
+d: fg Black, bg Cyan, dim
+e: dim
+too short for the footer
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  Progress bars        dots     ━━━━━━━━━━━━········                                          ┃│
+│┃ Player                                                                                       ┃│
+│┃  Layout               last     compact now                                                   ┃│
+│┃ Inline player                                                                                ┃│
+│┃▌ Start in             last                                                                 ↻ ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5/8 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.......................aaaa.....aaaaaaaaaaaacccccccc..........................................a│
+│a.bbbbbb.......................................................................................a│
+│a.......................aaaa.....ccccccccccc...................................................a│
+│a.bbbbbbbbbbbbb................................................................................a│
+│aadddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeda│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim

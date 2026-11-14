@@ -982,3 +982,28 @@ fn sources_are_removed_renamed_and_refusals_are_shown() {
         }]
     );
 }
+
+#[test]
+fn five_shows_the_settings_from_the_config_even_from_inline() {
+    let mut config = Config::default();
+    config.ui.progress_style = config::ProgressStyle::Line;
+    config.playback.seek_small = secs(5);
+    let mut harness = AppHarness::with_config(&config);
+    let ui = |harness: &AppHarness| harness.app().state().ui;
+    harness.keys("ctrl-f");
+    assert!(ui(&harness).inline);
+    harness.take_effects();
+    harness.keys("5");
+    assert_eq!(
+        (ui(&harness).mode, ui(&harness).inline),
+        (ManagerMode::Settings, false)
+    );
+    assert_eq!(
+        harness.take_effects(),
+        [Effect::Display(DisplayMode::FullScreen)]
+    );
+    // On the progress bars, which show the config's style, and whose footer says what they do.
+    harness.keys("down down down");
+    let screen = harness.snapshot(100, 34);
+    insta::assert_snapshot!(screen);
+}

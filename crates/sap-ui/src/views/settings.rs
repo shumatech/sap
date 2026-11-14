@@ -1,0 +1,511 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+//! Settings mode (DESIGN.md §3.9a): the config keys people change most, in groups, with what
+//! each does in a footer.
+//!
+//! ```text
+//! ┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+//! ┃ Appearance                                                                                   ┃
+//! ┃▌ Theme                      default                                                          ┃
+//! ┃  Icons                      unicode            ▶ ⏸ ■ ⇄                                       ┃
+//! ┃  Progress bars              dots               ━━━━━━━━━━━━●·······                          ┃
+//! ┃ Inline player                                                                                ┃
+//! ┃  Start in                   last                                                        ↻    ┃
+//! ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+//! ┃ The theme: a built-in name or a file in the themes directory, without ".toml".               ┃
+//! ┃ ui.theme · default "default" · applies now                                                   ┃
+//! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/24 · ~/.config/sap/config.toml ━┛
+//! ```
+//!
+//! The rows come from the app through [`ViewCtx::settings`], which knows the config; the view
+//! knows only what to show. A group's name is drawn above its first setting, as part of that row
+//! ([`ListRow::heading`]), so the cursor never lands on it.
+
+#[cfg(test)]
+mod tests;
+
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Position, Rect};
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::widgets::Widget as _;
+use sap_core::text::{ellipsize_end, width};
+use unicode_segmentation::UnicodeSegmentation as _;
+
+use crate::component::{Component, Handled, ViewCtx};
+use crate::keymap::{Action, KeyChord, KeyContext};
+use crate::mouse::Mouse;
+use crate::theme::StyleKey;
+use crate::widgets::{
+    Borders, ListClick, ListRow, ListState, Pane, PaneFrame, ProgressBar, QuickFind, RichList,
+    RowContext, put_found,
+};
+
+/// Below this width the samples go and the footer is one row.
+const NARROW: u16 = 60;
+
+/// The fewest rows the list keeps before the footer is left out.
+const LIST_MIN_ROWS: u16 = 3;
+
+/// The sample progress bar's width.
+const SAMPLE_BAR: u16 = 20;
+
+/// Columns between the label, value and sample columns.
+const GAP: u16 = 2;
+
+/// When a change to a setting takes effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applies {
+    /// At once.
+    Now,
+    /// The next time sap starts.
+    NextStart,
+    /// At the next rescan of a source.
+    NextRescan,
+}
+
+impl Applies {
+    /// As the footer says it.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Now => "applies now",
+            Self::NextStart => "applies the next time sap starts",
+            Self::NextRescan => "applies at the next rescan",
+        }
+    }
+}
+
+/// What's shown beside a setting's value, to show what it does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Sample {
+    /// Nothing.
+    #[default]
+    None,
+    /// Some text.
+    Text(String),
+    /// The icons in use.
+    Icons,
+    /// A progress bar in the style in use.
+    Progress,
+}
+
+/// One setting, as the app gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingRow {
+    /// Its key in the config file (`ui.theme`).
+    pub key: &'static str,
+    /// The group it's listed under (`Appearance`).
+    pub group: &'static str,
+    /// What it's called (`Theme`).
+    pub label: &'static str,
+    /// Its value, as shown.
+    pub value: String,
+    /// Its default, as shown.
+    pub default: String,
+    /// What it does: the config file's comment for it.
+    pub description: String,
+    /// When a change takes effect.
+    pub applies: Applies,
+    /// What's shown beside the value.
+    pub sample: Sample,
+}
+
+/// The Settings view.
+#[derive(Debug)]
+pub struct SettingsView {
+    /// The config file, as shown in the bottom border.
+    file: String,
+    list: ListState,
+    find: QuickFind,
+}
+
+impl SettingsView {
+    /// The view, showing that the settings are written to `file`.
+    #[must_use]
+    pub fn new(file: String) -> Self {
+        Self {
+            file,
+            list: ListState::default(),
+            find: QuickFind::new(),
+        }
+    }
+
+    /// The key of the setting under the cursor.
+    #[must_use]
+    pub fn selected<'a>(&self, ctx: &ViewCtx<'a>) -> Option<&'a SettingRow> {
+        self.find
+            .row_at(&self.list)
+            .and_then(|row| ctx.settings.get(row))
+    }
+
+    /// The rows shown: every setting, or quick-find's matches.
+    fn shown(&self, ctx: &ViewCtx<'_>) -> usize {
+        self.find
+            .matches()
+            .map_or(ctx.settings.len(), <[usize]>::len)
+    }
+
+    /// A key while typing a quick-find query.
+    fn handle_find(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        let rows = rows(ctx, false);
+        match action {
+            Action::Submit => self.find.keep(),
+            Action::Back => self.find.close(&mut self.list),
+            Action::Up => self.list.up(self.shown(ctx)),
+            Action::Down => self.list.down(self.shown(ctx)),
+            Action::ClearLine | Action::DeleteWord => {
+                self.find.apply(action, &rows, &mut self.list);
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Consumed
+    }
+
+    /// The footer under the list: a rule, what the cursor's setting does, and its key, default
+    /// and when it applies (that last row left out when `narrow`).
+    fn render_footer(&self, frame: &mut Frame<'_>, area: Rect, narrow: bool, ctx: &ViewCtx<'_>) {
+        let theme = ctx.theme;
+        let buf = frame.buffer_mut();
+        let rule = area.y;
+        let (symbol, style) = match ctx.ui.borders {
+            Borders::Full => ("━", theme.style(StyleKey::BorderFocused)),
+            Borders::Minimal => ("─", theme.style(StyleKey::Border)),
+        };
+        for x in area.left()..area.right() {
+            if let Some(cell) = buf.cell_mut(Position::new(x, rule)) {
+                cell.set_symbol(symbol).set_style(style);
+            }
+        }
+        if ctx.ui.borders == Borders::Full && area.x > 0 {
+            // Joined to the pane's border either side.
+            for (x, symbol) in [(area.x - 1, "┣"), (area.right(), "┫")] {
+                if let Some(cell) = buf.cell_mut(Position::new(x, rule)) {
+                    cell.set_symbol(symbol).set_style(style);
+                }
+            }
+        }
+        let Some(setting) = self.selected(ctx) else {
+            return;
+        };
+        let text = Rect {
+            x: area.x + 1,
+            width: area.width.saturating_sub(2),
+            y: rule + 1,
+            height: 1,
+        };
+        put(buf, text, &setting.description, theme.style(StyleKey::Text));
+        if !narrow && area.height > 2 {
+            let details = format!(
+                "{} · default {} · {}",
+                setting.key,
+                setting.default,
+                setting.applies.text()
+            );
+            put(
+                buf,
+                Rect {
+                    y: rule + 2,
+                    ..text
+                },
+                &details,
+                theme.style(StyleKey::TextDim),
+            );
+        }
+    }
+}
+
+/// The settings as rows, each first of its group with the group's name above it (unless
+/// `narrowed`, when they're in quick-find's order).
+fn rows<'a>(ctx: &'a ViewCtx<'a>, narrowed: bool) -> Vec<Row<'a>> {
+    let settings = ctx.settings;
+    let label_width = settings
+        .iter()
+        .map(|setting| text_width(setting.label))
+        .max()
+        .unwrap_or(0);
+    let value_width = settings
+        .iter()
+        .map(|setting| text_width(&setting.value))
+        .max()
+        .unwrap_or(0);
+    settings
+        .iter()
+        .enumerate()
+        .map(|(index, setting)| {
+            let first = index == 0 || settings[index - 1].group != setting.group;
+            Row {
+                setting,
+                heading: (first && !narrowed).then_some(setting.group),
+                search: format!("{} {} {}", setting.label, setting.value, setting.key),
+                label_width,
+                value_width,
+                ctx,
+            }
+        })
+        .collect()
+}
+
+/// A setting as a list row, with what it needs to draw.
+struct Row<'a> {
+    setting: &'a SettingRow,
+    /// Its group's name, drawn above it when it's the first of its group.
+    heading: Option<&'static str>,
+    /// What quick-find matches: the label, the value, then the key.
+    search: String,
+    label_width: u16,
+    value_width: u16,
+    ctx: &'a ViewCtx<'a>,
+}
+
+impl Row<'_> {
+    /// Where the sample starts, from the row's left.
+    const fn sample_x(&self) -> u16 {
+        1 + self.label_width + GAP + self.value_width + GAP
+    }
+
+    fn render_sample(&self, area: Rect, buf: &mut Buffer) {
+        let theme = self.ctx.theme;
+        let style = theme.style(StyleKey::SettingsSample);
+        match &self.setting.sample {
+            Sample::None => {}
+            Sample::Text(text) => put(buf, area, text, style),
+            Sample::Icons => {
+                let icons = self.ctx.icons;
+                let text = format!(
+                    "{} {} {} {}",
+                    icons.playing, icons.paused, icons.stopped, icons.repeat
+                );
+                put(buf, area, &text, style);
+            }
+            Sample::Progress => {
+                let bar = Rect {
+                    width: area.width.min(SAMPLE_BAR),
+                    ..area
+                };
+                ProgressBar::new(0.6, self.ctx.ui.progress, theme).render(bar, buf);
+            }
+        }
+    }
+}
+
+impl ListRow for Row<'_> {
+    fn height(&self) -> u16 {
+        1 + u16::from(self.heading.is_some())
+    }
+
+    fn heading(&self) -> u16 {
+        u16::from(self.heading.is_some())
+    }
+
+    fn search_text(&self) -> &str {
+        &self.search
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
+        let theme = context.theme;
+        let mut line = Rect { height: 1, ..area };
+        if let Some(group) = self.heading {
+            put(buf, line, group, theme.style(StyleKey::SettingsGroup));
+            line.y += 1;
+            if line.y >= area.bottom() {
+                return;
+            }
+        }
+        let setting = self.setting;
+        let label_len = u32::try_from(setting.label.graphemes(true).count()).unwrap_or(u32::MAX);
+        let value_len = u32::try_from(setting.value.graphemes(true).count()).unwrap_or(u32::MAX);
+        let matched = theme.style(StyleKey::ListMatch);
+        let label_x = line.x + 1;
+        let value_x = label_x + self.label_width + GAP;
+        let right = line.right();
+        // A next-start marker at the right edge, before the sample's room.
+        let marker = (setting.applies != Applies::Now).then_some(context.icons.scanning);
+        let content_right = if marker.is_some() {
+            right.saturating_sub(3)
+        } else {
+            right
+        };
+        let label_highlights: Vec<u32> = context
+            .highlights
+            .iter()
+            .copied()
+            .filter(|&at| at < label_len)
+            .collect();
+        put_found(
+            buf,
+            label_x,
+            line.y,
+            value_x.min(content_right),
+            setting.label,
+            theme.style(StyleKey::Text),
+            &label_highlights,
+            matched,
+        );
+        let value_highlights: Vec<u32> = context
+            .highlights
+            .iter()
+            .filter_map(|&at| at.checked_sub(label_len + 1))
+            .filter(|&at| at < value_len)
+            .collect();
+        if value_x < content_right {
+            put_found(
+                buf,
+                value_x,
+                line.y,
+                content_right,
+                &setting.value,
+                theme.style(StyleKey::SettingsValue),
+                &value_highlights,
+                matched,
+            );
+        }
+        let sample_x = line.x + self.sample_x();
+        if line.width >= NARROW && sample_x < content_right {
+            self.render_sample(
+                Rect {
+                    x: sample_x,
+                    width: content_right - sample_x,
+                    ..line
+                },
+                buf,
+            );
+        }
+        if let Some(marker) = marker
+            && right >= 2
+        {
+            buf.set_string(
+                right - 2,
+                line.y,
+                marker,
+                theme.style(StyleKey::SettingsSample),
+            );
+        }
+    }
+}
+
+fn text_width(text: &str) -> u16 {
+    u16::try_from(width(text)).unwrap_or(u16::MAX)
+}
+
+/// Draws `text` on `area`'s first line, cut with an ellipsis.
+fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
+    let room = usize::from(area.width);
+    if room == 0 || area.height == 0 {
+        return;
+    }
+    buf.set_stringn(area.x, area.y, ellipsize_end(text, room), room, style);
+}
+
+impl Component for SettingsView {
+    fn context(&self) -> KeyContext {
+        if self.find.is_typing() {
+            KeyContext::QuickFindInput
+        } else {
+            KeyContext::Settings
+        }
+    }
+
+    fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        if self.find.is_typing() {
+            return self.handle_find(action, ctx);
+        }
+        let len = self.shown(ctx);
+        match action {
+            Action::Up => self.list.up(len),
+            Action::Down => self.list.down(len),
+            Action::PageUp => self.list.page_up(),
+            Action::PageDown => self.list.page_down(len),
+            Action::Top => self.list.home(),
+            Action::Bottom => self.list.end(len),
+            Action::QuickFind => {
+                let rows = rows(ctx, false);
+                self.find.open(&rows, &mut self.list);
+            }
+            Action::Back if self.find.is_open() => self.find.close(&mut self.list),
+            _ => return Handled::Ignored,
+        }
+        Handled::Consumed
+    }
+
+    fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if !self.find.is_typing() {
+            return Handled::Ignored;
+        }
+        let rows = rows(ctx, false);
+        self.find.handle(chord, &rows, &mut self.list);
+        Handled::Consumed
+    }
+
+    /// A click selects the setting there, and the wheel moves the cursor.
+    fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.find.is_typing() && self.list.contains(mouse.at) {
+            self.find.keep();
+        }
+        match self.list.mouse(mouse, self.shown(ctx)) {
+            ListClick::Missed => Handled::Ignored,
+            ListClick::Taken | ListClick::Activate => Handled::Consumed,
+        }
+    }
+
+    fn render(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        self.list.hide();
+        let total = ctx.settings.len();
+        let place = format!(
+            "{}/{total}",
+            if total == 0 {
+                0
+            } else {
+                self.list.cursor() + 1
+            }
+        );
+        let status = self.find.count().unwrap_or(place);
+        let status = if self.file.is_empty() {
+            status
+        } else {
+            format!("{status} · {}", self.file)
+        };
+        let query = self.find.label().unwrap_or_default();
+        let pane = Pane::new("Settings")
+            .status(Line::from(status))
+            .query(&query)
+            .focused(true);
+        let pane_frame = PaneFrame::new(vec![pane], ctx.ui.borders, ctx.theme);
+        frame.render_widget(&pane_frame, area);
+        let Some(inner) = pane_frame.inner(area).first().copied() else {
+            return;
+        };
+        if inner.is_empty() {
+            return;
+        }
+        let narrow = inner.width < NARROW;
+        let footer_rows = if narrow { 2 } else { 3 };
+        let footer = inner.height >= LIST_MIN_ROWS + footer_rows;
+        let list_area = Rect {
+            height: if footer {
+                inner.height - footer_rows
+            } else {
+                inner.height
+            },
+            ..inner
+        };
+        let rows = rows(ctx, self.find.is_open());
+        let find = &self.find;
+        let highlights = |row: usize| find.highlights(rows[row].search_text());
+        let mut list = RichList::new(&rows, ctx.theme, ctx.icons).focused(true);
+        if let Some(shown) = find.matches() {
+            list = list.view(shown).highlights(&highlights);
+        }
+        frame.render_stateful_widget(list, list_area, &mut self.list);
+        if footer {
+            let footer_area = Rect {
+                y: list_area.bottom(),
+                height: footer_rows,
+                ..inner
+            };
+            self.render_footer(frame, footer_area, narrow, ctx);
+        }
+    }
+}

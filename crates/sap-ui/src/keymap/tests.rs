@@ -356,7 +356,10 @@ fn defaults_follow_the_keyboard_grammar() {
     let own_keys = KeyContext::ALL.iter().filter(|&&context| {
         !matches!(
             context,
-            KeyContext::LibraryAlbums | KeyContext::LibraryTracks | KeyContext::Errors
+            KeyContext::LibraryAlbums
+                | KeyContext::LibraryTracks
+                | KeyContext::Errors
+                | KeyContext::Settings
         )
     });
     for &context in own_keys {

@@ -135,6 +135,12 @@ style_keys! {
     OverlayBorder = "overlay.border",
     /// An overlay's title.
     OverlayTitle = "overlay.title",
+    /// A group's heading in Settings.
+    SettingsGroup = "settings.group",
+    /// A setting's value.
+    SettingsValue = "settings.value",
+    /// The sample beside a setting's value.
+    SettingsSample = "settings.sample",
 }
 
 /// The built-in themes, by name, with their TOML.

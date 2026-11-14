@@ -15,6 +15,7 @@ mod player;
 mod playlists;
 mod remember;
 mod settings;
+mod settings_editor;
 #[cfg(test)]
 mod tests;
 
@@ -42,7 +43,7 @@ use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
 use sap_ui::theme::{Icons, Theme};
 use sap_ui::toast::Toasts;
-use sap_ui::views::{LibraryView, PlaylistsView, SourcesView};
+use sap_ui::views::{LibraryView, PlaylistsView, SettingRow, SettingsView, SourcesView, tilde};
 
 pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
 pub use library::LibraryControl;
@@ -216,6 +217,7 @@ macro_rules! view_ctx {
             wall: $app.clock.wall(),
             scans: &$app.state.scans,
             toasts: &$app.state.toasts,
+            settings: &$app.settings,
         }
     };
 }
@@ -238,6 +240,8 @@ pub struct App {
     /// What they were last told.
     media_shown: Option<MediaState>,
     seeks: SeekWatch,
+    /// What Settings shows, from the config.
+    settings: Vec<SettingRow>,
 }
 
 impl App {
@@ -252,6 +256,8 @@ impl App {
             library,
             places,
             warnings,
+            config,
+            config_file,
         } = settings;
         let mut toasts = Toasts::default();
         for warning in &warnings {
@@ -283,6 +289,12 @@ impl App {
                     ManagerMode::Sources,
                     Box::new(SourcesView::new(places.clone())),
                 );
+                let file = if config_file.as_os_str().is_empty() {
+                    String::new()
+                } else {
+                    tilde(&config_file, &places.home)
+                };
+                screen.set_view(ManagerMode::Settings, Box::new(SettingsView::new(file)));
                 screen.set_places(places);
                 screen
             },
@@ -302,6 +314,7 @@ impl App {
             media: Box::new(NoopControls),
             media_shown: None,
             seeks: SeekWatch::default(),
+            settings: settings_editor::rows(&config),
         }
     }
 

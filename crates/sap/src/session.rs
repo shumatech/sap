@@ -66,6 +66,8 @@ pub enum Mode {
     Playlists,
     /// Sources.
     Sources,
+    /// Settings.
+    Settings,
 }
 
 /// A Library pane's style (`v`), as saved.

@@ -6,7 +6,7 @@
 //! loads.
 
 mod size;
-mod template;
+pub(crate) mod template;
 
 use std::collections::BTreeMap;
 use std::fs;

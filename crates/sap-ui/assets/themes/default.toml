@@ -48,3 +48,6 @@ error  = "red"
 "toast.error"          = { fg = "error", reverse = true }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { bold = true }
+"settings.group"       = { fg = "accent", bold = true }
+"settings.value"       = { fg = "accent" }
+"settings.sample"      = { dim = true }

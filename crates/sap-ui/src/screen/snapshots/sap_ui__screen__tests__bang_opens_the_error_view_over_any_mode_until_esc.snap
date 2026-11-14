@@ -2,7 +2,7 @@
 source: crates/sap-ui/src/screen/tests.rs
 expression: shown
 ---
-│ sap   1   [2 Queue]   3    4   Couldn't play Black Dog — skipped (unsupported… │
+│ sap   1   [2 Queue]   3    4    5  Couldn't play Black Dog — skipped (unsuppo… │
 │┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #┏ Errors · 1 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓me ┃│
 │┃▌▶1┃ just now                                                             ┃   ┃│
@@ -18,7 +18,7 @@ expression: shown
 │ Track 1 · 1981 · FLAC                                                          │
 │ 1:02 ━━━━━━━━━━━━━━━●···················································· 4:36 │
 │ ↑↓ scroll  Esc close                                                           │
-│aaaaa.bbb..ccccccccc..bbb..bbb..ddddddddddddddddddddddddddddddddddddddddddddddd.│
+│aaaaa.bbb..ccccccccc..bbb..bbb..bbb.ddddddddddddddddddddddddddddddddddddddddddd.│
 │ecccccccccccccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 │e..becccccccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeebb.e│
 │eeffe.bbbbbbbb.............................................................eggge│

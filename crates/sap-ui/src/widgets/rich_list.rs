@@ -64,6 +64,12 @@ pub trait ListRow {
     /// gutter. The list adds the selection style afterwards.
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>);
 
+    /// Lines at the top of the entry that aren't part of it when it's selected or marked: a
+    /// group's heading drawn above its first entry, which the cursor can't land on.
+    fn heading(&self) -> u16 {
+        0
+    }
+
     /// Columns at the start of the entry that keep their own style when it's selected or
     /// marked: its artwork, whose colors are the picture.
     fn art_width(&self) -> u16 {
@@ -469,6 +475,13 @@ impl<T: ListRow> StatefulWidget for RichList<'_, T> {
                 (false, _) if marked => (self.icons.selected, Some(StyleKey::ListMarked)),
                 (false, _) => ("", None),
             };
+            let heading = row.heading().min(full.height);
+            let clip = Rect {
+                y: full.y + heading,
+                height: full.height - heading,
+                ..full
+            }
+            .intersection(area);
             if let Some(key) = style {
                 let art = row.art_width().min(clip.width);
                 let text = Rect {

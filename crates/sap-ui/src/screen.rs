@@ -34,7 +34,7 @@ use crate::toast::Toast;
 use crate::views::tilde;
 use crate::views::{
     ErrorsView, FilePickerView, HelpOutcome, HelpOverlay, LibraryView, PickerOutcome, Places,
-    QueueView, SourcesView,
+    QueueView, SettingsView, SourcesView,
 };
 use crate::widgets::{
     HelpBar, NowPlaying, Pane, PaneFrame, PlayerLayout, PlayerPanel, Tab, TabBar, TabStatus,
@@ -113,6 +113,7 @@ impl Component for EmptyView {
             ManagerMode::Queue => KeyContext::Queue,
             ManagerMode::Playlists => KeyContext::Playlists,
             ManagerMode::Sources => KeyContext::Sources,
+            ManagerMode::Settings => KeyContext::Settings,
         }
     }
 
@@ -129,7 +130,7 @@ impl Component for EmptyView {
 /// The screen: one view per mode, the file picker open over one of them, and the keys of a
 /// sequence so far.
 pub struct Screen {
-    views: [Box<dyn Component>; 4],
+    views: [Box<dyn Component>; 5],
     /// The file picker and the mode that opened it, which it covers while that mode is shown.
     picker: Option<(ManagerMode, FilePickerView)>,
     /// Where the picker starts.
@@ -181,6 +182,7 @@ impl Screen {
                     ManagerMode::Queue => Box::new(QueueView::new()),
                     ManagerMode::Sources => Box::new(SourcesView::new(Places::default())),
                     ManagerMode::Playlists => Box::new(EmptyView::new(mode)),
+                    ManagerMode::Settings => Box::new(SettingsView::new(String::new())),
                 }
             }),
             picker: None,
@@ -623,6 +625,7 @@ fn global(action: Action) -> Option<Intent> {
         Action::ShowQueue => Some(Intent::Show(ManagerMode::Queue)),
         Action::ShowPlaylists => Some(Intent::Show(ManagerMode::Playlists)),
         Action::ShowSources => Some(Intent::Show(ManagerMode::Sources)),
+        Action::ShowSettings => Some(Intent::Show(ManagerMode::Settings)),
         Action::ToggleDisplay => Some(Intent::ToggleDisplay),
         Action::ToggleLayout => Some(Intent::ToggleLayout),
         Action::Redraw => Some(Intent::Redraw),
@@ -685,6 +688,7 @@ fn render_tabs(
         Action::ShowQueue,
         Action::ShowPlaylists,
         Action::ShowSources,
+        Action::ShowSettings,
     ]
     .map(|action| key_label(ctx, action));
     let tabs: Vec<Tab<'_>> = ManagerMode::ALL

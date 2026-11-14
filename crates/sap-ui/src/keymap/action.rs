@@ -77,6 +77,8 @@ named! {
         ShowPlaylists = "show_playlists",
         /// Sources mode.
         ShowSources = "show_sources",
+        /// Settings mode.
+        ShowSettings = "show_settings",
         /// Full screen ↔ inline.
         ToggleDisplay = "toggle_display",
         /// Compact ↔ expanded player.
@@ -264,6 +266,8 @@ named! {
         PlaylistPreview = "playlists.preview",
         /// Sources mode.
         Sources = "sources",
+        /// Settings mode.
+        Settings = "settings",
         /// The file picker.
         Picker = "picker",
         /// Any text field: printable keys go to the field.
@@ -310,6 +314,7 @@ impl KeyContext {
             | Self::Playlists
             | Self::PlaylistPreview
             | Self::Sources
+            | Self::Settings
             | Self::Picker
             | Self::Errors => Self::List,
             Self::LibraryArtists | Self::LibraryAlbums | Self::LibraryTracks => Self::Library,

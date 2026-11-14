@@ -2,7 +2,7 @@
 source: crates/sap/src/app/tests.rs
 expression: "harness.keys(\"ctrl-down\").snapshot(80, 12)"
 ---
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                         │
+│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    5 Settings           │
 │┏ Queue · 4 tracks · 13:20 · 13:10 left ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                Artist                   Year  Time ┃│
 │┃▌▶1  Tom Sawyer                           Rush                           3:20 ┃│
@@ -14,7 +14,7 @@ expression: "harness.keys(\"ctrl-down\").snapshot(80, 12)"
 │ FLAC                                                                           │
 │ 0:10 ━━━●································································ 3:20 │
 │ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb........................│
+│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..bbbbbbbbbbbb..........│
 │dcccccccccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
 │ddccddccccccccccdddddddddddddddddddddddddddccccdddddddddddddddddddddddddddccccdd│
