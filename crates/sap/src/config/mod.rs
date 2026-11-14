@@ -675,5 +675,19 @@ impl From<ArtistsView> for sap_core::ports::ArtistView {
     }
 }
 
+impl From<Artwork> for sap_ui::graphics::ArtworkSetting {
+    fn from(artwork: Artwork) -> Self {
+        match artwork {
+            Artwork::Auto => Self::Auto,
+            Artwork::Kitty => Self::Kitty,
+            Artwork::Sixel => Self::Sixel,
+            Artwork::Iterm2 => Self::Iterm2,
+            Artwork::Blocks => Self::Blocks,
+            Artwork::Ascii => Self::Ascii,
+            Artwork::Off => Self::Off,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

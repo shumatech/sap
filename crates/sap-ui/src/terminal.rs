@@ -353,6 +353,24 @@ impl<C: Console> TerminalSession<C> {
         Ok(())
     }
 
+    /// Mouse events in full screen from now on (`ui.mouse`, changed in Settings): turned on or
+    /// off at once when full screen is open.
+    ///
+    /// # Errors
+    ///
+    /// When the terminal can't be told.
+    pub fn set_mouse(&mut self, on: bool) -> io::Result<()> {
+        self.options.mouse = on;
+        if self.terminal.is_none() || self.mode.is_inline() {
+            return Ok(());
+        }
+        if on {
+            self.turn_on(Mode::Mouse)
+        } else {
+            self.turn_off(Mode::Mouse)
+        }
+    }
+
     /// What's left on the screen when sap quits inline, from now on.
     pub const fn set_inline_exit(&mut self, exit: InlineExit) {
         self.options.inline_exit = exit;

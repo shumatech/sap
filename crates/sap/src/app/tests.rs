@@ -1014,11 +1014,8 @@ fn settings_change_the_screen_at_once_and_undo_in_order() {
     use sap_ui::widgets::{Borders, ProgressStyle};
     let mut harness = AppHarness::new();
     let ui = |harness: &AppHarness| harness.app().state().ui;
-    // Artwork doesn't change here yet.
-    harness.keys("5 down down right");
-    assert!(!harness.snapshot(100, 30).contains("unsaved"));
     // Progress bars, dots to line; borders, full back round to minimal.
-    harness.keys("down right down left");
+    harness.keys("5 down down down right down left");
     assert_eq!(ui(&harness).progress, ProgressStyle::Line);
     assert_eq!(ui(&harness).borders, Borders::Minimal);
     let screen = harness.snapshot(100, 30);

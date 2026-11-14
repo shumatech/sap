@@ -40,6 +40,7 @@ use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::mouse::Mouse;
 
 use self::settings_editor::{Look, SettingsEditor};
+use crate::config;
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::{DisplayMode, InlineExit};
@@ -154,6 +155,12 @@ pub enum Effect {
     RefreshArt,
     /// From now on, what's left on the screen when sap quits inline (`ui.inline_exit`).
     InlineExit(InlineExit),
+    /// Artwork drawn as `ui.artwork` now says, the screen drawn again.
+    Artwork(config::Artwork),
+    /// Mouse events in full screen, or not (`ui.mouse`).
+    Mouse(bool),
+    /// The desktop's media controls started, or stopped (`ui.media_controls`).
+    MediaControls(bool),
     /// Quit.
     Quit,
 }
@@ -252,6 +259,8 @@ pub struct App {
     config_file: PathBuf,
     /// The config file as toasts name it, with `~`.
     config_label: String,
+    /// How artwork is drawn here, as `run` set it up: what `ui.artwork = "auto"` chose.
+    artwork_shown: Option<sap_ui::graphics::Artwork>,
 }
 
 impl App {
@@ -341,9 +350,22 @@ impl App {
             ),
             config_file,
             config_label,
+            artwork_shown: None,
         };
         app.read_settings();
         app
+    }
+
+    /// How artwork is drawn now, for Settings to say.
+    pub fn set_artwork_shown(&mut self, artwork: Option<sap_ui::graphics::Artwork>) {
+        self.artwork_shown = artwork;
+        self.read_settings();
+    }
+
+    /// Whether the theme uses color: without it, text art is the ASCII placeholder.
+    #[must_use]
+    pub fn theme_has_color(&self) -> bool {
+        self.theme.uses_color()
     }
 
     /// Tells `media` what's playing from now on, and takes its events as [`AppEvent::Media`].

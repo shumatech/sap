@@ -15,6 +15,7 @@ use std::time::Duration;
 use humantime_serde::re::humantime;
 use sap_core::ports::ArtistView;
 use sap_ui::component::{UiState, ViewCommand};
+use sap_ui::graphics::{Artwork, ImageProtocol};
 use sap_ui::intent::{ManagerMode, SettingEdit};
 use sap_ui::theme::{Icons, Theme};
 use sap_ui::views::{Applies, Sample, SettingKind, SettingRow};
@@ -150,7 +151,23 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["unicode", "ascii", "nerd"],
         |c, v| set(&mut c.ui.icons, v),
     ),
-    spec("ui.artwork", APPEARANCE, "Artwork", |c| text(&c.ui.artwork)),
+    edit(
+        sample(
+            spec("ui.artwork", APPEARANCE, "Artwork", |c| text(&c.ui.artwork)),
+            |_, live| {
+                Sample::Text(match live.artwork {
+                    Some(Artwork::Image(ImageProtocol::Kitty)) => "kitty here".to_owned(),
+                    Some(Artwork::Image(ImageProtocol::Sixel)) => "sixel here".to_owned(),
+                    Some(Artwork::Image(ImageProtocol::Iterm2)) => "iterm2 here".to_owned(),
+                    Some(Artwork::Blocks) => "blocks here".to_owned(),
+                    Some(Artwork::Ascii) => "ascii here".to_owned(),
+                    None => "none here".to_owned(),
+                })
+            },
+        ),
+        &["auto", "kitty", "sixel", "iterm2", "blocks", "ascii", "off"],
+        |c, v| set(&mut c.ui.artwork, v),
+    ),
     edit(
         sample(
             spec("ui.progress_style", APPEARANCE, "Progress bars", |c| {
@@ -179,7 +196,11 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["default", "vim"],
         |c, v| set(&mut c.ui.keymap, v),
     ),
-    spec("ui.mouse", APPEARANCE, "Mouse", |c| on_off(c.ui.mouse)),
+    edit(
+        spec("ui.mouse", APPEARANCE, "Mouse", |c| on_off(c.ui.mouse)),
+        ON_OFF,
+        |c, v| set_on(&mut c.ui.mouse, v),
+    ),
     edit(
         sample(
             spec("player.layout", PLAYER, "Layout", |c| {
@@ -250,9 +271,13 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["paused", "playing", "none"],
         |c, v| set(&mut c.playback.resume, v),
     ),
-    spec("ui.media_controls", PLAYBACK, "Media keys (MPRIS)", |c| {
-        on_off(c.ui.media_controls)
-    }),
+    edit(
+        spec("ui.media_controls", PLAYBACK, "Media keys (MPRIS)", |c| {
+            on_off(c.ui.media_controls)
+        }),
+        ON_OFF,
+        |c, v| set_on(&mut c.ui.media_controls, v),
+    ),
     edit(
         spec("library.enter", LIBRARY, "⏎ in the Library", |c| {
             text(&c.library.enter)
@@ -317,6 +342,8 @@ pub(crate) struct Live {
     pub ui: UiState,
     /// What the Artists pane lists.
     pub artists: ArtistView,
+    /// How artwork is drawn.
+    pub artwork: Option<Artwork>,
 }
 
 fn find(key: &str) -> Option<&'static Spec> {
@@ -357,6 +384,11 @@ impl SettingsEditor {
     /// The command line's `--theme` no longer holds: a theme was chosen here.
     pub(crate) fn theme_chosen(&mut self) {
         self.look.overrides.theme = None;
+    }
+
+    /// The command line's `--no-art` no longer holds: artwork was chosen here.
+    pub(crate) fn artwork_chosen(&mut self) {
+        self.look.overrides.no_art = false;
     }
 
     /// What a row says of the command line or `NO_COLOR`, for `key`.
@@ -525,6 +557,9 @@ impl App {
                 ui.keys = label_style(set);
             }
             "ui.keymap" => self.keymap = keymap(config).0,
+            "ui.artwork" => effects.push(Effect::Artwork(config.ui.artwork)),
+            "ui.mouse" => effects.push(Effect::Mouse(config.ui.mouse)),
+            "ui.media_controls" => effects.push(Effect::MediaControls(config.ui.media_controls)),
             "ui.progress_style" => ui.progress = config.ui.progress_style.into(),
             "ui.borders" => ui.borders = config.ui.borders.into(),
             "player.layout" => {
@@ -569,6 +604,8 @@ impl App {
             self.state.toasts.error(message);
         } else if key == "ui.theme" {
             self.editor.theme_chosen();
+        } else if key == "ui.artwork" {
+            self.editor.artwork_chosen();
         }
         self.read_settings();
         self.dirty = true;
@@ -623,6 +660,7 @@ impl App {
                 .library
                 .artist_view
                 .unwrap_or_default(),
+            artwork: self.artwork_shown,
         };
         self.settings = self.editor.rows(&live);
     }

@@ -402,6 +402,24 @@ impl ArtworkCache {
         self.clear();
     }
 
+    /// Changes the artwork mode while sap runs (Settings): as [`configure`](Self::configure),
+    /// after deleting the kitty images on screen through `out`, which nothing would take away
+    /// once the mode isn't kitty.
+    ///
+    /// # Errors
+    ///
+    /// When writing to `out` fails. Nothing has changed then.
+    pub fn reconfigure(
+        &mut self,
+        artwork: Option<Artwork>,
+        caps: &GraphicsCaps,
+        mut out: &mut dyn Write,
+    ) -> io::Result<()> {
+        self.delete_kitty_images(&mut out)?;
+        self.configure(artwork, caps);
+        Ok(())
+    }
+
     /// Follows a change of the terminal's cell size (its font size changed): artwork is laid
     /// out for `cell` from now on, and images, which are drawn in pixels, are encoded again for
     /// it. Those drawn at the old size are deleted from a kitty terminal through `out`. The
@@ -920,6 +938,27 @@ pub(crate) mod tests {
             Some((20, 24)),
             "encoded for them"
         );
+    }
+
+    #[test]
+    fn another_mode_deletes_the_kitty_images_and_starts_again() {
+        let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
+        cache.configure(Some(Artwork::Image(ImageProtocol::Kitty)), &caps());
+        let red = request(ArtKey::Album(AlbumId(1)));
+        cache.update([red.clone()]);
+        cache.poll();
+        let mut out = Vec::new();
+        cache
+            .reconfigure(Some(Artwork::Blocks), &caps(), &mut out)
+            .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), KITTY_DELETE_ALL);
+        assert_eq!(cache.artwork(), Some(Artwork::Blocks));
+        assert!(matches!(cache.lookup(&red), Lookup::Pending), "drawn again");
+
+        let mut out = Vec::new();
+        cache.reconfigure(None, &caps(), &mut out).unwrap();
+        assert_eq!(out, b"", "no kitty images to delete");
+        assert_eq!(cache.artwork(), None);
     }
 
     #[test]

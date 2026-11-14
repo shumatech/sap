@@ -377,3 +377,44 @@ fn no_color_and_the_command_line_are_said_on_their_rows() {
     assert_eq!(row(&harness, "ui.theme").value, "catppuccin-mocha");
     assert_eq!(theme(&harness), "mono", "held at mono");
 }
+
+#[test]
+fn artwork_mouse_and_media_keys_go_to_the_terminal_and_the_desktop() {
+    use sap_ui::graphics::Artwork;
+    let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
+        settings.overrides.no_art = true;
+    });
+    harness.app_mut().set_artwork_shown(Some(Artwork::Blocks));
+    assert_eq!(
+        row(&harness, "ui.artwork").note.as_deref(),
+        Some("--no-art this run")
+    );
+    to(&mut harness, "ui.artwork");
+    harness.take_effects();
+    harness.keys("right");
+    assert_eq!(
+        harness.take_effects(),
+        [Effect::Artwork(config::Artwork::Kitty)]
+    );
+    assert_eq!(row(&harness, "ui.artwork").note, None, "chosen here");
+    // What `run` set up says what's drawn.
+    assert_eq!(
+        row(&harness, "ui.artwork").sample,
+        sap_ui::views::Sample::Text("blocks here".to_owned())
+    );
+    harness.app_mut().set_artwork_shown(None);
+    assert_eq!(
+        row(&harness, "ui.artwork").sample,
+        sap_ui::views::Sample::Text("none here".to_owned())
+    );
+
+    to(&mut harness, "ui.mouse");
+    harness.keys("enter");
+    assert_eq!(harness.take_effects(), [Effect::Mouse(false)]);
+    to(&mut harness, "ui.media_controls");
+    harness.keys("enter enter");
+    assert_eq!(
+        harness.take_effects(),
+        [Effect::MediaControls(false), Effect::MediaControls(true)]
+    );
+}

@@ -747,3 +747,22 @@ fn draws_that_would_query_the_terminal_say_so() {
     session.force_redraw();
     assert!(!session.draw_queries());
 }
+
+#[test]
+fn the_mouse_turns_on_and_off_at_once_in_full_screen_and_later_inline() {
+    let fake = Fake::new(20, 8, &SHELL);
+    let mut session = open(&fake, DisplayMode::FullScreen);
+    let mut hook = Hook::default();
+    assert!(fake.modes().contains(&Mode::Mouse));
+    session.set_mouse(false).unwrap();
+    assert!(!fake.modes().contains(&Mode::Mouse));
+    session.set_mouse(true).unwrap();
+    assert!(fake.modes().contains(&Mode::Mouse));
+
+    // Inline, it waits for full screen.
+    session.switch(INLINE, &mut hook).unwrap();
+    session.set_mouse(false).unwrap();
+    assert!(!fake.modes().contains(&Mode::Mouse));
+    session.switch(DisplayMode::FullScreen, &mut hook).unwrap();
+    assert!(!fake.modes().contains(&Mode::Mouse), "off, as asked");
+}

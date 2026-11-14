@@ -90,23 +90,11 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let player: Arc<dyn Player> = Arc::new(engine.handle());
     let (mut cache, art) = artwork(&config, cli, paths, &caps, &bus);
 
-    let mut settings = Settings::new(
-        &config,
-        &paths.themes_dir,
-        std::env::var_os("NO_COLOR").as_deref(),
-    );
-    settings.places = Places {
-        home: paths.home.clone(),
-        music: paths.music_dir.clone(),
-    };
-    settings.config_file.clone_from(&paths.config_file);
-    // Settings shows and writes the file's values, saying what the command line overrides.
-    settings.config = startup.config.clone();
-    settings.overrides = overrides(cli);
-    let theme_has_color = settings.theme.uses_color();
-    if !theme_has_color && cache.artwork() == Some(Artwork::Blocks) {
-        // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
-        cache.configure(Some(Artwork::Ascii), &caps);
+    let settings = settings(&config, startup, cli);
+    // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
+    let artwork = text_art_for(cache.artwork(), settings.theme.uses_color());
+    if artwork != cache.artwork() {
+        cache.configure(artwork, &caps);
     }
     // Preferences after every run; the session only after one without paths (C6).
     let store = SessionStore::new(paths.state_dir.clone());
@@ -136,15 +124,10 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     if !tracks.is_empty() {
         app.play(tracks, cli.sort);
     }
-    #[cfg(all(feature = "mpris", target_os = "linux"))]
+    app.set_artwork_shown(cache.artwork());
     if config.ui.media_controls {
-        app.set_media_controls(Box::new(crate::media::MprisControls::start(
-            bus.sender(),
-            Arc::clone(&art),
-        )));
+        app.set_media_controls(media_controls(true, &bus, &art));
     }
-    // Only media controls show artwork as a file.
-    drop(art);
 
     install_panic_hook();
     let options = SessionOptions {
@@ -158,7 +141,17 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let input = InputReader::spawn(input::Terminal, bus.sender());
     watch_signals(&bus);
 
-    let result = event_loop(&mut app, &mut session, &mut cache, &bus, &input);
+    let result = event_loop(
+        &mut app,
+        &mut session,
+        &mut cache,
+        &bus,
+        &input,
+        &Live {
+            caps: &caps,
+            art: &art,
+        },
+    );
     // Saved only on the way out (quitting, SIGTERM, SIGHUP), so nothing is written while sap
     // runs. Before the terminal: after SIGHUP it may be gone.
     remember.save(&app);
@@ -220,6 +213,25 @@ fn attach_terminal() -> anyhow::Result<()> {
 #[cfg(not(unix))]
 fn attach_terminal() -> anyhow::Result<()> {
     bail!("`-` isn't supported here yet")
+}
+
+/// The UI from `config` (the file's, with the command line's overrides), and for the Settings
+/// mode the file's own values, what the command line overrides, and the file.
+fn settings(config: &Config, startup: &Startup, cli: &Cli) -> Settings {
+    let paths = &startup.paths;
+    let mut settings = Settings::new(
+        config,
+        &paths.themes_dir,
+        std::env::var_os("NO_COLOR").as_deref(),
+    );
+    settings.places = Places {
+        home: paths.home.clone(),
+        music: paths.music_dir.clone(),
+    };
+    settings.config_file.clone_from(&paths.config_file);
+    settings.config = startup.config.clone();
+    settings.overrides = overrides(cli);
+    settings
 }
 
 /// What the command line overrides for this run, for Settings to say.
@@ -409,15 +421,7 @@ fn artwork(
     let setting = if cli.no_art {
         ArtworkSetting::Off
     } else {
-        match config.ui.artwork {
-            config::Artwork::Auto => ArtworkSetting::Auto,
-            config::Artwork::Kitty => ArtworkSetting::Kitty,
-            config::Artwork::Sixel => ArtworkSetting::Sixel,
-            config::Artwork::Iterm2 => ArtworkSetting::Iterm2,
-            config::Artwork::Blocks => ArtworkSetting::Blocks,
-            config::Artwork::Ascii => ArtworkSetting::Ascii,
-            config::Artwork::Off => ArtworkSetting::Off,
-        }
+        config.ui.artwork.into()
     };
     let art: Arc<dyn ArtProvider> =
         match ArtResolver::open(&paths.db_file, &paths.art_dir, settings) {
@@ -431,6 +435,43 @@ fn artwork(
     let mut cache = ArtworkCache::threaded(Arc::clone(&art), notify);
     cache.configure(setting.resolve(caps), caps);
     (cache, art)
+}
+
+/// What the run loop needs to apply settings changed in Settings: the terminal probe's answer,
+/// for artwork, and where artwork comes from, for media controls.
+struct Live<'a> {
+    caps: &'a GraphicsCaps,
+    art: &'a Arc<dyn ArtProvider>,
+}
+
+/// `artwork`, unless it's colored text art and the theme has no color (`NO_COLOR`, `mono`):
+/// then the ASCII placeholder.
+fn text_art_for(artwork: Option<Artwork>, theme_has_color: bool) -> Option<Artwork> {
+    match artwork {
+        Some(Artwork::Blocks) if !theme_has_color => Some(Artwork::Ascii),
+        artwork => artwork,
+    }
+}
+
+/// The desktop's media controls, `on` or not: MPRIS (Linux, with the `mpris` feature), showing
+/// covers from `art`.
+#[cfg_attr(
+    not(all(feature = "mpris", target_os = "linux")),
+    expect(unused_variables, reason = "no media controls here")
+)]
+fn media_controls(
+    on: bool,
+    bus: &EventBus,
+    art: &Arc<dyn ArtProvider>,
+) -> Box<dyn crate::media::MediaControls> {
+    #[cfg(all(feature = "mpris", target_os = "linux"))]
+    if on {
+        return Box::new(crate::media::MprisControls::start(
+            bus.sender(),
+            Arc::clone(art),
+        ));
+    }
+    Box::new(crate::media::NoopControls)
 }
 
 /// A provider with no artwork, when the resolver can't open.
@@ -520,6 +561,7 @@ fn event_loop(
     cache: &mut ArtworkCache,
     bus: &EventBus,
     input: &InputReader,
+    live: &Live<'_>,
 ) -> anyhow::Result<()> {
     // A font size change is a resize with a new cell size.
     let mut cells = CellWatch::new(window_cell());
@@ -568,6 +610,17 @@ fn event_loop(
                 Effect::Redraw => session.force_redraw(),
                 Effect::RefreshArt => cache.refresh_library(),
                 Effect::InlineExit(exit) => session.set_inline_exit(exit),
+                Effect::Artwork(artwork) => {
+                    let setting = ArtworkSetting::from(artwork);
+                    let artwork = text_art_for(setting.resolve(live.caps), app.theme_has_color());
+                    cache.reconfigure(artwork, live.caps, session.out())?;
+                    app.set_artwork_shown(cache.artwork());
+                    session.force_redraw();
+                }
+                Effect::Mouse(on) => session.set_mouse(on)?,
+                Effect::MediaControls(on) => {
+                    app.set_media_controls(media_controls(on, bus, live.art));
+                }
                 Effect::Suspend => {
                     let _paused = input.pause();
                     session.suspend(cache)?;
@@ -631,6 +684,25 @@ mod tests {
             outcome,
             elapsed: D::ZERO,
         }
+    }
+
+    #[test]
+    fn colored_text_art_gives_way_to_the_placeholder_without_color() {
+        let kitty = Some(Artwork::Image(sap_ui::graphics::ImageProtocol::Kitty));
+        assert_eq!(
+            text_art_for(Some(Artwork::Blocks), true),
+            Some(Artwork::Blocks)
+        );
+        assert_eq!(
+            text_art_for(Some(Artwork::Blocks), false),
+            Some(Artwork::Ascii)
+        );
+        assert_eq!(
+            text_art_for(kitty, false),
+            kitty,
+            "images keep their colors"
+        );
+        assert_eq!(text_art_for(None, false), None);
     }
 
     #[test]

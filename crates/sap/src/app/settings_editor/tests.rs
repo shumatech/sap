@@ -7,6 +7,7 @@ fn live() -> Live {
     Live {
         ui: UiState::default(),
         artists: ArtistView::Album,
+        artwork: None,
     }
 }
 
@@ -97,10 +98,10 @@ fn choices_step_both_ways_and_wrap() {
     assert_eq!(row(&editor, key).value, "ascii", "back past dots, wrapping");
     assert_eq!(row(&editor, "ui.inline_help").kind, SettingKind::Toggle);
     assert_eq!(row(&editor, key).kind, SettingKind::Choice);
-    assert_eq!(row(&editor, "ui.artwork").kind, SettingKind::Fixed);
+    assert_eq!(row(&editor, "playback.seek_small").kind, SettingKind::Fixed);
     assert_eq!(row(&editor, "playback.device").kind, SettingKind::Fixed);
     assert_eq!(
-        editor.edit(SettingEdit::Next("ui.artwork")),
+        editor.edit(SettingEdit::Next("playback.seek_small")),
         None,
         "not yet"
     );
