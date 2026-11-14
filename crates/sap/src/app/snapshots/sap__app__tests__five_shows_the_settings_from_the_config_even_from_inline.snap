@@ -6,14 +6,14 @@ expression: screen
 │┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃ Appearance                                                                                       ┃│
 │┃  Theme                default                                                                    ┃│
-│┃  Icons                unicode   ▶ ‖ ■ ⇄                                                          ┃│
+│┃  Icons                unicode     ▶ ‖ ■ ⇄                                                        ┃│
 │┃  Artwork              auto                                                                       ┃│
-│┃▌ Progress bars        line      ━━━━━━━━━━━━────────                                             ┃│
+│┃▌ Progress bars      ‹ line ›      ━━━━━━━━━━━━────────                                           ┃│
 │┃  Borders              full                                                                       ┃│
 │┃  Key bindings         default                                                                    ┃│
 │┃  Mouse                on                                                                         ┃│
 │┃ Player                                                                                           ┃│
-│┃  Layout               last                                                                       ┃│
+│┃  Layout               last        compact now                                                    ┃│
 │┃  Time after the bar   total                                                                      ┃│
 │┃ Inline player                                                                                    ┃│
 │┃  Start in             last                                                                     ↻ ┃│
@@ -29,25 +29,25 @@ expression: screen
 │┃ Library                                                                                          ┃│
 │┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
 │┃ How every progress bar is drawn: dots | line | blocks | ascii.                                   ┃│
-│┃ ui.progress_style · default dots · applies now                                                   ┃│
+│┃ ui.progress_style · default "dots" · applies now                                                 ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4/24 ━┛│
 │ ■ Nothing playing — press 1 to browse or 2 for the queue                                           │
 │                                                                                                    │
 │                                                                                                    │
 │                                                                                                    │
-│ / find  ? help                                                                                     │
+│ ←→ change  r default  u undo  / find  ? help                                                       │
 │aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..bbbbbbbbbbb..cccccccccccc..............................│
 │dccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d.cccccccccc.......................................................................................d│
 │d.......................ddddddd....................................................................d│
-│d.......................ddddddd...bbbbbbb..........................................................d│
+│d.......................ddddddd.....bbbbbbb........................................................d│
 │d.......................dddd.......................................................................d│
-│ddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed│
+│ddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed│
 │d.......................dddd.......................................................................d│
 │d.......................ddddddd....................................................................d│
 │d.......................dd.........................................................................d│
 │d.cccccc...........................................................................................d│
-│d.......................dddd.......................................................................d│
+│d.......................dddd........bbbbbbbbbbb....................................................d│
 │d.......................ddddd......................................................................d│
 │d.ccccccccccccc....................................................................................d│
 │d.......................dddd.....................................................................b.d│
@@ -63,13 +63,13 @@ expression: screen
 │d.ccccccc..........................................................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..................................................................................................d│
-│d.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...................................................d│
+│d.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.................................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...........................................│
 │....................................................................................................│
 │....................................................................................................│
 │....................................................................................................│
-│.c.bbbb..c.bbbb.....................................................................................│
+│.cc.bbbbbb..c.bbbbbbb..c.bbbb..c.bbbb..c.bbbb.......................................................│
 a: bold
 b: dim
 c: fg Cyan, bold

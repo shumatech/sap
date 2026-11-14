@@ -34,10 +34,11 @@ use sap_library::scanner::ScanError;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
 use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
-use sap_ui::intent::{ManagerMode, QueueSort};
+use sap_ui::intent::{Intent, ManagerMode, QueueSort};
 use sap_ui::keymap::{KeyChord, Keymap};
 use sap_ui::mouse::Mouse;
 
+use self::settings_editor::SettingsEditor;
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
 use sap_ui::screen::Screen;
 use sap_ui::terminal::DisplayMode;
@@ -240,7 +241,9 @@ pub struct App {
     /// What they were last told.
     media_shown: Option<MediaState>,
     seeks: SeekWatch,
-    /// What Settings shows, from the config.
+    /// The settings, and the changes made in Settings.
+    editor: SettingsEditor,
+    /// What Settings shows, from the editor.
     settings: Vec<SettingRow>,
 }
 
@@ -270,7 +273,7 @@ impl App {
             });
         }
         let status = services.player.status();
-        Self {
+        let mut app = Self {
             state: AppState {
                 status,
                 ui,
@@ -314,8 +317,11 @@ impl App {
             media: Box::new(NoopControls),
             media_shown: None,
             seeks: SeekWatch::default(),
-            settings: settings_editor::rows(&config),
-        }
+            settings: Vec::new(),
+            editor: SettingsEditor::new(config),
+        };
+        app.refresh_settings();
+        app
     }
 
     /// Tells `media` what's playing from now on, and takes its events as [`AppEvent::Media`].
@@ -364,45 +370,37 @@ impl App {
         std::mem::replace(&mut self.dirty, false)
     }
 
+    /// Carries out `intent`: a setting's change here, the rest through the executor.
+    fn run(&mut self, intent: Intent) -> Vec<Effect> {
+        if let Intent::Setting(edit) = intent {
+            return self.edit_setting(edit);
+        }
+        self.executor.execute(
+            intent,
+            self.library.as_ref(),
+            self.playlists.as_ref(),
+            &mut self.state,
+        )
+    }
+
     /// Applies `event`, returning what the terminal has to do.
     pub fn update(&mut self, event: AppEvent) -> Vec<Effect> {
         let effects = match event {
             AppEvent::Key(chord) => {
                 let ctx = view_ctx!(self, None);
                 let intent = self.screen.key(chord, &ctx);
-                intent.map_or_else(Vec::new, |intent| {
-                    self.executor.execute(
-                        intent,
-                        self.library.as_ref(),
-                        self.playlists.as_ref(),
-                        &mut self.state,
-                    )
-                })
+                intent.map_or_else(Vec::new, |intent| self.run(intent))
             }
             AppEvent::Mouse(mouse) => {
                 let ctx = view_ctx!(self, None);
                 let intent = self.screen.mouse(mouse, &ctx);
-                intent.map_or_else(Vec::new, |intent| {
-                    self.executor.execute(
-                        intent,
-                        self.library.as_ref(),
-                        self.playlists.as_ref(),
-                        &mut self.state,
-                    )
-                })
+                intent.map_or_else(Vec::new, |intent| self.run(intent))
             }
             AppEvent::Media(event) => {
                 let state = &self.state;
                 event
                     .intent(&state.status, state.ui.inline)
-                    .map_or_else(Vec::new, |intent| {
-                        self.executor.execute(
-                            intent,
-                            self.library.as_ref(),
-                            self.playlists.as_ref(),
-                            &mut self.state,
-                        )
-                    })
+                    .map_or_else(Vec::new, |intent| self.run(intent))
             }
             AppEvent::Player(event) => {
                 if let Some(message) = self.executor.on_player_event(event, &mut self.state) {
@@ -627,6 +625,10 @@ impl App {
 
     /// Draws the screen, with artwork from `art`.
     pub fn render(&mut self, frame: &mut Frame<'_>, art: Option<&ArtPainter<'_>>) {
+        if self.state.ui.mode == ManagerMode::Settings && !self.state.ui.inline {
+            // Their samples follow the running UI (`Ctrl-P`, say).
+            self.settings = self.editor.rows(&self.state.ui);
+        }
         let ctx = view_ctx!(self, art);
         self.screen.render(frame, &ctx);
     }

@@ -1007,3 +1007,62 @@ fn five_shows_the_settings_from_the_config_even_from_inline() {
     let screen = harness.snapshot(100, 34);
     insta::assert_snapshot!(screen);
 }
+
+#[test]
+fn settings_change_the_screen_at_once_and_undo_in_order() {
+    use sap_ui::widgets::{Borders, ProgressStyle};
+    let mut harness = AppHarness::new();
+    let ui = |harness: &AppHarness| harness.app().state().ui;
+    // The theme doesn't change here yet.
+    harness.keys("5 right");
+    assert!(!harness.snapshot(100, 30).contains("unsaved"));
+    // Progress bars, dots to line; borders, full back round to minimal.
+    harness.keys("down down down right down left");
+    assert_eq!(ui(&harness).progress, ProgressStyle::Line);
+    assert_eq!(ui(&harness).borders, Borders::Minimal);
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("2 unsaved"), "{screen}");
+    assert!(
+        screen.contains("━━━━────"),
+        "the sample in the new style: {screen}"
+    );
+    assert!(!screen.contains("┏ Settings"), "no box: {screen}");
+    // `⏎` flips the inline help bar.
+    harness.keys("down down down down down down enter");
+    assert!(ui(&harness).hide_inline_help);
+    assert!(harness.snapshot(100, 30).contains("3 unsaved"));
+
+    harness.keys("u");
+    assert!(!ui(&harness).hide_inline_help);
+    harness.keys("u u");
+    assert_eq!(
+        (ui(&harness).progress, ui(&harness).borders),
+        (ProgressStyle::Dots, Borders::Full)
+    );
+    assert!(!harness.snapshot(100, 30).contains("unsaved"));
+    harness.keys("u");
+    assert_eq!(ui(&harness).progress, ProgressStyle::Dots, "nothing left");
+}
+
+#[test]
+fn a_fixed_layout_switches_now_and_last_leaves_the_screen_alone() {
+    let mut harness = AppHarness::new();
+    let layout = |harness: &AppHarness| harness.app().state().ui.layout;
+    harness.keys("5 down down down down down down down");
+    // last → compact (as it is) → expanded.
+    harness.keys("right right");
+    assert_eq!(layout(&harness), PlayerLayout::Expanded);
+    assert!(harness.snapshot(100, 34).contains("expanded now"));
+    // `Ctrl-P` still toggles for the run.
+    harness.keys("ctrl-p");
+    assert_eq!(layout(&harness), PlayerLayout::Compact);
+    assert!(harness.snapshot(100, 30).contains("compact now"));
+    // Back round to `last`: the screen stays as it is, and `Ctrl-P` goes on toggling.
+    harness.keys("right");
+    assert_eq!(layout(&harness), PlayerLayout::Compact);
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("‹ last ›"), "{screen}");
+    assert!(!screen.contains("unsaved"), "back to the file's value");
+    harness.keys("ctrl-p");
+    assert_eq!(layout(&harness), PlayerLayout::Expanded);
+}

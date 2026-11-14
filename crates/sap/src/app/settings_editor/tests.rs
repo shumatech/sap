@@ -1,0 +1,151 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use super::*;
+
+#[test]
+fn every_setting_is_a_key_of_the_template_with_a_comment() {
+    for spec in SETTINGS {
+        assert!(
+            !description(spec.key).is_empty(),
+            "{} has no comment in the template",
+            spec.key
+        );
+    }
+    assert_eq!(
+        description("playback.seek_large"),
+        description("playback.seek_small"),
+        "a key without its own comment shares the one above"
+    );
+    assert_eq!(description("ui.nonexistent"), "");
+}
+
+#[test]
+fn values_are_shown_as_the_file_spells_them() {
+    let mut config = Config::default();
+    config.playback.seek_small = Duration::from_secs(90);
+    config.ui.mouse = false;
+    let rows = SettingsEditor::new(config).rows(&UiState::default());
+    let value = |key: &str| {
+        rows.iter()
+            .find(|row| row.key == key)
+            .map(|row| (row.value.as_str(), row.default.as_str()))
+            .unwrap()
+    };
+    assert_eq!(value("playback.seek_small"), ("1m 30s", "10s"));
+    assert_eq!(value("playback.seek_large"), ("1m", "1m"));
+    assert_eq!(value("ui.mouse"), ("off", "on"));
+    assert_eq!(value("ui.keymap"), ("default", "default"));
+    assert_eq!(value("ui.start"), ("last", "last"));
+    assert_eq!(value("player.layout"), ("last", "last"));
+    assert_eq!(value("library.enter"), ("replace", "replace"));
+    assert_eq!(value("playback.device"), ("default", "default"));
+    assert_eq!(rows.len(), 24);
+}
+
+#[test]
+fn every_choice_is_a_value_the_setting_takes() {
+    for spec in SETTINGS {
+        let Some(edit) = &spec.edit else {
+            continue;
+        };
+        for &choice in edit.choices {
+            let mut config = Config::default();
+            assert!((edit.set)(&mut config, choice), "{}: {choice}", spec.key);
+            assert_eq!((spec.value)(&config), choice, "{}", spec.key);
+        }
+        let mut config = Config::default();
+        assert!(!(edit.set)(&mut config, "nonsense"), "{}", spec.key);
+        assert!(
+            edit.choices
+                .contains(&(spec.value)(&Config::default()).as_str()),
+            "{}'s default is one of its choices",
+            spec.key
+        );
+    }
+}
+
+fn row(editor: &SettingsEditor, key: &str) -> SettingRow {
+    editor
+        .rows(&UiState::default())
+        .into_iter()
+        .find(|row| row.key == key)
+        .unwrap()
+}
+
+#[test]
+fn choices_step_both_ways_and_wrap() {
+    let mut editor = SettingsEditor::new(Config::default());
+    let key = "ui.progress_style";
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        assert_eq!(editor.edit(SettingEdit::Next(key)), Some(key));
+        seen.push(row(&editor, key).value);
+    }
+    assert_eq!(seen, ["line", "blocks", "ascii", "dots", "line"]);
+    editor.edit(SettingEdit::Previous(key));
+    editor.edit(SettingEdit::Previous(key));
+    assert_eq!(row(&editor, key).value, "ascii", "back past dots, wrapping");
+    assert_eq!(row(&editor, "ui.inline_help").kind, SettingKind::Toggle);
+    assert_eq!(row(&editor, key).kind, SettingKind::Choice);
+    assert_eq!(row(&editor, "ui.theme").kind, SettingKind::Fixed);
+    assert_eq!(editor.edit(SettingEdit::Next("ui.theme")), None, "not yet");
+    assert_eq!(editor.edit(SettingEdit::Next("ui.nonexistent")), None);
+}
+
+#[test]
+fn changes_are_held_until_back_to_the_files_value_and_undone_in_order() {
+    let mut editor = SettingsEditor::new(Config::default());
+    let unsaved = |editor: &SettingsEditor| {
+        editor
+            .rows(&UiState::default())
+            .iter()
+            .filter(|row| row.unsaved)
+            .map(|row| row.key)
+            .collect::<Vec<_>>()
+    };
+    editor.edit(SettingEdit::Next("ui.borders"));
+    editor.edit(SettingEdit::Next("player.time_right"));
+    editor.edit(SettingEdit::Next("ui.inline_help"));
+    assert_eq!(
+        unsaved(&editor),
+        ["ui.borders", "player.time_right", "ui.inline_help"]
+    );
+    // Back to the file's value: nothing to write for it.
+    editor.edit(SettingEdit::Next("ui.inline_help"));
+    assert_eq!(unsaved(&editor), ["ui.borders", "player.time_right"]);
+    assert_eq!(
+        editor.edit(SettingEdit::Reset("ui.borders")),
+        Some("ui.borders")
+    );
+    assert_eq!(unsaved(&editor), ["player.time_right"]);
+    assert_eq!(
+        editor.edit(SettingEdit::Reset("ui.borders")),
+        None,
+        "already the default"
+    );
+
+    // Undone newest first: the reset, the second flip, the first, time, borders.
+    let undone: Vec<_> = std::iter::from_fn(|| editor.edit(SettingEdit::Undo)).collect();
+    assert_eq!(
+        undone,
+        [
+            "ui.borders",
+            "ui.inline_help",
+            "ui.inline_help",
+            "player.time_right",
+            "ui.borders"
+        ]
+    );
+    assert_eq!(unsaved(&editor), Vec::<&str>::new());
+}
+
+#[test]
+fn the_history_keeps_the_last_fifty_changes() {
+    let mut editor = SettingsEditor::new(Config::default());
+    for _ in 0..60 {
+        editor.edit(SettingEdit::Next("ui.progress_style"));
+    }
+    let undone = std::iter::from_fn(|| editor.edit(SettingEdit::Undo)).count();
+    assert_eq!(undone, HISTORY);
+}

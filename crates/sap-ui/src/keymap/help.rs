@@ -112,7 +112,13 @@ const PLAYLIST_PREVIEW: &[Spec] = &[
     HELP,
 ];
 
-const SETTINGS: &[Spec] = &[item(&[Action::QuickFind], "find", 4), HELP];
+const SETTINGS: &[Spec] = &[
+    item(&[Action::PreviousValue, Action::NextValue], "change", 9),
+    item(&[Action::ResetSetting], "default", 6),
+    item(&[Action::Undo], "undo", 7),
+    item(&[Action::QuickFind], "find", 4),
+    HELP,
+];
 
 const SOURCES: &[Spec] = &[
     item(&[Action::Activate], "browse", 7),

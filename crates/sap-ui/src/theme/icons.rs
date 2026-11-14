@@ -42,6 +42,10 @@ pub struct Icons {
     pub breadcrumb: &'static str,
     /// A playlist opened from outside the playlist directory.
     pub external: &'static str,
+    /// A change not written yet (a setting, a playlist's lines).
+    pub unsaved: &'static str,
+    /// Either side of the value under the cursor in Settings, the keys that change it.
+    pub value_arrows: (&'static str, &'static str),
 }
 
 impl Icons {
@@ -58,6 +62,8 @@ impl Icons {
         cursor: "›",
         breadcrumb: "›",
         external: "↗",
+        unsaved: "●",
+        value_arrows: ("‹", "›"),
     };
 
     /// The ASCII set.
@@ -73,6 +79,8 @@ impl Icons {
         cursor: "*",
         breadcrumb: ">",
         external: "^",
+        unsaved: "*",
+        value_arrows: ("<", ">"),
     };
 
     /// The Nerd Font set: Font Awesome play, pause, stop, repeat and refresh, with the Unicode

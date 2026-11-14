@@ -607,5 +607,34 @@ pub fn write_default(path: &Path) -> io::Result<bool> {
     }
 }
 
+impl From<ProgressStyle> for sap_ui::widgets::ProgressStyle {
+    fn from(style: ProgressStyle) -> Self {
+        match style {
+            ProgressStyle::Dots => Self::Dots,
+            ProgressStyle::Line => Self::Line,
+            ProgressStyle::Blocks => Self::Blocks,
+            ProgressStyle::Ascii => Self::Ascii,
+        }
+    }
+}
+
+impl From<TimeRight> for sap_ui::widgets::TimeRight {
+    fn from(time: TimeRight) -> Self {
+        match time {
+            TimeRight::Total => Self::Total,
+            TimeRight::Remaining => Self::Remaining,
+        }
+    }
+}
+
+impl From<Borders> for sap_ui::widgets::Borders {
+    fn from(borders: Borders) -> Self {
+        match borders {
+            Borders::Full => Self::Full,
+            Borders::Minimal => Self::Minimal,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

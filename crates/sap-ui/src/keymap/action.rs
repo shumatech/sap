@@ -184,6 +184,14 @@ named! {
         /// Cancel the running scan.
         CancelScan = "cancel_scan",
 
+        // Settings (§3.9a).
+        /// The setting's next value.
+        NextValue = "next_value",
+        /// The setting's previous value.
+        PreviousValue = "previous_value",
+        /// The setting back to its default.
+        ResetSetting = "reset",
+
         // File picker (§3.11).
         /// Into the highlighted directory.
         EnterDir = "enter_dir",

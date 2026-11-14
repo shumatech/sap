@@ -1,19 +1,36 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! The settings the Settings mode shows (DESIGN.md §3.9a): one [`Spec`] a row, read from the
-//! running [`Config`], each described by the config template's comment for its key.
+//! The settings the Settings mode shows and changes (DESIGN.md §3.9a): one [`Spec`] a row, read
+//! from and written to a [`Config`], each described by the config template's comment for its
+//! key; and the [`SettingsEditor`], which holds the changes and their history, and applies them
+//! to the running app.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use humantime_serde::re::humantime;
-use sap_ui::views::{Applies, Sample, SettingRow};
+use sap_ui::component::UiState;
+use sap_ui::intent::SettingEdit;
+use sap_ui::views::{Applies, Sample, SettingKind, SettingRow};
+use sap_ui::widgets::PlayerLayout;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
+use super::{App, Effect};
 use crate::config::Config;
 use crate::config::template::DEFAULT_FILE;
+
+/// How many changes `u` can undo, as the queue's undo does.
+const HISTORY: usize = 50;
+
+/// How a setting changes: its values in order, and how to set one in a [`Config`] (`false` for a
+/// value it doesn't take).
+pub(crate) struct Edit {
+    pub choices: &'static [&'static str],
+    pub set: fn(&mut Config, &str) -> bool,
+}
 
 /// One setting.
 pub(crate) struct Spec {
@@ -27,8 +44,10 @@ pub(crate) struct Spec {
     pub applies: Applies,
     /// Its value in `config`, as shown.
     pub value: fn(&Config) -> String,
-    /// What's shown beside it.
-    pub sample: fn(&Config) -> Sample,
+    /// What's shown beside it, given the running UI.
+    pub sample: fn(&Config, &UiState) -> Sample,
+    /// How it changes here; `None` until it can be applied.
+    pub edit: Option<Edit>,
 }
 
 const APPEARANCE: &str = "Appearance";
@@ -37,6 +56,8 @@ const INLINE: &str = "Inline player";
 const PLAYBACK: &str = "Playback";
 const LIBRARY: &str = "Library";
 const PLAYLISTS: &str = "Playlists";
+
+const ON_OFF: &[&str] = &["on", "off"];
 
 const fn spec(
     key: &'static str,
@@ -50,7 +71,8 @@ const fn spec(
         label,
         applies: Applies::Now,
         value,
-        sample: |_| Sample::None,
+        sample: |_, _| Sample::None,
+        edit: None,
     }
 }
 
@@ -59,8 +81,17 @@ const fn applies(mut spec: Spec, applies: Applies) -> Spec {
     spec
 }
 
-const fn sample(mut spec: Spec, sample: fn(&Config) -> Sample) -> Spec {
+const fn sample(mut spec: Spec, sample: fn(&Config, &UiState) -> Sample) -> Spec {
     spec.sample = sample;
+    spec
+}
+
+const fn edit(
+    mut spec: Spec,
+    choices: &'static [&'static str],
+    set: fn(&mut Config, &str) -> bool,
+) -> Spec {
+    spec.edit = Some(Edit { choices, set });
     spec
 }
 
@@ -70,33 +101,65 @@ pub(crate) const SETTINGS: &[Spec] = &[
     spec("ui.theme", APPEARANCE, "Theme", |c| c.ui.theme.clone()),
     sample(
         spec("ui.icons", APPEARANCE, "Icons", |c| text(&c.ui.icons)),
-        |_| Sample::Icons,
+        |_, _| Sample::Icons,
     ),
     spec("ui.artwork", APPEARANCE, "Artwork", |c| text(&c.ui.artwork)),
-    sample(
-        spec("ui.progress_style", APPEARANCE, "Progress bars", |c| {
-            text(&c.ui.progress_style)
-        }),
-        |_| Sample::Progress,
+    edit(
+        sample(
+            spec("ui.progress_style", APPEARANCE, "Progress bars", |c| {
+                text(&c.ui.progress_style)
+            }),
+            |_, _| Sample::Progress,
+        ),
+        &["dots", "line", "blocks", "ascii"],
+        |c, v| set(&mut c.ui.progress_style, v),
     ),
-    spec("ui.borders", APPEARANCE, "Borders", |c| text(&c.ui.borders)),
+    edit(
+        spec("ui.borders", APPEARANCE, "Borders", |c| text(&c.ui.borders)),
+        &["full", "minimal"],
+        |c, v| set(&mut c.ui.borders, v),
+    ),
     spec("ui.keymap", APPEARANCE, "Key bindings", |c| {
         text(&c.ui.keymap)
     }),
     spec("ui.mouse", APPEARANCE, "Mouse", |c| on_off(c.ui.mouse)),
-    spec("player.layout", PLAYER, "Layout", |c| {
-        text(&c.player.layout)
-    }),
-    spec("player.time_right", PLAYER, "Time after the bar", |c| {
-        text(&c.player.time_right)
-    }),
-    applies(
-        spec("ui.start", INLINE, "Start in", |c| text(&c.ui.start)),
-        Applies::NextStart,
+    edit(
+        sample(
+            spec("player.layout", PLAYER, "Layout", |c| {
+                text(&c.player.layout)
+            }),
+            |_, ui| {
+                Sample::Text(match ui.layout {
+                    PlayerLayout::Compact => "compact now".to_owned(),
+                    PlayerLayout::Expanded => "expanded now".to_owned(),
+                })
+            },
+        ),
+        &["last", "compact", "expanded"],
+        |c, v| set(&mut c.player.layout, v),
     ),
-    spec("ui.inline_help", INLINE, "Help bar", |c| {
-        on_off(c.ui.inline_help)
-    }),
+    edit(
+        spec("player.time_right", PLAYER, "Time after the bar", |c| {
+            text(&c.player.time_right)
+        }),
+        &["total", "remaining"],
+        |c, v| set(&mut c.player.time_right, v),
+    ),
+    edit(
+        applies(
+            spec("ui.start", INLINE, "Start in", |c| text(&c.ui.start)),
+            Applies::NextStart,
+        ),
+        &["last", "fullscreen", "inline"],
+        |c, v| set(&mut c.ui.start, v),
+    ),
+    edit(
+        spec("ui.inline_help", INLINE, "Help bar", |c| {
+            on_off(c.ui.inline_help)
+        }),
+        ON_OFF,
+        |c, v| set_on(&mut c.ui.inline_help, v),
+    ),
     spec("ui.inline_exit", INLINE, "On quitting", |c| {
         text(&c.ui.inline_exit)
     }),
@@ -112,11 +175,15 @@ pub(crate) const SETTINGS: &[Spec] = &[
     spec("playback.seek_large", PLAYBACK, "Long seek step", |c| {
         duration(c.playback.seek_large)
     }),
-    applies(
-        spec("playback.resume", PLAYBACK, "Resume at start", |c| {
-            text(&c.playback.resume)
-        }),
-        Applies::NextStart,
+    edit(
+        applies(
+            spec("playback.resume", PLAYBACK, "Resume at start", |c| {
+                text(&c.playback.resume)
+            }),
+            Applies::NextStart,
+        ),
+        &["paused", "playing", "none"],
+        |c, v| set(&mut c.playback.resume, v),
     ),
     spec("ui.media_controls", PLAYBACK, "Media keys (MPRIS)", |c| {
         on_off(c.ui.media_controls)
@@ -130,14 +197,18 @@ pub(crate) const SETTINGS: &[Spec] = &[
     spec("library.artists", LIBRARY, "Artists pane", |c| {
         text(&c.library.artists)
     }),
-    applies(
-        spec(
-            "library.prefer_embedded_art",
-            LIBRARY,
-            "Prefer embedded art",
-            |c| on_off(c.library.prefer_embedded_art),
+    edit(
+        applies(
+            spec(
+                "library.prefer_embedded_art",
+                LIBRARY,
+                "Prefer embedded art",
+                |c| on_off(c.library.prefer_embedded_art),
+            ),
+            Applies::NextRescan,
         ),
-        Applies::NextRescan,
+        ON_OFF,
+        |c, v| set_on(&mut c.library.prefer_embedded_art, v),
     ),
     spec("playlists.paths", PLAYLISTS, "Saved paths", |c| {
         text(&c.playlists.paths)
@@ -147,22 +218,138 @@ pub(crate) const SETTINGS: &[Spec] = &[
     }),
 ];
 
-/// The settings as Settings shows them, from `config`.
-pub(crate) fn rows(config: &Config) -> Vec<SettingRow> {
-    let defaults = Config::default();
-    SETTINGS
-        .iter()
-        .map(|spec| SettingRow {
-            key: spec.key,
-            group: spec.group,
-            label: spec.label,
-            value: (spec.value)(config),
-            default: (spec.value)(&defaults),
-            description: description(spec.key).to_owned(),
-            applies: spec.applies,
-            sample: (spec.sample)(config),
-        })
-        .collect()
+fn find(key: &str) -> Option<&'static Spec> {
+    SETTINGS.iter().find(|spec| spec.key == key)
+}
+
+/// The settings as the running app has them, and what's changed since the config was loaded.
+pub(crate) struct SettingsEditor {
+    /// The config as it was loaded: what the file says.
+    loaded: Config,
+    /// The config as it's running, the changes made here applied.
+    config: Config,
+    /// Each change's key and the value before it, the last change's last.
+    history: VecDeque<(&'static str, String)>,
+}
+
+impl SettingsEditor {
+    /// The editor for `config`, as loaded.
+    pub(crate) fn new(config: Config) -> Self {
+        Self {
+            loaded: config.clone(),
+            config,
+            history: VecDeque::new(),
+        }
+    }
+
+    /// The config as it's running.
+    pub(crate) const fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// The settings as Settings shows them, `ui` being the running UI's state.
+    pub(crate) fn rows(&self, ui: &UiState) -> Vec<SettingRow> {
+        let defaults = Config::default();
+        SETTINGS
+            .iter()
+            .map(|spec| {
+                let value = (spec.value)(&self.config);
+                SettingRow {
+                    key: spec.key,
+                    group: spec.group,
+                    label: spec.label,
+                    default: (spec.value)(&defaults),
+                    description: description(spec.key).to_owned(),
+                    applies: spec.applies,
+                    sample: (spec.sample)(&self.config, ui),
+                    kind: match &spec.edit {
+                        None => SettingKind::Fixed,
+                        Some(edit) if edit.choices == ON_OFF => SettingKind::Toggle,
+                        Some(_) => SettingKind::Choice,
+                    },
+                    unsaved: value != (spec.value)(&self.loaded),
+                    value,
+                }
+            })
+            .collect()
+    }
+
+    /// Makes `edit`, giving the key of the setting it changed; `None` if nothing changed.
+    pub(crate) fn edit(&mut self, edit: SettingEdit) -> Option<&'static str> {
+        let (key, value) = match edit {
+            SettingEdit::Undo => {
+                let (key, value) = self.history.pop_back()?;
+                self.set(key, &value);
+                return Some(key);
+            }
+            SettingEdit::Next(key) => (key, self.step(key, true)?),
+            SettingEdit::Previous(key) => (key, self.step(key, false)?),
+            SettingEdit::Reset(key) => (key, (find(key)?.value)(&Config::default())),
+        };
+        let before = (find(key)?.value)(&self.config);
+        if value == before || !self.set(key, &value) {
+            return None;
+        }
+        if self.history.len() == HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back((key, before));
+        Some(key)
+    }
+
+    /// The value after (or before) `key`'s current one, wrapping.
+    fn step(&self, key: &str, forward: bool) -> Option<String> {
+        let spec = find(key)?;
+        let choices = spec.edit.as_ref()?.choices;
+        let current = (spec.value)(&self.config);
+        let len = choices.len();
+        let at = choices.iter().position(|&choice| choice == current);
+        let next = match (at, forward) {
+            (Some(at), true) => (at + 1) % len,
+            (Some(at), false) => (at + len - 1) % len,
+            (None, _) => 0,
+        };
+        Some(choices[next].to_owned())
+    }
+
+    /// Sets `key` to `value` in the running config.
+    fn set(&mut self, key: &str, value: &str) -> bool {
+        find(key)
+            .and_then(|spec| spec.edit.as_ref())
+            .is_some_and(|edit| (edit.set)(&mut self.config, value))
+    }
+}
+
+impl App {
+    /// Makes a change asked for in Settings, applying it to the running app.
+    pub(super) fn edit_setting(&mut self, edit: SettingEdit) -> Vec<Effect> {
+        let Some(key) = self.editor.edit(edit) else {
+            return Vec::new();
+        };
+        let config = self.editor.config();
+        let ui = &mut self.state.ui;
+        match key {
+            "ui.progress_style" => ui.progress = config.ui.progress_style.into(),
+            "ui.borders" => ui.borders = config.ui.borders.into(),
+            "player.layout" => {
+                if let Some(layout) = config.player.layout.fixed() {
+                    ui.layout = layout.into();
+                }
+            }
+            "player.time_right" => ui.time_right = config.player.time_right.into(),
+            "ui.inline_help" => ui.hide_inline_help = !config.ui.inline_help,
+            // The rest wait for the next start or rescan.
+            _ => {}
+        }
+        self.refresh_settings();
+        Vec::new()
+    }
+
+    /// What Settings shows, read again from the editor and the running UI.
+    pub(super) fn refresh_settings(&mut self) {
+        self.settings = self.editor.rows(&self.state.ui);
+        self.dirty = true;
+    }
 }
 
 /// What the config template's comment says `key` does; empty when it has none.
@@ -214,6 +401,26 @@ fn text<T: Serialize>(value: &T) -> String {
     }
 }
 
+/// Sets `field` to the value the file spells `text`.
+fn set<T: DeserializeOwned>(field: &mut T, text: &str) -> bool {
+    match toml::Value::String(text.to_owned()).try_into() {
+        Ok(value) => {
+            *field = value;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn set_on(field: &mut bool, text: &str) -> bool {
+    match text {
+        "on" => *field = true,
+        "off" => *field = false,
+        _ => return false,
+    }
+    true
+}
+
 fn on_off(on: bool) -> String {
     if on { "on" } else { "off" }.to_owned()
 }
@@ -224,46 +431,4 @@ fn duration(duration: Duration) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_setting_is_a_key_of_the_template_with_a_comment() {
-        for spec in SETTINGS {
-            assert!(
-                !description(spec.key).is_empty(),
-                "{} has no comment in the template",
-                spec.key
-            );
-        }
-        assert_eq!(
-            description("playback.seek_large"),
-            description("playback.seek_small"),
-            "a key without its own comment shares the one above"
-        );
-        assert_eq!(description("ui.nonexistent"), "");
-    }
-
-    #[test]
-    fn values_are_shown_as_the_file_spells_them() {
-        let mut config = Config::default();
-        config.playback.seek_small = Duration::from_secs(90);
-        config.ui.mouse = false;
-        let rows = rows(&config);
-        let value = |key: &str| {
-            rows.iter()
-                .find(|row| row.key == key)
-                .map(|row| (row.value.as_str(), row.default.as_str()))
-                .unwrap()
-        };
-        assert_eq!(value("playback.seek_small"), ("1m 30s", "10s"));
-        assert_eq!(value("playback.seek_large"), ("1m", "1m"));
-        assert_eq!(value("ui.mouse"), ("off", "on"));
-        assert_eq!(value("ui.keymap"), ("default", "default"));
-        assert_eq!(value("ui.start"), ("last", "last"));
-        assert_eq!(value("player.layout"), ("last", "last"));
-        assert_eq!(value("library.enter"), ("replace", "replace"));
-        assert_eq!(value("playback.device"), ("default", "default"));
-        assert_eq!(rows.len(), 24);
-    }
-}
+mod tests;

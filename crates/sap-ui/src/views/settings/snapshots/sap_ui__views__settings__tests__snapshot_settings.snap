@@ -6,12 +6,12 @@ full borders, on a next-start setting
 │┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃ Appearance                                                                                   ┃│
 │┃  Theme                nord                                                                   ┃│
-│┃  Icons                unicode  ▶ ‖ ■ ⇄                                                       ┃│
-│┃  Progress bars        dots     ━━━━━━━━━━━━········                                          ┃│
+│┃  Icons                unicode    ▶ ‖ ■ ⇄                                                     ┃│
+│┃  Progress bars        dots       ━━━━━━━━━━━━········                                        ┃│
 │┃ Player                                                                                       ┃│
-│┃  Layout               last     compact now                                                   ┃│
+│┃  Layout               last       compact now                                                 ┃│
 │┃ Inline player                                                                                ┃│
-│┃▌ Start in             last                                                                 ↻ ┃│
+│┃▌ Start in           ‹ last ›                                                               ↻ ┃│
 │┃  Help bar             on                                                                     ┃│
 │┃ Library                                                                                      ┃│
 │┃  ⏎ in the Library     replace                                                                ┃│
@@ -19,15 +19,15 @@ full borders, on a next-start setting
 │┃                                                                                              ┃│
 │┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
 │┃ What Start in does, as the config file says.                                                 ┃│
-│┃ ui.start · default last · applies the next time sap starts                                   ┃│
+│┃ ui.start · default "last" · applies the next time sap starts                                 ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5/8 · ~/.config/sap/config.toml ━┛│
 │abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a.bbbbbbbbbb...................................................................................a│
 │a.......................aaaa...................................................................a│
-│a.......................aaaaaaa..ccccccc.......................................................a│
-│a.......................aaaa.....aaaaaaaaaaaacccccccc..........................................a│
+│a.......................aaaaaaa....ccccccc.....................................................a│
+│a.......................aaaa.......aaaaaaaaaaaacccccccc........................................a│
 │a.bbbbbb.......................................................................................a│
-│a.......................aaaa.....ccccccccccc...................................................a│
+│a.......................aaaa.......ccccccccccc.................................................a│
 │a.bbbbbbbbbbbbb................................................................................a│
 │aadddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeda│
 │a.......................aa.....................................................................a│
@@ -37,7 +37,7 @@ full borders, on a next-start setting
 │a..............................................................................................a│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a..............................................................................................a│
-│a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...................................a│
+│a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.................................a│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan
 b: fg Cyan, bold
@@ -48,26 +48,26 @@ minimal borders
 │ Settings                                                       5/8 · ~/.config/sap/config.toml │
 │ Appearance                                                                                     │
 │  Theme                nord                                                                     │
-│  Icons                unicode  ▶ ‖ ■ ⇄                                                         │
-│  Progress bars        dots     ━━━━━━━━━━━━········                                            │
+│  Icons                unicode    ▶ ‖ ■ ⇄                                                       │
+│  Progress bars        dots       ━━━━━━━━━━━━········                                          │
 │ Player                                                                                         │
-│  Layout               last     compact now                                                     │
+│  Layout               last       compact now                                                   │
 │ Inline player                                                                                  │
-│▌ Start in             last                                                                   ↻ │
+│▌ Start in           ‹ last ›                                                                 ↻ │
 │  Help bar             on                                                                       │
 │ Library                                                                                        │
 │  ⏎ in the Library     replace                                                                  │
 │  Prefer embedded art  off                                                                    ↻ │
 │────────────────────────────────────────────────────────────────────────────────────────────────│
 │ What Start in does, as the config file says.                                                   │
-│ ui.start · default last · applies the next time sap starts                                     │
+│ ui.start · default "last" · applies the next time sap starts                                   │
 │.aaaaaaaa.......................................................................................│
 │.aaaaaaaaaa.....................................................................................│
 │.......................bbbb.....................................................................│
-│.......................bbbbbbb..ccccccc.........................................................│
-│.......................bbbb.....bbbbbbbbbbbbcccccccc............................................│
+│.......................bbbbbbb....ccccccc.......................................................│
+│.......................bbbb.......bbbbbbbbbbbbcccccccc..........................................│
 │.aaaaaa.........................................................................................│
-│.......................bbbb.....ccccccccccc.....................................................│
+│.......................bbbb.......ccccccccccc...................................................│
 │.aaaaaaaaaaaaa..................................................................................│
 │bddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddded│
 │.......................bb.......................................................................│
@@ -76,7 +76,7 @@ minimal borders
 │.......................bbb....................................................................c.│
 │cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
 │................................................................................................│
-│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.....................................│
+│.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...................................│
 a: fg Cyan, bold
 b: fg Cyan
 c: dim
@@ -91,7 +91,7 @@ below 60 columns: no samples, a one-row footer
 │┃ Player                                         ┃│
 │┃  Layout               last                     ┃│
 │┃ Inline player                                  ┃│
-│┃▌ Start in             last                   ↻ ┃│
+│┃▌ Start in           ‹ last ›                 ↻ ┃│
 │┃  Help bar             on                       ┃│
 │┃ Library                                        ┃│
 │┃  ⏎ in the Library     replace                  ┃│
@@ -122,16 +122,16 @@ d: fg Black, bg Cyan, dim
 e: dim
 too short for the footer
 │┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
-│┃  Progress bars        dots     ━━━━━━━━━━━━········                                          ┃│
+│┃  Progress bars        dots       ━━━━━━━━━━━━········                                        ┃│
 │┃ Player                                                                                       ┃│
-│┃  Layout               last     compact now                                                   ┃│
+│┃  Layout               last       compact now                                                 ┃│
 │┃ Inline player                                                                                ┃│
-│┃▌ Start in             last                                                                 ↻ ┃│
+│┃▌ Start in           ‹ last ›                                                               ↻ ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5/8 · ~/.config/sap/config.toml ━┛│
 │abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
-│a.......................aaaa.....aaaaaaaaaaaacccccccc..........................................a│
+│a.......................aaaa.......aaaaaaaaaaaacccccccc........................................a│
 │a.bbbbbb.......................................................................................a│
-│a.......................aaaa.....ccccccccccc...................................................a│
+│a.......................aaaa.......ccccccccccc.................................................a│
 │a.bbbbbbbbbbbbb................................................................................a│
 │aadddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeda│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│

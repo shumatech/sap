@@ -368,6 +368,27 @@ pub(super) const DEFAULTS: &[Default] = &[
         "Move down in priority",
     ),
     b(C::Sources, A::Rename, &[c('n')], "Rename"),
+    // §3.9a
+    b(C::Settings, A::NextValue, &[k(Right)], "The next value"),
+    b(
+        C::Settings,
+        A::PreviousValue,
+        &[k(Left)],
+        "The previous value",
+    ),
+    b(
+        C::Settings,
+        A::Activate,
+        &[k(Enter)],
+        "Flip an on/off setting",
+    ),
+    b(
+        C::Settings,
+        A::ResetSetting,
+        &[c('r')],
+        "Back to the default",
+    ),
+    b(C::Settings, A::Undo, &[c('u')], "Undo the last change"),
     // §3.11
     b(C::Picker, A::Activate, &[k(Enter)], "Select and return"),
     b(C::Picker, A::EnterDir, &[k(Right)], "Into the directory"),

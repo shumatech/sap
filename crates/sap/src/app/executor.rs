@@ -263,6 +263,8 @@ impl IntentExecutor {
                 state.toasts.info(text);
                 Vec::new()
             }
+            // The app makes these itself (`App::edit_setting`).
+            Intent::Setting(_) => Vec::new(),
             Intent::Show(mode) => {
                 state.ui.mode = mode;
                 if state.ui.inline {

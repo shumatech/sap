@@ -35,6 +35,7 @@ use sap_core::text::{ellipsize_end, width};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::component::{Component, Handled, ViewCtx};
+use crate::intent::{Intent, SettingEdit};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::mouse::Mouse;
 use crate::theme::StyleKey;
@@ -92,6 +93,17 @@ pub enum Sample {
     Progress,
 }
 
+/// How a setting's value changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingKind {
+    /// On or off: `⏎` flips it, as `→` and `←` do.
+    Toggle,
+    /// One of a list: `→` and `←` step through it.
+    Choice,
+    /// Not changed here (yet).
+    Fixed,
+}
+
 /// One setting, as the app gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingRow {
@@ -111,6 +123,10 @@ pub struct SettingRow {
     pub applies: Applies,
     /// What's shown beside the value.
     pub sample: Sample,
+    /// How its value changes.
+    pub kind: SettingKind,
+    /// Whether it's been changed from the config file's value, the change not written yet.
+    pub unsaved: bool,
 }
 
 /// The Settings view.
@@ -148,9 +164,27 @@ impl SettingsView {
             .map_or(ctx.settings.len(), <[usize]>::len)
     }
 
+    /// The intent for an edit `action` on the setting under the cursor, if it takes one.
+    fn edit(&self, action: Action, ctx: &ViewCtx<'_>) -> Option<Intent> {
+        if action == Action::Undo {
+            return Some(Intent::Setting(SettingEdit::Undo));
+        }
+        let setting = self
+            .selected(ctx)
+            .filter(|setting| setting.kind != SettingKind::Fixed)?;
+        let key = setting.key;
+        Some(Intent::Setting(match action {
+            Action::NextValue => SettingEdit::Next(key),
+            Action::PreviousValue => SettingEdit::Previous(key),
+            Action::Activate if setting.kind == SettingKind::Toggle => SettingEdit::Next(key),
+            Action::ResetSetting => SettingEdit::Reset(key),
+            _ => return None,
+        }))
+    }
+
     /// A key while typing a quick-find query.
     fn handle_find(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
-        let rows = rows(ctx, false);
+        let rows = rows(ctx, false, None);
         match action {
             Action::Submit => self.find.keep(),
             Action::Back => self.find.close(&mut self.list),
@@ -199,7 +233,7 @@ impl SettingsView {
         put(buf, text, &setting.description, theme.style(StyleKey::Text));
         if !narrow && area.height > 2 {
             let details = format!(
-                "{} · default {} · {}",
+                "{} · default \"{}\" · {}",
                 setting.key,
                 setting.default,
                 setting.applies.text()
@@ -218,8 +252,9 @@ impl SettingsView {
 }
 
 /// The settings as rows, each first of its group with the group's name above it (unless
-/// `narrowed`, when they're in quick-find's order).
-fn rows<'a>(ctx: &'a ViewCtx<'a>, narrowed: bool) -> Vec<Row<'a>> {
+/// `narrowed`, when they're in quick-find's order), the one at `cursor` showing the keys that
+/// change it.
+fn rows<'a>(ctx: &'a ViewCtx<'a>, narrowed: bool, cursor: Option<usize>) -> Vec<Row<'a>> {
     let settings = ctx.settings;
     let label_width = settings
         .iter()
@@ -239,6 +274,7 @@ fn rows<'a>(ctx: &'a ViewCtx<'a>, narrowed: bool) -> Vec<Row<'a>> {
             Row {
                 setting,
                 heading: (first && !narrowed).then_some(setting.group),
+                selected: cursor == Some(index),
                 search: format!("{} {} {}", setting.label, setting.value, setting.key),
                 label_width,
                 value_width,
@@ -253,6 +289,8 @@ struct Row<'a> {
     setting: &'a SettingRow,
     /// Its group's name, drawn above it when it's the first of its group.
     heading: Option<&'static str>,
+    /// Whether it's under the cursor, its value between `‹ ›`.
+    selected: bool,
     /// What quick-find matches: the label, the value, then the key.
     search: String,
     label_width: u16,
@@ -261,9 +299,9 @@ struct Row<'a> {
 }
 
 impl Row<'_> {
-    /// Where the sample starts, from the row's left.
+    /// Where the sample starts, from the row's left: after the value and its ` ›`.
     const fn sample_x(&self) -> u16 {
-        1 + self.label_width + GAP + self.value_width + GAP
+        1 + self.label_width + GAP + self.value_width + 2 + GAP
     }
 
     fn render_sample(&self, area: Rect, buf: &mut Buffer) {
@@ -321,8 +359,12 @@ impl ListRow for Row<'_> {
         let label_x = line.x + 1;
         let value_x = label_x + self.label_width + GAP;
         let right = line.right();
-        // A next-start marker at the right edge, before the sample's room.
-        let marker = (setting.applies != Applies::Now).then_some(context.icons.scanning);
+        // At the right edge: a change not written yet, else one that waits.
+        let marker = if setting.unsaved {
+            Some(context.icons.unsaved)
+        } else {
+            (setting.applies != Applies::Now).then_some(context.icons.scanning)
+        };
         let content_right = if marker.is_some() {
             right.saturating_sub(3)
         } else {
@@ -350,6 +392,16 @@ impl ListRow for Row<'_> {
             .filter_map(|&at| at.checked_sub(label_len + 1))
             .filter(|&at| at < value_len)
             .collect();
+        let arrows = self.selected && setting.kind != SettingKind::Fixed;
+        if arrows && value_x >= 2 && value_x < content_right {
+            let (left, right_arrow) = context.icons.value_arrows;
+            let style = theme.style(StyleKey::SettingsValue);
+            buf.set_string(value_x - 2, line.y, left, style);
+            let after = value_x + text_width(&setting.value) + 1;
+            if after < content_right {
+                buf.set_string(after, line.y, right_arrow, style);
+            }
+        }
         if value_x < content_right {
             put_found(
                 buf,
@@ -421,20 +473,39 @@ impl Component for SettingsView {
             Action::Top => self.list.home(),
             Action::Bottom => self.list.end(len),
             Action::QuickFind => {
-                let rows = rows(ctx, false);
+                let rows = rows(ctx, false, None);
                 self.find.open(&rows, &mut self.list);
             }
             Action::Back if self.find.is_open() => self.find.close(&mut self.list),
+            Action::NextValue
+            | Action::PreviousValue
+            | Action::Activate
+            | Action::ResetSetting
+            | Action::Undo => {
+                return self
+                    .edit(action, ctx)
+                    .map_or(Handled::Consumed, Handled::Intent);
+            }
             _ => return Handled::Ignored,
         }
         Handled::Consumed
+    }
+
+    /// How many changes are waiting to be written, while there are some.
+    fn status(&self, ctx: &ViewCtx<'_>) -> Option<String> {
+        let unsaved = ctx
+            .settings
+            .iter()
+            .filter(|setting| setting.unsaved)
+            .count();
+        (unsaved > 0).then(|| format!("{unsaved} unsaved"))
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
         if !self.find.is_typing() {
             return Handled::Ignored;
         }
-        let rows = rows(ctx, false);
+        let rows = rows(ctx, false, None);
         self.find.handle(chord, &rows, &mut self.list);
         Handled::Consumed
     }
@@ -491,7 +562,7 @@ impl Component for SettingsView {
             },
             ..inner
         };
-        let rows = rows(ctx, self.find.is_open());
+        let rows = rows(ctx, self.find.is_open(), self.find.row_at(&self.list));
         let find = &self.find;
         let highlights = |row: usize| find.highlights(rows[row].search_text());
         let mut list = RichList::new(&rows, ctx.theme, ctx.icons).focused(true);

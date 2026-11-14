@@ -65,6 +65,19 @@ impl ManagerMode {
     }
 }
 
+/// A change asked for in Settings mode, to the setting with the key given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingEdit {
+    /// Its next value (`→`, and `⏎` on an on/off).
+    Next(&'static str),
+    /// Its previous value (`←`).
+    Previous(&'static str),
+    /// Back to its default (`r`).
+    Reset(&'static str),
+    /// The last change made in Settings, undone (`u`).
+    Undo,
+}
+
 /// Playback controls (DESIGN.md §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Transport {
@@ -251,6 +264,8 @@ pub struct PickerRequest {
 pub enum Intent {
     /// Quit, saving state.
     Quit,
+    /// A change to a setting (DESIGN.md §3.9a).
+    Setting(SettingEdit),
     /// Show a mode in the manager area (from inline mode, in full screen).
     Show(ManagerMode),
     /// Full screen ↔ inline.

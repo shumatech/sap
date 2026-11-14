@@ -29,6 +29,12 @@ fn setting(
         description: format!("What {label} does, as the config file says."),
         applies,
         sample,
+        kind: if value == "on" || value == "off" {
+            SettingKind::Toggle
+        } else {
+            SettingKind::Choice
+        },
+        unsaved: false,
     }
 }
 
@@ -238,4 +244,70 @@ fn nothing_to_show_draws_an_empty_list() {
     assert!(shown.contains("0/0"), "{shown}");
     assert_eq!(view.selected(&world.ctx()), None);
     act(&mut view, &world, &[Action::Down, Action::Up]);
+}
+
+#[test]
+fn edit_keys_ask_for_changes_to_the_setting_under_the_cursor() {
+    let mut world = world();
+    world.settings[0].kind = SettingKind::Fixed;
+    let mut view = view();
+    let press = |view: &mut SettingsView, world: &World, action| view.handle(action, &world.ctx());
+    let edit = |edit| Handled::Intent(Intent::Setting(edit));
+    // The theme can't change here: nothing but undo.
+    assert_eq!(
+        press(&mut view, &world, Action::NextValue),
+        Handled::Consumed
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::Undo),
+        edit(SettingEdit::Undo)
+    );
+    // A choice: the arrows and `r`; `⏎` does nothing yet.
+    act(&mut view, &world, &[Action::Down, Action::Down]);
+    let key = "ui.progress_style";
+    assert_eq!(
+        press(&mut view, &world, Action::NextValue),
+        edit(SettingEdit::Next(key))
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::PreviousValue),
+        edit(SettingEdit::Previous(key))
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::ResetSetting),
+        edit(SettingEdit::Reset(key))
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::Activate),
+        Handled::Consumed
+    );
+    // An on/off: `⏎` flips it.
+    act(
+        &mut view,
+        &world,
+        &[Action::Down, Action::Down, Action::Down],
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::Activate),
+        edit(SettingEdit::Next("ui.inline_help"))
+    );
+
+    // Held changes: `●`, and the count in the tab bar.
+    assert_eq!(view.status(&world.ctx()), None);
+    world.settings[1].unsaved = true;
+    world.settings[4].unsaved = true;
+    assert_eq!(view.status(&world.ctx()).as_deref(), Some("2 unsaved"));
+    let shown = draw(&mut view, &world, 96, 18);
+    assert!(
+        shown.contains("unicode    ▶ ‖ ■ ⇄") && shown.contains("● ┃"),
+        "{shown}"
+    );
+    let start = shown
+        .lines()
+        .find(|line| line.contains("Start in"))
+        .unwrap();
+    assert!(
+        start.ends_with("● ┃│"),
+        "a held change waiting for the next start shows as held: {start}"
+    );
 }
