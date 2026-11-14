@@ -558,6 +558,49 @@ impl PlaylistStore {
         })
     }
 
+    /// What the playlist file at `path` plays, as loading a listed playlist does
+    /// ([`PlaylistRead::tracks`]), whether it's listed or not: an M3U's entries (`None` for a
+    /// stream), or what a filter playlist's lines match. Its kind is its extension's; a file
+    /// without a playlist extension is read as an M3U. Nothing is listed or written.
+    ///
+    /// # Errors
+    ///
+    /// The file can't be read, or the library can't be.
+    pub fn file_tracks(&self, path: &Path) -> Result<PlaylistTracks, LibraryError> {
+        self.tracks_of(PlaylistKind::of(path).unwrap_or_default(), path)
+    }
+
+    fn tracks_of(&self, kind: PlaylistKind, path: &Path) -> Result<PlaylistTracks, LibraryError> {
+        if kind == PlaylistKind::M3u {
+            let tracks = self.read_tracks(path)?;
+            return Ok(PlaylistTracks {
+                starts: (0..tracks.len()).collect(),
+                tracks,
+                skipped: Vec::new(),
+            });
+        }
+        let (filters, matched) = self.matched(path)?;
+        let skipped = filters
+            .lines
+            .iter()
+            .zip(&matched.adds)
+            .enumerate()
+            .filter_map(|(index, (line, adds))| {
+                let error = adds.as_ref().err()?.clone();
+                Some(SkippedLine {
+                    number: index + 1,
+                    line: line.line,
+                    error,
+                })
+            })
+            .collect();
+        Ok(PlaylistTracks {
+            tracks: matched.tracks.iter().cloned().map(Some).collect(),
+            starts: matched.starts.clone(),
+            skipped,
+        })
+    }
+
     fn write(&self, path: &Path, m3u: &M3u) -> Result<(), PlaylistError> {
         self.write_styled(path, m3u, self.settings.paths)
     }
@@ -910,37 +953,8 @@ impl PlaylistRead for PlaylistStore {
     }
 
     fn tracks(&self, playlist: PlaylistId) -> Result<PlaylistTracks, LibraryError> {
-        let path = match self.listed(playlist)? {
-            (PlaylistKind::M3u, path) => {
-                let tracks = self.read_tracks(&path)?;
-                return Ok(PlaylistTracks {
-                    starts: (0..tracks.len()).collect(),
-                    tracks,
-                    skipped: Vec::new(),
-                });
-            }
-            (PlaylistKind::Filter, path) => path,
-        };
-        let (filters, matched) = self.matched(&path)?;
-        let skipped = filters
-            .lines
-            .iter()
-            .zip(&matched.adds)
-            .enumerate()
-            .filter_map(|(index, (line, adds))| {
-                let error = adds.as_ref().err()?.clone();
-                Some(SkippedLine {
-                    number: index + 1,
-                    line: line.line,
-                    error,
-                })
-            })
-            .collect();
-        Ok(PlaylistTracks {
-            tracks: matched.tracks.iter().cloned().map(Some).collect(),
-            starts: matched.starts.clone(),
-            skipped,
-        })
+        let (kind, path) = self.listed(playlist)?;
+        self.tracks_of(kind, &path)
     }
 }
 

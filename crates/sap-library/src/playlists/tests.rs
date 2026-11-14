@@ -1226,3 +1226,51 @@ fn a_delete_after_the_file_changed_on_disk_starts_a_new_history() {
     assert_eq!(undo(&store, id), Some((1, "artist=Yes".to_owned(), false)));
     assert_eq!(undo(&store, id), None, "the old history went with the file");
 }
+
+#[test]
+fn a_playlist_file_plays_by_its_path_listed_or_not() {
+    let mut setup = Setup::new();
+    rock_library(&mut setup);
+    let tom = setup.path("Rush/Moving Pictures/1-01 Tom Sawyer.flac");
+    let elsewhere = setup.root.path().join("Elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let m3u = elsewhere.join("Road Trip.M3U8");
+    fs::write(
+        &m3u,
+        format!(
+            "{}\n#EXTINF:42,Gone - Song\ngone.flac\nhttp://example.com/stream\n",
+            tom.display()
+        ),
+    )
+    .unwrap();
+    let flt = elsewhere.join("Seventies.flt");
+    fs::write(&flt, "artist=abba\nyeer>1970\n").unwrap();
+
+    let store = setup.relative();
+    let read = store.file_tracks(&m3u).unwrap();
+    assert_eq!(read.tracks.len(), 3);
+    assert_eq!(
+        read.tracks[0].as_ref().unwrap().title.as_deref(),
+        Some("Tom Sawyer"),
+        "the library's track"
+    );
+    assert_eq!(
+        read.tracks[1].as_ref().unwrap().locator,
+        Locator::File(elsewhere.join("gone.flac")),
+        "relative to the playlist's folder, and kept though it's gone"
+    );
+    assert!(read.tracks[2].is_none(), "the stream");
+    assert_eq!(read.starts, [0, 1, 2]);
+
+    let read = store.file_tracks(&flt).unwrap();
+    assert_eq!(titles(&read), ["Dancing Queen"]);
+    assert_eq!(read.skipped.len(), 1);
+    assert_eq!((read.skipped[0].number, read.skipped[0].line), (2, 2));
+
+    assert_eq!(store.list().unwrap(), [], "nothing was listed");
+    assert!(store.file_tracks(&elsewhere.join("Nowhere.m3u")).is_err());
+
+    let id = setup.list(&flt);
+    let store = setup.relative();
+    assert_eq!(store.tracks(id).unwrap(), store.file_tracks(&flt).unwrap());
+}

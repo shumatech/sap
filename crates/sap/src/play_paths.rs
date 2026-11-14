@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! `sap PATH…` (DESIGN.md §3.5): the files to queue, in natural order.
+//! `sap ITEM…` (DESIGN.md §3.16): what the command line's paths queue, in order.
 //!
-//! A file named on the command line is queued whatever its extension (the decoder looks at its
-//! contents). A folder adds every audio file under it, by extension, leaving out hidden files
-//! and folders. Each path's files are in natural order (`Disc 2` before `Disc 10`), and the
-//! paths keep the order they were given in.
+//! A file with a playlist's extension (`.m3u`, `.m3u8`, `.flt`) is a playlist, read by the
+//! caller. Any other file named on the command line is queued whatever its extension (the
+//! decoder looks at its contents). A folder adds every audio file under it, by extension,
+//! leaving out hidden files and folders, and playlist files. Each folder's files are in natural
+//! order (`Disc 2` before `Disc 10`), and the paths keep the order they were given in.
 //!
 //! `-` stands for the paths on stdin, one a line, so `fd -e flac | sap -` plays what `fd` finds
 //! ([`with_stdin`]).
@@ -16,14 +17,24 @@ use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
+use sap_core::model::PlaylistKind;
 use sap_core::text::natural_cmp;
 use sap_library::sources::AUDIO_EXTENSIONS;
 
-/// The files to play, and what couldn't be read.
+/// What a path plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Play {
+    /// Audio files: a folder's, or a file named.
+    Files(Vec<PathBuf>),
+    /// A playlist file.
+    Playlist(PathBuf),
+}
+
+/// What the paths play, and what couldn't be read.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PlayPaths {
-    /// The files, in play order.
-    pub files: Vec<PathBuf>,
+    /// What each path plays, in play order. A folder without audio files has none.
+    pub items: Vec<Play>,
     /// One line per path that couldn't be read.
     pub problems: Vec<String>,
 }
@@ -73,7 +84,7 @@ fn os_string(bytes: &[u8]) -> OsString {
     String::from_utf8_lossy(bytes).into_owned().into()
 }
 
-/// The files under `paths`.
+/// What `paths` play.
 #[must_use]
 pub fn collect(paths: &[PathBuf]) -> PlayPaths {
     let mut found = PlayPaths::default();
@@ -83,9 +94,14 @@ pub fn collect(paths: &[PathBuf]) -> PlayPaths {
                 let mut files = Vec::new();
                 walk(path, &mut files, &mut found.problems);
                 files.sort_by(|a, b| natural_cmp(&relative(a, path), &relative(b, path)));
-                found.files.extend(files);
+                if !files.is_empty() {
+                    found.items.push(Play::Files(files));
+                }
             }
-            Ok(_) => found.files.push(path.clone()),
+            Ok(_) if PlaylistKind::of(path).is_some() => {
+                found.items.push(Play::Playlist(path.clone()));
+            }
+            Ok(_) => found.items.push(Play::Files(vec![path.clone()])),
             Err(error) => found
                 .problems
                 .push(format!("{}: {}", path.display(), describe(&error))),
@@ -197,11 +213,16 @@ mod tests {
         fs::write(path, b"").unwrap();
     }
 
+    /// The files and playlists found, under `root`, a playlist's with `▶` before it.
     fn names(found: &PlayPaths, root: &Path) -> Vec<String> {
+        let name = |path: &Path| relative(path, root).replace('\\', "/");
         found
-            .files
+            .items
             .iter()
-            .map(|path| relative(path, root).replace('\\', "/"))
+            .flat_map(|item| match item {
+                Play::Files(files) => files.iter().map(|file| name(file)).collect(),
+                Play::Playlist(path) => vec![format!("▶{}", name(path))],
+            })
             .collect()
     }
 
@@ -275,5 +296,55 @@ mod tests {
         std::os::unix::fs::symlink(root.join("Real"), root.join("Music/Linked")).unwrap();
         let found = collect(&[root.join("Music")]);
         assert_eq!(names(&found, root), ["Music/Linked/one.flac"]);
+    }
+
+    #[test]
+    fn playlist_files_are_played_in_their_place_and_a_folders_are_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in [
+            "a.flac",
+            "Road Trip.M3U8",
+            "Old.m3u",
+            "Rock.Flt",
+            "Album/1.flac",
+            "Album/Album.m3u",
+            "Album/Album.flt",
+            "Empty/notes.txt",
+        ] {
+            touch(root, name);
+        }
+        let found = collect(&[
+            root.join("Road Trip.M3U8"),
+            root.join("a.flac"),
+            root.join("Album"),
+            root.join("Empty"),
+            root.join("Rock.Flt"),
+            root.join("Old.m3u"),
+        ]);
+        assert_eq!(
+            names(&found, root),
+            [
+                "▶Road Trip.M3U8",
+                "a.flac",
+                "Album/1.flac",
+                "▶Rock.Flt",
+                "▶Old.m3u"
+            ],
+            "by extension in any case; a folder's playlists aren't played"
+        );
+        assert_eq!(found.problems, Vec::<String>::new());
+
+        let lines = format!(
+            "{}\n{}\n",
+            root.join("Old.m3u").display(),
+            root.join("a.flac").display()
+        );
+        let read = with_stdin(&paths(&["-"]), lines.as_bytes()).unwrap();
+        assert_eq!(
+            names(&collect(&read), root),
+            ["▶Old.m3u", "a.flac"],
+            "stdin's lines too"
+        );
     }
 }

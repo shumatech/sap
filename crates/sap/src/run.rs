@@ -10,7 +10,7 @@
 //! track's position to move the position bar.
 
 use std::io::{self, IsTerminal as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use anyhow::{Context as _, bail};
 use ratatui::layout::Size;
 use sap_audio::engine::{AudioEngine, EngineOptions};
 use sap_audio::output::{Backend, CpalOutput};
-use sap_core::model::Track;
+use sap_core::model::{PlaylistKind, Track};
 use sap_core::playlist::PathStyle;
 use sap_core::ports::{ArtProvider, SystemClock};
 use sap_core::status::PlayState;
@@ -39,7 +39,7 @@ use crate::bootstrap::Startup;
 use crate::cli::Cli;
 use crate::config::{self, Config};
 use crate::input::{self, InputReader};
-use crate::play_paths;
+use crate::play_paths::{self, Play};
 use crate::session::{Display, SessionStore};
 
 /// Why sap won't start when it isn't in a terminal.
@@ -59,14 +59,15 @@ const TICK_SLACK: Duration = Duration::from_millis(5);
 /// What stops sap from starting (printed before the terminal is taken over), or a terminal
 /// that stops working.
 pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
-    let tracks = command_line_tracks(cli)?;
+    let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    if !(terminal || play_paths::reads_stdin(&cli.paths)) {
+        bail!("{NO_TERMINAL}");
+    }
     let mut config = startup.config.clone();
     if let Some(theme) = &cli.theme {
         config.ui.theme.clone_from(theme);
     }
-
-    let caps = probe();
-    tracing::info!("terminal: {}", caps.summary());
+    // The library first: the command line's playlists are read from it.
     let paths = &startup.paths;
     LibraryDb::open(&paths.db_file)
         .with_context(|| format!("can't open the library {}", paths.db_file.display()))?;
@@ -76,6 +77,10 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     };
     let library = read()?;
     let playlists = PlaylistStore::new(read()?, playlist_settings(&config, &paths.playlists_dir));
+    let tracks = command_line_tracks(cli, &playlists)?;
+
+    let caps = probe();
+    tracing::info!("terminal: {}", caps.summary());
 
     let bus = EventBus::new();
     let service = LibraryService::spawn(&paths.db_file, bus.library_sink())
@@ -163,17 +168,20 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     closed.context("can't put the terminal back")
 }
 
-/// The tracks the command line's paths name, and the terminal checked. Without `-`, stdin and
-/// stdout must be the terminal before anything is read. With it, the paths are read from stdin
-/// first, so what's wrong with them is said even without a terminal; then stdout must be the
-/// terminal, which takes stdin's place for keys.
-fn command_line_tracks(cli: &Cli) -> anyhow::Result<Vec<Track>> {
-    if !play_paths::reads_stdin(&cli.paths) {
-        if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
-            bail!("{NO_TERMINAL}");
-        }
-        return tracks_to_play(&cli.paths);
+/// The tracks the command line's paths name.
+fn command_line_tracks(cli: &Cli, playlists: &PlaylistStore) -> anyhow::Result<Vec<Track>> {
+    if play_paths::reads_stdin(&cli.paths) {
+        piped_tracks(cli, playlists)
+    } else {
+        tracks_to_play(&cli.paths, playlists)
     }
+}
+
+/// The tracks the command line's paths name, `-` among them, and the terminal checked. The
+/// paths are read from stdin first, so what's wrong with them is said even without a terminal;
+/// then stdout must be the terminal, which takes stdin's place for keys. (Without `-`, stdin
+/// and stdout must be the terminal before anything is read.)
+fn piped_tracks(cli: &Cli, playlists: &PlaylistStore) -> anyhow::Result<Vec<Track>> {
     if io::stdin().is_terminal() {
         bail!("`-` reads paths from stdin, but nothing is piped in");
     }
@@ -182,7 +190,7 @@ fn command_line_tracks(cli: &Cli) -> anyhow::Result<Vec<Track>> {
     if paths.is_empty() {
         bail!("nothing to play: no paths on stdin");
     }
-    let tracks = tracks_to_play(&paths)?;
+    let tracks = tracks_to_play(&paths, playlists)?;
     if !io::stdout().is_terminal() {
         bail!("{NO_TERMINAL}");
     }
@@ -221,31 +229,93 @@ fn playlist_settings(config: &Config, dir: &std::path::Path) -> PlaylistSettings
     }
 }
 
-/// The tracks under `paths`, with their tags. Unreadable files are logged and left out.
-fn tracks_to_play(paths: &[PathBuf]) -> anyhow::Result<Vec<Track>> {
+/// The tracks `paths` play, what's wrong with them said on stderr.
+fn tracks_to_play(paths: &[PathBuf], playlists: &PlaylistStore) -> anyhow::Result<Vec<Track>> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let found = play_paths::collect(paths);
+    let found = queued(paths, playlists);
     for problem in &found.problems {
         eprintln!("sap: {problem}");
     }
-    let reader = TagReader::new();
-    let tracks: Vec<Track> = found
-        .files
-        .iter()
-        .filter_map(|file| match reader.read(file) {
-            Ok(track) => Some(track),
-            Err(error) => {
-                eprintln!("sap: {}: {error}", file.display());
-                None
-            }
-        })
-        .collect();
-    if tracks.is_empty() {
+    if found.tracks.is_empty() {
         bail!("nothing to play");
     }
-    Ok(tracks)
+    Ok(found.tracks)
+}
+
+/// What the command line queues, and what's wrong with it.
+#[derive(Debug, Default)]
+struct Queued {
+    /// The tracks, in play order.
+    tracks: Vec<Track>,
+    /// One line for each problem, without `sap: `.
+    problems: Vec<String>,
+}
+
+/// The tracks `paths` play, each path's in its place: audio files with their tags (an
+/// unreadable one left out), and playlists as loading them in the Playlists view queues them
+/// (a stream left out).
+fn queued(paths: &[PathBuf], playlists: &PlaylistStore) -> Queued {
+    let found = play_paths::collect(paths);
+    let mut queued = Queued {
+        tracks: Vec::new(),
+        problems: found.problems,
+    };
+    let reader = TagReader::new();
+    for item in found.items {
+        match item {
+            Play::Files(files) => {
+                for file in files {
+                    match reader.read(&file) {
+                        Ok(track) => queued.tracks.push(track),
+                        Err(error) => queued.problems.push(format!("{}: {error}", file.display())),
+                    }
+                }
+            }
+            Play::Playlist(path) => add_playlist(&path, playlists, &mut queued),
+        }
+    }
+    queued
+}
+
+/// Adds the tracks of the playlist file at `path`, saying what's left out as loading it in the
+/// Playlists view does, and the streams it can't play.
+fn add_playlist(path: &Path, playlists: &PlaylistStore, queued: &mut Queued) {
+    let read = match playlists.file_tracks(path) {
+        Ok(read) => read,
+        Err(error) => {
+            queued.problems.push(format!("{}: {error}", path.display()));
+            return;
+        }
+    };
+    let name = path.file_stem().map_or_else(
+        || path.display().to_string(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
+    for skipped in &read.skipped {
+        queued.problems.push(format!(
+            "{name}: line {} skipped: {}",
+            skipped.number, skipped.error
+        ));
+    }
+    let before = queued.tracks.len();
+    let entries = read.tracks.len();
+    queued.tracks.extend(read.tracks.into_iter().flatten());
+    let added = queued.tracks.len() - before;
+    if PlaylistKind::of(path) == Some(PlaylistKind::Filter) {
+        if added == 0 {
+            queued.problems.push(format!("{name} matches no tracks"));
+        }
+    } else if added < entries {
+        let streams = entries - added;
+        let streams = if streams == 1 {
+            "1 stream".to_owned()
+        } else {
+            format!("{streams} streams")
+        };
+        queued.problems.push(format!("{name}: {streams} left out"));
+    }
 }
 
 fn start_engine(config: &Config, bus: &EventBus) -> anyhow::Result<AudioEngine> {
@@ -500,6 +570,9 @@ mod tests {
     use sap_audio::engine::PlayerCommand;
     use sap_core::model::{AudioProperties, Codec, Locator};
 
+    use sap_core::ports::PlaylistRead as _;
+    use sap_library::fixture::{LibraryFixture, track};
+
     use super::*;
     use crate::harness::AppHarness;
 
@@ -639,15 +712,106 @@ mod tests {
         );
     }
 
+    /// A store over `library`, its playlist directory under `dir`.
+    fn store(library: &LibraryFixture, dir: &Path) -> PlaylistStore {
+        PlaylistStore::new(
+            library.reader(),
+            playlist_settings(&Config::default(), &dir.join("Playlists")),
+        )
+    }
+
     #[test]
     fn nothing_playable_is_an_error_before_the_terminal_is_touched() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.txt"), "not audio").unwrap();
-        let error = tracks_to_play(&[dir.path().to_path_buf()]).unwrap_err();
+        std::fs::write(dir.path().join("Empty.m3u"), "").unwrap();
+        let library = LibraryFixture::new();
+        let playlists = store(&library, dir.path());
+        let error = tracks_to_play(&[dir.path().to_path_buf()], &playlists).unwrap_err();
         assert_eq!(error.to_string(), "nothing to play");
+        let error = tracks_to_play(&[dir.path().join("Empty.m3u")], &playlists).unwrap_err();
+        assert_eq!(error.to_string(), "nothing to play", "an empty playlist");
         assert!(
-            tracks_to_play(&[]).unwrap().is_empty(),
+            tracks_to_play(&[], &playlists).unwrap().is_empty(),
             "no paths: nothing to queue"
         );
+    }
+
+    #[test]
+    fn files_folders_and_playlists_play_in_the_order_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let audio = |name: &str| {
+            let path = write(name, "");
+            std::fs::copy(sap_fixtures::path("audio/same-song.flac"), &path).unwrap();
+            path
+        };
+        let mut library = LibraryFixture::new();
+        let source = library.source("Music", &root.join("Library").display().to_string());
+        let tom = root.join("Library/Tom Sawyer.flac");
+        library.add(
+            source,
+            track(tom.to_str().unwrap())
+                .artist("Rush")
+                .title("Tom Sawyer"),
+        );
+        let first = audio("a.flac");
+        let album = audio("Album/b.flac");
+        write("Album/Album.m3u", "b.flac\n");
+        write("notes.txt", "not audio");
+        write(
+            "Lists/Mix.m3u",
+            &format!("{}\ngone.flac\nhttp://example.com/stream\n", tom.display()),
+        );
+        write("Lists/Rock.FLT", "artist=rush\nyeer>1970\n");
+        write("Lists/Nothing.flt", "artist=nobody\n");
+        let playlists = store(&library, root);
+
+        let found = queued(
+            &[
+                first.clone(),
+                root.join("Lists/Mix.m3u"),
+                root.join("Album"),
+                root.join("Lists/Rock.FLT"),
+                root.join("Lists/Nothing.flt"),
+                root.join("notes.txt"),
+                root.join("Lists/Nowhere.m3u"),
+            ],
+            &playlists,
+        );
+        let played: Vec<&Locator> = found.tracks.iter().map(|track| &track.locator).collect();
+        assert_eq!(
+            played,
+            [
+                &Locator::File(first),
+                &Locator::File(tom.clone()),
+                &Locator::File(root.join("Lists/gone.flac")),
+                &Locator::File(album),
+                &Locator::File(tom),
+            ],
+            "each in its place; a gone entry kept; the folder's playlist left out"
+        );
+        assert_eq!(found.tracks[1].title.as_deref(), Some("Tom Sawyer"));
+        let problems: Vec<String> = found
+            .problems
+            .iter()
+            .map(|problem| problem.replace(&format!("{}/", root.display()), ""))
+            .collect();
+        assert_eq!(problems.len(), 5, "{problems:#?}");
+        assert_eq!(problems[0], "Lists/Nowhere.m3u: no such file or folder");
+        assert_eq!(problems[1], "Mix: 1 stream left out");
+        assert_eq!(
+            problems[2],
+            "Rock: line 2 skipped: unknown field 'yeer' — did you mean 'year'?"
+        );
+        assert_eq!(problems[3], "Nothing matches no tracks");
+        assert!(problems[4].starts_with("notes.txt: "), "{problems:#?}");
+        assert_eq!(playlists.list().unwrap(), [], "nothing was listed");
     }
 }
