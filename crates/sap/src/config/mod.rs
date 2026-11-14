@@ -636,5 +636,42 @@ impl From<Borders> for sap_ui::widgets::Borders {
     }
 }
 
+impl From<InlineExit> for sap_ui::terminal::InlineExit {
+    fn from(exit: InlineExit) -> Self {
+        match exit {
+            InlineExit::Clear => Self::Clear,
+            InlineExit::Keep => Self::Keep,
+        }
+    }
+}
+
+impl From<PlaylistPaths> for sap_core::playlist::PathStyle {
+    fn from(paths: PlaylistPaths) -> Self {
+        match paths {
+            PlaylistPaths::Relative => Self::Relative,
+            PlaylistPaths::Absolute => Self::Absolute,
+        }
+    }
+}
+
+impl From<Enter> for sap_ui::views::Enter {
+    fn from(enter: Enter) -> Self {
+        match enter {
+            Enter::Append => Self::Append,
+            Enter::Replace => Self::Replace,
+            Enter::Next => Self::Next,
+        }
+    }
+}
+
+impl From<ArtistsView> for sap_core::ports::ArtistView {
+    fn from(artists: ArtistsView) -> Self {
+        match artists {
+            ArtistsView::Album => Self::Album,
+            ArtistsView::Track => Self::Track,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

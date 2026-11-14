@@ -3,6 +3,13 @@
 
 use super::*;
 
+fn live() -> Live {
+    Live {
+        ui: UiState::default(),
+        artists: ArtistView::Album,
+    }
+}
+
 #[test]
 fn every_setting_is_a_key_of_the_template_with_a_comment() {
     for spec in SETTINGS {
@@ -25,7 +32,7 @@ fn values_are_shown_as_the_file_spells_them() {
     let mut config = Config::default();
     config.playback.seek_small = Duration::from_secs(90);
     config.ui.mouse = false;
-    let rows = SettingsEditor::new(config).rows(&UiState::default());
+    let rows = SettingsEditor::new(config).rows(&live());
     let value = |key: &str| {
         rows.iter()
             .find(|row| row.key == key)
@@ -67,7 +74,7 @@ fn every_choice_is_a_value_the_setting_takes() {
 
 fn row(editor: &SettingsEditor, key: &str) -> SettingRow {
     editor
-        .rows(&UiState::default())
+        .rows(&live())
         .into_iter()
         .find(|row| row.key == key)
         .unwrap()
@@ -89,6 +96,7 @@ fn choices_step_both_ways_and_wrap() {
     assert_eq!(row(&editor, "ui.inline_help").kind, SettingKind::Toggle);
     assert_eq!(row(&editor, key).kind, SettingKind::Choice);
     assert_eq!(row(&editor, "ui.theme").kind, SettingKind::Fixed);
+    assert_eq!(row(&editor, "playback.device").kind, SettingKind::Fixed);
     assert_eq!(editor.edit(SettingEdit::Next("ui.theme")), None, "not yet");
     assert_eq!(editor.edit(SettingEdit::Next("ui.nonexistent")), None);
 }
@@ -98,7 +106,7 @@ fn changes_are_held_until_back_to_the_files_value_and_undone_in_order() {
     let mut editor = SettingsEditor::new(Config::default());
     let unsaved = |editor: &SettingsEditor| {
         editor
-            .rows(&UiState::default())
+            .rows(&live())
             .iter()
             .filter(|row| row.unsaved)
             .map(|row| row.key)

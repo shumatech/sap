@@ -889,6 +889,21 @@ impl LibraryView {
         }
     }
 
+    /// Settings changed: what `⏎` does, whether every copy shows (the panes read again, keeping
+    /// their cursors), and what the Artists pane lists (switched as `t` does).
+    fn set_options(&mut self, enter: Enter, all_copies: bool, artists: Option<ArtistView>) {
+        self.enter = enter;
+        if all_copies != self.browse.all_copies {
+            self.browse.all_copies = all_copies;
+            self.artists.stale();
+            self.albums.stale();
+            self.tracks.stale();
+        }
+        if artists.is_some_and(|artists| artists != self.artist_view) {
+            self.toggle_artists();
+        }
+    }
+
     /// `t`: album artists ↔ track artists, staying on the same artist and album if they're in
     /// the other view.
     fn toggle_artists(&mut self) {
@@ -1313,6 +1328,11 @@ impl Component for LibraryView {
             }
             ViewCommand::EditLine(line) => self.edit_line(line),
             ViewCommand::LineSaved => self.editing = None,
+            ViewCommand::LibraryOptions {
+                enter,
+                all_copies,
+                artists,
+            } => self.set_options(enter, all_copies, artists),
             ViewCommand::LineDeleted {
                 playlist,
                 number,

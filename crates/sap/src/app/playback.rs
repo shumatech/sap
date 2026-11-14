@@ -37,6 +37,12 @@ pub struct PlaybackController {
 }
 
 impl PlaybackController {
+    /// With or without gapless playback from now on; the next track is loaded early, or not,
+    /// at the next [`refresh_next`](Self::refresh_next).
+    pub const fn set_gapless(&mut self, gapless: bool) {
+        self.gapless = gapless;
+    }
+
     /// A controller driving `player`, with or without gapless playback.
     #[must_use]
     pub fn new(player: Arc<dyn Player>, gapless: bool) -> Self {

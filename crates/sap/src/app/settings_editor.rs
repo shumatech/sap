@@ -11,16 +11,17 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use humantime_serde::re::humantime;
-use sap_ui::component::UiState;
-use sap_ui::intent::SettingEdit;
+use sap_core::ports::ArtistView;
+use sap_ui::component::{UiState, ViewCommand};
+use sap_ui::intent::{ManagerMode, SettingEdit};
 use sap_ui::views::{Applies, Sample, SettingKind, SettingRow};
 use sap_ui::widgets::PlayerLayout;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::{App, Effect};
-use crate::config::Config;
 use crate::config::template::DEFAULT_FILE;
+use crate::config::{Config, Duplicates};
 
 /// How many changes `u` can undo, as the queue's undo does.
 const HISTORY: usize = 50;
@@ -44,8 +45,8 @@ pub(crate) struct Spec {
     pub applies: Applies,
     /// Its value in `config`, as shown.
     pub value: fn(&Config) -> String,
-    /// What's shown beside it, given the running UI.
-    pub sample: fn(&Config, &UiState) -> Sample,
+    /// What's shown beside it, given the running app.
+    pub sample: fn(&Config, &Live) -> Sample,
     /// How it changes here; `None` until it can be applied.
     pub edit: Option<Edit>,
 }
@@ -81,7 +82,7 @@ const fn applies(mut spec: Spec, applies: Applies) -> Spec {
     spec
 }
 
-const fn sample(mut spec: Spec, sample: fn(&Config, &UiState) -> Sample) -> Spec {
+const fn sample(mut spec: Spec, sample: fn(&Config, &Live) -> Sample) -> Spec {
     spec.sample = sample;
     spec
 }
@@ -128,8 +129,8 @@ pub(crate) const SETTINGS: &[Spec] = &[
             spec("player.layout", PLAYER, "Layout", |c| {
                 text(&c.player.layout)
             }),
-            |_, ui| {
-                Sample::Text(match ui.layout {
+            |_, live| {
+                Sample::Text(match live.ui.layout {
                     PlayerLayout::Compact => "compact now".to_owned(),
                     PlayerLayout::Expanded => "expanded now".to_owned(),
                 })
@@ -160,15 +161,23 @@ pub(crate) const SETTINGS: &[Spec] = &[
         ON_OFF,
         |c, v| set_on(&mut c.ui.inline_help, v),
     ),
-    spec("ui.inline_exit", INLINE, "On quitting", |c| {
-        text(&c.ui.inline_exit)
-    }),
+    edit(
+        spec("ui.inline_exit", INLINE, "On quitting", |c| {
+            text(&c.ui.inline_exit)
+        }),
+        &["clear", "keep"],
+        |c, v| set(&mut c.ui.inline_exit, v),
+    ),
     spec("playback.device", PLAYBACK, "Output device", |c| {
         c.playback.device.clone()
     }),
-    spec("playback.gapless", PLAYBACK, "Gapless", |c| {
-        on_off(c.playback.gapless)
-    }),
+    edit(
+        spec("playback.gapless", PLAYBACK, "Gapless", |c| {
+            on_off(c.playback.gapless)
+        }),
+        ON_OFF,
+        |c, v| set_on(&mut c.playback.gapless, v),
+    ),
     spec("playback.seek_small", PLAYBACK, "Seek step", |c| {
         duration(c.playback.seek_small)
     }),
@@ -188,15 +197,35 @@ pub(crate) const SETTINGS: &[Spec] = &[
     spec("ui.media_controls", PLAYBACK, "Media keys (MPRIS)", |c| {
         on_off(c.ui.media_controls)
     }),
-    spec("library.enter", LIBRARY, "⏎ in the Library", |c| {
-        text(&c.library.enter)
-    }),
-    spec("library.duplicates", LIBRARY, "Duplicate tracks", |c| {
-        text(&c.library.duplicates)
-    }),
-    spec("library.artists", LIBRARY, "Artists pane", |c| {
-        text(&c.library.artists)
-    }),
+    edit(
+        spec("library.enter", LIBRARY, "⏎ in the Library", |c| {
+            text(&c.library.enter)
+        }),
+        &["replace", "append", "next"],
+        |c, v| set(&mut c.library.enter, v),
+    ),
+    edit(
+        spec("library.duplicates", LIBRARY, "Duplicate tracks", |c| {
+            text(&c.library.duplicates)
+        }),
+        &["best", "all"],
+        |c, v| set(&mut c.library.duplicates, v),
+    ),
+    edit(
+        sample(
+            spec("library.artists", LIBRARY, "Artists pane", |c| {
+                text(&c.library.artists)
+            }),
+            |_, live| {
+                Sample::Text(match live.artists {
+                    ArtistView::Album => "album artists now".to_owned(),
+                    ArtistView::Track => "track artists now".to_owned(),
+                })
+            },
+        ),
+        &["last", "album", "track"],
+        |c, v| set(&mut c.library.artists, v),
+    ),
     edit(
         applies(
             spec(
@@ -210,13 +239,29 @@ pub(crate) const SETTINGS: &[Spec] = &[
         ON_OFF,
         |c, v| set_on(&mut c.library.prefer_embedded_art, v),
     ),
-    spec("playlists.paths", PLAYLISTS, "Saved paths", |c| {
-        text(&c.playlists.paths)
-    }),
-    spec("playlists.upgrade", PLAYLISTS, "Play the best copy", |c| {
-        on_off(c.playlists.upgrade)
-    }),
+    edit(
+        spec("playlists.paths", PLAYLISTS, "Saved paths", |c| {
+            text(&c.playlists.paths)
+        }),
+        &["relative", "absolute"],
+        |c, v| set(&mut c.playlists.paths, v),
+    ),
+    edit(
+        spec("playlists.upgrade", PLAYLISTS, "Play the best copy", |c| {
+            on_off(c.playlists.upgrade)
+        }),
+        ON_OFF,
+        |c, v| set_on(&mut c.playlists.upgrade, v),
+    ),
 ];
+
+/// What the running app shows now, for the samples.
+pub(crate) struct Live {
+    /// The UI's state.
+    pub ui: UiState,
+    /// What the Artists pane lists.
+    pub artists: ArtistView,
+}
 
 fn find(key: &str) -> Option<&'static Spec> {
     SETTINGS.iter().find(|spec| spec.key == key)
@@ -247,8 +292,8 @@ impl SettingsEditor {
         &self.config
     }
 
-    /// The settings as Settings shows them, `ui` being the running UI's state.
-    pub(crate) fn rows(&self, ui: &UiState) -> Vec<SettingRow> {
+    /// The settings as Settings shows them, `live` being what the app shows now.
+    pub(crate) fn rows(&self, live: &Live) -> Vec<SettingRow> {
         let defaults = Config::default();
         SETTINGS
             .iter()
@@ -261,7 +306,7 @@ impl SettingsEditor {
                     default: (spec.value)(&defaults),
                     description: description(spec.key).to_owned(),
                     applies: spec.applies,
-                    sample: (spec.sample)(&self.config, ui),
+                    sample: (spec.sample)(&self.config, live),
                     kind: match &spec.edit {
                         None => SettingKind::Fixed,
                         Some(edit) if edit.choices == ON_OFF => SettingKind::Toggle,
@@ -328,6 +373,7 @@ impl App {
         };
         let config = self.editor.config();
         let ui = &mut self.state.ui;
+        let mut effects = Vec::new();
         match key {
             "ui.progress_style" => ui.progress = config.ui.progress_style.into(),
             "ui.borders" => ui.borders = config.ui.borders.into(),
@@ -338,17 +384,51 @@ impl App {
             }
             "player.time_right" => ui.time_right = config.player.time_right.into(),
             "ui.inline_help" => ui.hide_inline_help = !config.ui.inline_help,
+            "ui.inline_exit" => effects.push(Effect::InlineExit(config.ui.inline_exit.into())),
+            "playback.gapless" => self
+                .executor
+                .set_gapless(config.playback.gapless, &self.state),
+            "library.enter" | "library.duplicates" | "library.artists" => {
+                let library = &config.library;
+                self.screen.command(
+                    ManagerMode::Library,
+                    ViewCommand::LibraryOptions {
+                        enter: library.enter.into(),
+                        all_copies: library.duplicates == Duplicates::All,
+                        artists: library.artists.fixed().map(Into::into),
+                    },
+                );
+                self.playlists.set_options(
+                    config.playlists.paths.into(),
+                    config.playlists.upgrade,
+                    library.duplicates == Duplicates::All,
+                );
+            }
+            "playlists.paths" | "playlists.upgrade" => self.playlists.set_options(
+                config.playlists.paths.into(),
+                config.playlists.upgrade,
+                config.library.duplicates == Duplicates::All,
+            ),
             // The rest wait for the next start or rescan.
             _ => {}
         }
-        self.refresh_settings();
-        Vec::new()
+        self.read_settings();
+        self.dirty = true;
+        effects
     }
 
-    /// What Settings shows, read again from the editor and the running UI.
-    pub(super) fn refresh_settings(&mut self) {
-        self.settings = self.editor.rows(&self.state.ui);
-        self.dirty = true;
+    /// What Settings shows, read again from the editor and the running app.
+    pub(super) fn read_settings(&mut self) {
+        let live = Live {
+            ui: self.state.ui,
+            artists: self
+                .screen
+                .remember()
+                .library
+                .artist_view
+                .unwrap_or_default(),
+        };
+        self.settings = self.editor.rows(&live);
     }
 }
 

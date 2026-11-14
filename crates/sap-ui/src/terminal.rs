@@ -353,6 +353,11 @@ impl<C: Console> TerminalSession<C> {
         Ok(())
     }
 
+    /// What's left on the screen when sap quits inline, from now on.
+    pub const fn set_inline_exit(&mut self, exit: InlineExit) {
+        self.options.inline_exit = exit;
+    }
+
     /// Puts the terminal back as it was. Inline, the player is cleared or kept as
     /// [`SessionOptions::inline_exit`] says.
     ///

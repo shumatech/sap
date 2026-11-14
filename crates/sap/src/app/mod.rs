@@ -41,7 +41,7 @@ use sap_ui::mouse::Mouse;
 use self::settings_editor::SettingsEditor;
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
 use sap_ui::screen::Screen;
-use sap_ui::terminal::DisplayMode;
+use sap_ui::terminal::{DisplayMode, InlineExit};
 use sap_ui::theme::{Icons, Theme};
 use sap_ui::toast::Toasts;
 use sap_ui::views::{LibraryView, PlaylistsView, SettingRow, SettingsView, SourcesView, tilde};
@@ -151,6 +151,8 @@ pub enum Effect {
     ///
     /// [`ArtworkCache::refresh_library`]: sap_ui::graphics::ArtworkCache::refresh_library
     RefreshArt,
+    /// From now on, what's left on the screen when sap quits inline (`ui.inline_exit`).
+    InlineExit(InlineExit),
     /// Quit.
     Quit,
 }
@@ -320,7 +322,7 @@ impl App {
             settings: Vec::new(),
             editor: SettingsEditor::new(config),
         };
-        app.refresh_settings();
+        app.read_settings();
         app
     }
 
@@ -626,8 +628,8 @@ impl App {
     /// Draws the screen, with artwork from `art`.
     pub fn render(&mut self, frame: &mut Frame<'_>, art: Option<&ArtPainter<'_>>) {
         if self.state.ui.mode == ManagerMode::Settings && !self.state.ui.inline {
-            // Their samples follow the running UI (`Ctrl-P`, say).
-            self.settings = self.editor.rows(&self.state.ui);
+            // Their samples follow the running app (`Ctrl-P`, `t`).
+            self.read_settings();
         }
         let ctx = view_ctx!(self, art);
         self.screen.render(frame, &ctx);

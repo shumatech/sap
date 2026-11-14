@@ -12,6 +12,10 @@ use sap_library::playlists::{PlaylistError, PlaylistStore, Undone};
 
 /// The playlists, as the app sees them.
 pub trait Playlists: PlaylistRead {
+    /// From now on: how saved playlists record paths, whether hidden copies play the preferred
+    /// one, and whether filter playlists match every copy.
+    fn set_options(&mut self, paths: PathStyle, upgrade: bool, all_copies: bool);
+
     /// Renames `playlist`'s file to `name`, in its folder, keeping its extension. Returns its
     /// new path, for the library to follow.
     ///
@@ -157,6 +161,10 @@ pub trait Playlists: PlaylistRead {
 }
 
 impl Playlists for PlaylistStore {
+    fn set_options(&mut self, paths: PathStyle, upgrade: bool, all_copies: bool) {
+        PlaylistStore::set_options(self, paths, upgrade, all_copies);
+    }
+
     fn rename(&self, playlist: PlaylistId, name: &str) -> Result<PathBuf, PlaylistError> {
         let path = self.file(playlist)?;
         PlaylistStore::rename(self, &path, name)

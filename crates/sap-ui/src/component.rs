@@ -9,7 +9,7 @@ use std::time::{Instant, SystemTime};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use sap_core::model::{PlaylistId, SourceId};
-use sap_core::ports::{LibraryRead, PlaylistRead};
+use sap_core::ports::{ArtistView, LibraryRead, PlaylistRead};
 use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
 
@@ -20,7 +20,7 @@ use crate::memory::ViewMemory;
 use crate::mouse::Mouse;
 use crate::theme::{Icons, Theme};
 use crate::toast::Toasts;
-use crate::views::SettingRow;
+use crate::views::{Enter, SettingRow};
 use crate::widgets::{Borders, PlayerLayout, ProgressStyle, TimeRight};
 
 /// What a component did with a key.
@@ -61,6 +61,15 @@ impl Scan {
 pub enum ViewCommand {
     /// The Library: filter by this (Sources' `⏎` on a source).
     Filter(String),
+    /// The Library: its settings changed in Settings.
+    LibraryOptions {
+        /// What `⏎` does.
+        enter: Enter,
+        /// Whether every copy of a duplicate track is shown.
+        all_copies: bool,
+        /// What the Artists pane lists, when it's set to that (`None` for `last`: as it is).
+        artists: Option<ArtistView>,
+    },
     /// The Library: edit this filter playlist's line (`e` in a playlist's preview).
     EditLine(LineEdit),
     /// The Library: the line being edited was saved over; the editing is done.

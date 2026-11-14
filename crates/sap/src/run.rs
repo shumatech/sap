@@ -19,7 +19,6 @@ use ratatui::layout::Size;
 use sap_audio::engine::{AudioEngine, EngineOptions};
 use sap_audio::output::{Backend, CpalOutput};
 use sap_core::model::{PlaylistKind, Track};
-use sap_core::playlist::PathStyle;
 use sap_core::ports::{ArtProvider, SystemClock};
 use sap_core::status::PlayState;
 use sap_library::art::{ArtResolver, ArtSettings};
@@ -29,8 +28,7 @@ use sap_library::{LibraryDb, LibraryService, ReadConn, TagReader};
 use sap_ui::graphics::{ArtPainter, ArtworkCache, ArtworkSetting, GraphicsCaps, ProbeOutcome};
 use sap_ui::graphics::{Artwork, CellWatch, probe, window_cell};
 use sap_ui::terminal::{
-    Crossterm, DisplayMode, InlineExit, ScreenHook, SessionOptions, TerminalSession,
-    install_panic_hook,
+    Crossterm, DisplayMode, ScreenHook, SessionOptions, TerminalSession, install_panic_hook,
 };
 use sap_ui::views::Places;
 
@@ -147,10 +145,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let options = SessionOptions {
         mouse: config.ui.mouse,
         keyboard_enhancement: caps.keyboard,
-        inline_exit: match config.ui.inline_exit {
-            config::InlineExit::Clear => InlineExit::Clear,
-            config::InlineExit::Keep => InlineExit::Keep,
-        },
+        inline_exit: config.ui.inline_exit.into(),
     };
     let mut session = TerminalSession::open(Crossterm::new(), app.display_mode(), options)
         .context("can't set up the terminal")?;
@@ -226,10 +221,7 @@ fn attach_terminal() -> anyhow::Result<()> {
 fn playlist_settings(config: &Config, dir: &std::path::Path) -> PlaylistSettings {
     PlaylistSettings {
         dir: dir.to_owned(),
-        paths: match config.playlists.paths {
-            config::PlaylistPaths::Relative => PathStyle::Relative,
-            config::PlaylistPaths::Absolute => PathStyle::Absolute,
-        },
+        paths: config.playlists.paths.into(),
         upgrade: config.playlists.upgrade,
         all_copies: config.library.duplicates == config::Duplicates::All,
     }
@@ -555,6 +547,7 @@ fn event_loop(
                 }
                 Effect::Redraw => session.force_redraw(),
                 Effect::RefreshArt => cache.refresh_library(),
+                Effect::InlineExit(exit) => session.set_inline_exit(exit),
                 Effect::Suspend => {
                     let _paused = input.pause();
                     session.suspend(cache)?;

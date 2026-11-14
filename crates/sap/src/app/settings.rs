@@ -5,11 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use sap_core::ports::ArtistView;
 use sap_ui::component::UiState;
 use sap_ui::keymap::{Keymap, LabelStyle, Preset};
 use sap_ui::theme::{IconSet, Icons, Theme, no_color};
-use sap_ui::views::{Enter, LibraryOptions, Places};
+use sap_ui::views::{LibraryOptions, Places};
 
 use crate::config::{self, Config};
 
@@ -80,16 +79,9 @@ impl Settings {
             ..UiState::default()
         };
         let library = LibraryOptions {
-            artists: match config.library.artists.fixed().unwrap_or_default() {
-                config::ArtistsView::Album => ArtistView::Album,
-                config::ArtistsView::Track => ArtistView::Track,
-            },
+            artists: config.library.artists.fixed().unwrap_or_default().into(),
             all_copies: config.library.duplicates == config::Duplicates::All,
-            enter: match config.library.enter {
-                config::Enter::Append => Enter::Append,
-                config::Enter::Replace => Enter::Replace,
-                config::Enter::Next => Enter::Next,
-            },
+            enter: config.library.enter.into(),
         };
         Self {
             keymap,

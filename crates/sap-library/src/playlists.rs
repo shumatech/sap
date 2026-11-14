@@ -190,6 +190,18 @@ impl PlaylistStore {
         &self.settings.dir
     }
 
+    /// From now on, how saved playlists record their tracks' paths, whether an entry that's a
+    /// hidden copy plays the preferred one, and whether a filter playlist's lines match every
+    /// copy (changed in Settings). What filter playlists matched is worked out again.
+    pub fn set_options(&mut self, paths: PathStyle, upgrade: bool, all_copies: bool) {
+        if all_copies != self.settings.all_copies {
+            self.matched.get_mut().clear();
+        }
+        self.settings.paths = paths;
+        self.settings.upgrade = upgrade;
+        self.settings.all_copies = all_copies;
+    }
+
     /// Saves `tracks` as a new playlist called `name` in the playlist directory, creating the
     /// directory if need be. Returns its path.
     ///

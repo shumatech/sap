@@ -23,6 +23,7 @@ mod library;
 mod media;
 mod playlists;
 mod session;
+mod settings;
 mod toasts;
 
 fn track(title: &str, seconds: u64) -> Track {

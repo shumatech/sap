@@ -166,6 +166,13 @@ impl IntentExecutor {
         self.playback.refresh_next(&state.queue, state.ui.repeat);
     }
 
+    /// With or without gapless playback from now on: the track after the current one is
+    /// loaded early, or no longer.
+    pub fn set_gapless(&mut self, gapless: bool, state: &AppState) {
+        self.playback.set_gapless(gapless);
+        self.playback.refresh_next(&state.queue, state.ui.repeat);
+    }
+
     /// Plays `entry` from its start.
     pub fn play(&mut self, entry: EntryId, state: &mut AppState) {
         self.playback.play(&mut state.queue, entry, false);

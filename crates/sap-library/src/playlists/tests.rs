@@ -1297,3 +1297,58 @@ fn the_listed_files_are_the_rows_files_without_reading_them() {
         "a gone file is still listed; a kind sap doesn't know isn't"
     );
 }
+
+#[test]
+fn options_set_later_change_what_plays_and_how_paths_are_written() {
+    let mut setup = Setup::new();
+    let (lossless, lossy) = (setup.file("flac/Dogs.flac"), setup.file("mp3/Dogs.mp3"));
+    let source = setup.source;
+    let best = setup.library.add(source, copy(&lossless, flac()));
+    let hidden = setup.library.add(source, copy(&lossy, mp3()));
+    let (_, id) = setup.playlist("Dogs.m3u8", &format!("{}\n", lossy.display()));
+    let (_, filters) = setup.playlist("Floyd.flt", "artist=floyd\n");
+    let mut store = setup.relative();
+    let played = |store: &PlaylistStore| {
+        store.tracks(id).unwrap().tracks[0]
+            .as_ref()
+            .unwrap()
+            .locator
+            .clone()
+    };
+    let matched = |store: &PlaylistStore| {
+        store
+            .tracks(filters)
+            .unwrap()
+            .tracks
+            .iter()
+            .map(|track| track.as_ref().unwrap().id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(played(&store), Locator::File(lossless.clone()));
+    assert_eq!(matched(&store), [Some(best)]);
+
+    store.set_options(PathStyle::Absolute, false, true);
+    assert_eq!(played(&store), Locator::File(lossy.clone()), "as written");
+    assert_eq!(
+        matched(&store),
+        [Some(best), Some(hidden)],
+        "matched again with every copy"
+    );
+    let saved = store
+        .save_new(
+            "Absolute",
+            &store
+                .tracks(id)
+                .unwrap()
+                .tracks
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+    let text = fs::read_to_string(saved).unwrap();
+    assert!(
+        text.lines().any(|line| line == lossy.to_str().unwrap()),
+        "{text}"
+    );
+}
