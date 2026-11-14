@@ -385,3 +385,59 @@ fn enter_on_a_choice_opens_the_chooser_which_tries_keeps_and_cancels() {
     );
     assert!(!view.choosing());
 }
+
+#[test]
+fn enter_on_a_duration_types_one_and_says_why_one_is_refused() {
+    let mut world = world();
+    world.settings[1] = SettingRow {
+        kind: SettingKind::Duration,
+        ..setting(
+            "playback.seek_small",
+            "Playback",
+            "Seek step",
+            "10s",
+            Applies::Now,
+            Sample::None,
+        )
+    };
+    let mut view = view();
+    act(&mut view, &world, &[Action::Down]);
+    assert_eq!(
+        view.handle(Action::NextValue, &world.ctx()),
+        Handled::Intent(Intent::Setting(SettingEdit::Next("playback.seek_small")))
+    );
+    assert_eq!(
+        view.handle(Action::Activate, &world.ctx()),
+        Handled::Consumed
+    );
+    assert_eq!(view.context(), KeyContext::Prompt);
+    let shown = draw(&mut view, &world, 80, 18);
+    assert!(shown.contains("Like 5s, 1m or 1m 30s"), "{shown}");
+
+    view.handle(Action::ClearLine, &world.ctx());
+    typed(&mut view, &world, "soon");
+    assert_eq!(view.handle(Action::Submit, &world.ctx()), Handled::Consumed);
+    let shown = draw(&mut view, &world, 80, 18);
+    assert!(shown.contains("Not a duration: "), "{shown}");
+    assert_eq!(view.context(), KeyContext::Prompt, "still open");
+
+    view.handle(Action::ClearLine, &world.ctx());
+    typed(&mut view, &world, "90s");
+    assert!(
+        !draw(&mut view, &world, 80, 18).contains("Not a duration"),
+        "gone once edited"
+    );
+    assert_eq!(
+        view.handle(Action::Submit, &world.ctx()),
+        Handled::Intent(Intent::Setting(SettingEdit::Set(
+            "playback.seek_small",
+            "1m 30s".to_owned()
+        ))),
+        "as the file spells it"
+    );
+    assert_eq!(view.context(), KeyContext::Settings);
+
+    view.handle(Action::Activate, &world.ctx());
+    assert_eq!(view.handle(Action::Back, &world.ctx()), Handled::Consumed);
+    assert_eq!(view.context(), KeyContext::Settings, "Esc closes it");
+}

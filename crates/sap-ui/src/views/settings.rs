@@ -42,8 +42,8 @@ use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::mouse::Mouse;
 use crate::theme::StyleKey;
 use crate::widgets::{
-    Borders, ListClick, ListRow, ListState, Pane, PaneFrame, ProgressBar, QuickFind, RichList,
-    RowContext, put_found,
+    Answer, Borders, ListClick, ListRow, ListState, Pane, PaneFrame, ProgressBar, PromptDialog,
+    QuickFind, RichList, RowContext, put_found,
 };
 
 /// Below this width the samples go and the footer is one row.
@@ -100,8 +100,10 @@ pub enum Sample {
 pub enum SettingKind {
     /// On or off: `⏎` flips it, as `→` and `←` do.
     Toggle,
-    /// One of a list: `→` and `←` step through it.
+    /// One of a list: `→` and `←` step through it, `⏎` opens the chooser.
     Choice,
+    /// A duration: `→` and `←` step along a ladder, `⏎` types one.
+    Duration,
     /// Not changed here (yet).
     Fixed,
 }
@@ -153,6 +155,8 @@ pub struct SettingsView {
     find: QuickFind,
     /// The chooser, while it's open.
     chooser: Option<Chooser>,
+    /// The prompt for a duration, and the setting's key, while it's open.
+    prompt: Option<(&'static str, PromptDialog)>,
 }
 
 impl SettingsView {
@@ -164,6 +168,34 @@ impl SettingsView {
             list: ListState::default(),
             find: QuickFind::new(),
             chooser: None,
+            prompt: None,
+        }
+    }
+
+    /// A key while the duration prompt is open: `⏎` takes a duration the config file would
+    /// (`1m 30s`) and closes, or says why it can't.
+    fn handle_prompt(&mut self, action: Action) -> Handled {
+        let Some((key, prompt)) = &mut self.prompt else {
+            return Handled::Ignored;
+        };
+        match prompt.handle(action) {
+            Answer::Open => Handled::Consumed,
+            Answer::No => {
+                self.prompt = None;
+                Handled::Consumed
+            }
+            Answer::Yes(text) => match humantime::parse_duration(text.trim()) {
+                Ok(duration) => {
+                    let key = *key;
+                    self.prompt = None;
+                    let value = humantime::format_duration(duration).to_string();
+                    Handled::Intent(Intent::Setting(SettingEdit::Set(key, value)))
+                }
+                Err(error) => {
+                    prompt.refuse(format!("Not a duration: {error}"));
+                    Handled::Consumed
+                }
+            },
         }
     }
 
@@ -489,7 +521,9 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 
 impl Component for SettingsView {
     fn context(&self) -> KeyContext {
-        if self.chooser.is_some() {
+        if let Some((_, prompt)) = &self.prompt {
+            prompt.context()
+        } else if self.chooser.is_some() {
             KeyContext::SettingsChooser
         } else if self.find.is_typing() {
             KeyContext::QuickFindInput
@@ -499,6 +533,9 @@ impl Component for SettingsView {
     }
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        if self.prompt.is_some() {
+            return self.handle_prompt(action);
+        }
         if let Some(chooser) = &mut self.chooser {
             return match chooser.handle(action) {
                 Some(outcome) => self.chosen(outcome),
@@ -510,10 +547,25 @@ impl Component for SettingsView {
         }
         if action == Action::Activate
             && let Some(setting) = self.selected(ctx)
-            && setting.kind == SettingKind::Choice
         {
-            self.chooser = Chooser::new(setting);
-            return Handled::Consumed;
+            match setting.kind {
+                SettingKind::Choice => {
+                    self.chooser = Chooser::new(setting);
+                    return Handled::Consumed;
+                }
+                SettingKind::Duration => {
+                    let prompt = PromptDialog::new(
+                        setting.label,
+                        "Duration",
+                        setting.value.clone(),
+                        "Like 5s, 1m or 1m 30s",
+                        "set",
+                    );
+                    self.prompt = Some((setting.key, prompt));
+                    return Handled::Consumed;
+                }
+                SettingKind::Toggle | SettingKind::Fixed => {}
+            }
         }
         let len = self.shown(ctx);
         match action {
@@ -553,6 +605,10 @@ impl Component for SettingsView {
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some((_, prompt)) = &mut self.prompt {
+            prompt.key(chord);
+            return Handled::Consumed;
+        }
         if !self.find.is_typing() {
             return Handled::Ignored;
         }
@@ -563,6 +619,9 @@ impl Component for SettingsView {
 
     /// A click selects the setting there, and the wheel moves the cursor.
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if self.prompt.is_some() {
+            return Handled::Consumed;
+        }
         if let Some(chooser) = &mut self.chooser {
             let outcome = chooser.mouse(mouse);
             return self.chosen(outcome);
@@ -635,6 +694,9 @@ impl Component for SettingsView {
         }
         if let Some(chooser) = &mut self.chooser {
             chooser.render(frame, area, ctx);
+        }
+        if let Some((_, prompt)) = &self.prompt {
+            prompt.render(frame, area, ctx);
         }
     }
 }

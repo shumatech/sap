@@ -459,3 +459,22 @@ fn the_chooser_shows_each_theme_and_keeps_or_puts_back() {
     harness.keys("u");
     assert_eq!(theme(&harness), "default");
 }
+
+#[test]
+fn the_seek_keys_move_by_the_steps_set_here() {
+    let mut harness = AppHarness::new();
+    harness.playing(vec![track("A", 600)], secs(60));
+    to(&mut harness, "playback.seek_small");
+    harness.keys("right");
+    to(&mut harness, "playback.seek_large");
+    harness.keys("enter ctrl-u 2 m enter");
+    harness.take_commands();
+    harness.keys("]");
+    assert_eq!(harness.take_commands(), [PlayerCommand::Seek(secs(75))]);
+    harness.keys("}");
+    assert_eq!(
+        harness.take_commands(),
+        [PlayerCommand::Seek(secs(195))],
+        "from 1:15"
+    );
+}

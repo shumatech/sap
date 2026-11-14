@@ -44,7 +44,12 @@ pub(crate) enum Choices {
     Fixed(&'static [&'static str]),
     /// The themes: the built-ins, then the themes directory's.
     Themes,
+    /// A duration, stepped along [`LADDER`], or typed.
+    Duration,
 }
+
+/// The seek steps `→` and `←` go through, in seconds.
+const LADDER: &[u64] = &[5, 10, 15, 30, 60, 120, 300];
 
 impl Edit {
     /// Whether it's an on/off.
@@ -272,12 +277,24 @@ pub(crate) const SETTINGS: &[Spec] = &[
         ON_OFF,
         |c, v| set_on(&mut c.playback.gapless, v),
     ),
-    spec("playback.seek_small", PLAYBACK, "Seek step", |c| {
-        duration(c.playback.seek_small)
-    }),
-    spec("playback.seek_large", PLAYBACK, "Long seek step", |c| {
-        duration(c.playback.seek_large)
-    }),
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::Duration,
+            set: |c, v| set_duration(&mut c.playback.seek_small, v),
+        }),
+        ..spec("playback.seek_small", PLAYBACK, "Seek step", |c| {
+            duration(c.playback.seek_small)
+        })
+    },
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::Duration,
+            set: |c, v| set_duration(&mut c.playback.seek_large, v),
+        }),
+        ..spec("playback.seek_large", PLAYBACK, "Long seek step", |c| {
+            duration(c.playback.seek_large)
+        })
+    },
     edit(
         applies(
             spec("playback.resume", PLAYBACK, "Resume at start", |c| {
@@ -426,7 +443,11 @@ impl SettingsEditor {
     /// `spec`'s values for the chooser: a choice's (a user theme saying where it's from); none
     /// for an on/off or a setting that doesn't change here.
     fn row_choices(&self, spec: &Spec) -> Vec<Choice> {
-        let Some(edit) = spec.edit.as_ref().filter(|edit| !edit.toggle()) else {
+        let Some(edit) = spec
+            .edit
+            .as_ref()
+            .filter(|edit| !edit.toggle() && !matches!(edit.choices, Choices::Duration))
+        else {
             return Vec::new();
         };
         let builtins: Vec<&str> = sap_ui::theme::builtin_names().collect();
@@ -446,6 +467,10 @@ impl SettingsEditor {
         match edit.choices {
             Choices::Fixed(choices) => choices.iter().map(|&choice| choice.to_owned()).collect(),
             Choices::Themes => self.themes.clone(),
+            Choices::Duration => LADDER
+                .iter()
+                .map(|&seconds| duration(Duration::from_secs(seconds)))
+                .collect(),
         }
     }
 
@@ -472,6 +497,10 @@ impl SettingsEditor {
                     kind: match &spec.edit {
                         None => SettingKind::Fixed,
                         Some(edit) if edit.toggle() => SettingKind::Toggle,
+                        Some(Edit {
+                            choices: Choices::Duration,
+                            ..
+                        }) => SettingKind::Duration,
                         Some(_) => SettingKind::Choice,
                     },
                     note: self.note(spec.key),
@@ -545,6 +574,7 @@ impl SettingsEditor {
             SettingEdit::Next(key) => (key, self.step(key, true)?, true),
             SettingEdit::Previous(key) => (key, self.step(key, false)?, true),
             SettingEdit::Reset(key) => (key, (find(key)?.value)(&Config::default()), true),
+            SettingEdit::Set(key, value) => (key, value, true),
             SettingEdit::Try(key, value) => (key, value, false),
         };
         let before = (find(key)?.value)(&self.config);
@@ -586,7 +616,11 @@ impl SettingsEditor {
     /// The value after (or before) `key`'s current one, wrapping.
     fn step(&self, key: &str, forward: bool) -> Option<String> {
         let spec = find(key)?;
-        let choices = self.choices(spec.edit.as_ref()?);
+        let edit = spec.edit.as_ref()?;
+        if matches!(edit.choices, Choices::Duration) {
+            return ladder_step(&(spec.value)(&self.config), forward);
+        }
+        let choices = self.choices(edit);
         let current = (spec.value)(&self.config);
         let len = choices.len();
         if choices.is_empty() {
@@ -660,6 +694,9 @@ impl App {
             "playback.gapless" => self
                 .executor
                 .set_gapless(config.playback.gapless, &self.state),
+            "playback.seek_small" | "playback.seek_large" => self
+                .executor
+                .set_seek_steps(config.playback.seek_small, config.playback.seek_large),
             "library.enter" | "library.duplicates" | "library.artists" => {
                 let library = &config.library;
                 self.screen.command(
@@ -827,6 +864,29 @@ fn text<T: Serialize>(value: &T) -> String {
 /// Sets `field` to the value the file spells `text`.
 fn set<T: DeserializeOwned>(field: &mut T, text: &str) -> bool {
     match toml::Value::String(text.to_owned()).try_into() {
+        Ok(value) => {
+            *field = value;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// The ladder's step after (or before) `current`, from a value between two to the next one; none
+/// past the ends.
+fn ladder_step(current: &str, forward: bool) -> Option<String> {
+    let now = humantime::parse_duration(current).ok()?.as_secs();
+    let next = if forward {
+        LADDER.iter().find(|&&step| step > now)
+    } else {
+        LADDER.iter().rev().find(|&&step| step < now)
+    };
+    next.map(|&seconds| duration(Duration::from_secs(seconds)))
+}
+
+/// Sets `field` to the duration `text` spells (`1m 30s`).
+fn set_duration(field: &mut Duration, text: &str) -> bool {
+    match humantime::parse_duration(text.trim()) {
         Ok(value) => {
             *field = value;
             true

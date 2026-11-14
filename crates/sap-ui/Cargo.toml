@@ -15,6 +15,7 @@ authors.workspace = true
 test-support = []
 
 [dependencies]
+humantime.workspace = true
 image.workspace = true
 lru.workspace = true
 nucleo-matcher.workspace = true

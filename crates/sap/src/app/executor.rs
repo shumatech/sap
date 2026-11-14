@@ -166,6 +166,12 @@ impl IntentExecutor {
         self.playback.refresh_next(&state.queue, state.ui.repeat);
     }
 
+    /// How far the seek keys move from now on (`playback.seek_small`, `seek_large`).
+    pub const fn set_seek_steps(&mut self, small: Duration, large: Duration) {
+        self.options.seek_small = small;
+        self.options.seek_large = large;
+    }
+
     /// With or without gapless playback from now on: the track after the current one is
     /// loaded early, or no longer.
     pub fn set_gapless(&mut self, gapless: bool, state: &AppState) {

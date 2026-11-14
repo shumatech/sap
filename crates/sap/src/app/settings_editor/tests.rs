@@ -103,10 +103,13 @@ fn choices_step_both_ways_and_wrap() {
     assert_eq!(row(&editor, key).value, "ascii", "back past dots, wrapping");
     assert_eq!(row(&editor, "ui.inline_help").kind, SettingKind::Toggle);
     assert_eq!(row(&editor, key).kind, SettingKind::Choice);
-    assert_eq!(row(&editor, "playback.seek_small").kind, SettingKind::Fixed);
+    assert_eq!(
+        row(&editor, "playback.seek_small").kind,
+        SettingKind::Duration
+    );
     assert_eq!(row(&editor, "playback.device").kind, SettingKind::Fixed);
     assert_eq!(
-        edited(&mut editor, SettingEdit::Next("playback.seek_small")),
+        edited(&mut editor, SettingEdit::Next("playback.device")),
         None,
         "not yet"
     );
@@ -171,4 +174,47 @@ fn the_history_keeps_the_last_fifty_changes() {
     }
     let undone = std::iter::from_fn(|| edited(&mut editor, SettingEdit::Undo)).count();
     assert_eq!(undone, HISTORY);
+}
+
+#[test]
+fn durations_step_along_the_ladder_from_between_two_and_stop_at_the_ends() {
+    let mut config = Config::default();
+    config.playback.seek_small = Duration::from_secs(12);
+    let mut editor = SettingsEditor::new(config, Look::default());
+    let key = "playback.seek_small";
+    let value = |editor: &SettingsEditor| row(editor, key).value;
+    edited(&mut editor, SettingEdit::Next(key));
+    assert_eq!(value(&editor), "15s", "from between two, to the next");
+    edited(&mut editor, SettingEdit::Previous(key));
+    edited(&mut editor, SettingEdit::Previous(key));
+    assert_eq!(value(&editor), "5s");
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Previous(key)),
+        None,
+        "the first"
+    );
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Set(key, "1m 30s".to_owned())),
+        Some(key)
+    );
+    assert_eq!(value(&editor), "1m 30s");
+    edited(&mut editor, SettingEdit::Next(key));
+    assert_eq!(value(&editor), "2m");
+    edited(&mut editor, SettingEdit::Next(key));
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Next(key)),
+        None,
+        "the last"
+    );
+    assert_eq!(value(&editor), "5m");
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Set(key, "soon".to_owned())),
+        None,
+        "not a duration"
+    );
+    // Each a change for `u`.
+    edited(&mut editor, SettingEdit::Undo);
+    edited(&mut editor, SettingEdit::Undo);
+    assert_eq!(value(&editor), "1m 30s");
+    assert_eq!(row(&editor, key).choices, Vec::new(), "no chooser");
 }

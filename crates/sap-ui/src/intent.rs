@@ -76,6 +76,8 @@ pub enum SettingEdit {
     Reset(&'static str),
     /// The last change made in Settings, undone (`u`).
     Undo,
+    /// This value, typed (a duration): a change like a step's.
+    Set(&'static str, String),
     /// This value, tried from the chooser: applied, but not a change of its own for `u`.
     Try(&'static str, String),
     /// The chooser's value kept (`⏎`): one change for `u`, from the value it had before it

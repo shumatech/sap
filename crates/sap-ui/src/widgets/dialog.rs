@@ -22,7 +22,7 @@ use ratatui::style::Style;
 use sap_core::text::{ellipsize_end, width};
 
 use super::overlay::{OverlayFrame, centered};
-use super::text_field::TextField;
+use super::text_field::{Edit, TextField};
 use crate::component::ViewCtx;
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::theme::StyleKey;
@@ -109,6 +109,8 @@ pub struct PromptDialog {
     hint: String,
     verb: String,
     field: TextField,
+    /// Why the text wasn't taken, shown in the hint's place until it's edited.
+    error: Option<String>,
 }
 
 impl PromptDialog {
@@ -128,7 +130,13 @@ impl PromptDialog {
             hint: hint.into(),
             verb: verb.into(),
             field: TextField::with_value(value),
+            error: None,
         }
+    }
+
+    /// Says why the text wasn't taken, in the hint's place, until it's edited.
+    pub fn refuse(&mut self, error: impl Into<String>) {
+        self.error = Some(error.into());
     }
 
     /// Its title.
@@ -155,7 +163,9 @@ impl PromptDialog {
             Action::Submit => Answer::Yes(self.field.value().to_owned()),
             Action::Back | Action::Cancel => Answer::No,
             _ => {
-                self.field.apply(action);
+                if self.field.apply(action) == Edit::Changed {
+                    self.error = None;
+                }
                 Answer::Open
             }
         }
@@ -163,7 +173,9 @@ impl PromptDialog {
 
     /// A key typed into the field.
     pub fn key(&mut self, chord: KeyChord) {
-        self.field.handle(chord);
+        if self.field.handle(chord) == Edit::Changed {
+            self.error = None;
+        }
     }
 
     /// Draws it centered over `area`, with the terminal cursor in the field.
@@ -180,7 +192,10 @@ impl PromptDialog {
             (String::new(), Style::new()),
             // The field is drawn over this row.
             (label.clone(), theme.style(StyleKey::FilterPromptFocused)),
-            (self.hint.clone(), theme.style(StyleKey::TextDim)),
+            match &self.error {
+                Some(error) => (error.clone(), theme.style(StyleKey::TextError)),
+                None => (self.hint.clone(), theme.style(StyleKey::TextDim)),
+            },
             (String::new(), Style::new()),
         ];
         let inner = render_box(frame, area, ctx, &self.title, &rows, &keys);

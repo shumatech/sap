@@ -3035,6 +3035,7 @@ dependencies = [
 name = "sap-ui"
 version = "0.1.0"
 dependencies = [
+ "humantime",
  "image",
  "insta",
  "lru",
