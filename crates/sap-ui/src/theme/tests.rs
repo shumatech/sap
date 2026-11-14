@@ -326,6 +326,7 @@ fn icon_sets() {
     }
     let nerd = Icons::new(IconSet::Nerd);
     assert_eq!(nerd.playing, "\u{f04b}");
+    assert_eq!(nerd.repeat, "\u{f0b6}", "arrows each way, as ⇄");
     assert_eq!(
         nerd.selected,
         Icons::UNICODE.selected,

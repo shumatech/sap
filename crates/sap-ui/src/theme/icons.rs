@@ -83,13 +83,13 @@ impl Icons {
         value_arrows: ("<", ">"),
     };
 
-    /// The Nerd Font set: Font Awesome play, pause, stop, repeat and refresh, with the Unicode
-    /// row marks.
+    /// The Nerd Font set: Font Awesome play, pause, stop and refresh, and arrows each way for
+    /// repeat, as the Unicode set's `⇄`, with the Unicode row marks.
     pub const NERD: Self = Self {
         playing: "\u{f04b}",
         paused: "\u{f04c}",
         stopped: "\u{f04d}",
-        repeat: "\u{f01e}",
+        repeat: "\u{f0b6}",
         scanning: "\u{f021}",
         ..Self::UNICODE
     };
