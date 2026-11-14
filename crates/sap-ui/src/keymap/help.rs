@@ -114,10 +114,16 @@ const PLAYLIST_PREVIEW: &[Spec] = &[
 
 const SETTINGS: &[Spec] = &[
     item(&[Action::PreviousValue, Action::NextValue], "change", 9),
+    item(&[Action::Activate], "choose", 8),
     item(&[Action::ResetSetting], "default", 6),
     item(&[Action::Undo], "undo", 7),
     item(&[Action::QuickFind], "find", 4),
     HELP,
+];
+
+const SETTINGS_CHOOSER: &[Spec] = &[
+    item(&[Action::Activate], "keep", 9),
+    item(&[Action::Back], "cancel", 8),
 ];
 
 const SOURCES: &[Spec] = &[
@@ -229,6 +235,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::PlaylistPreview => PLAYLIST_PREVIEW,
         KeyContext::Sources => SOURCES,
         KeyContext::Settings => SETTINGS,
+        KeyContext::SettingsChooser => SETTINGS_CHOOSER,
         KeyContext::Picker => PICKER,
         KeyContext::TextInput => TEXT_INPUT,
         KeyContext::Prompt => PROMPT,
@@ -287,6 +294,7 @@ impl KeyContext {
             Self::PlaylistPreview => "Playlist preview",
             Self::Sources => "Sources",
             Self::Settings => "Settings",
+            Self::SettingsChooser => "Choosing a value",
             Self::Picker => "File picker",
             Self::TextInput => "Text fields",
             Self::Filter => "Filter",

@@ -1,0 +1,40 @@
+---
+source: crates/sap-ui/src/views/settings/tests.rs
+expression: shown
+---
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Appearance                                               ┃│
+│┃▌ Theme              ‹ nord ›                             ┃│
+│┃  Icons                unicode                            ┃│
+│┃  Progress ba┏ Theme ━━━━━━━━━━━━━━━━━━━━━━━┓             ┃│
+│┃ Player      ┃ default                      ┃             ┃│
+│┃  Layout     ┃ mono                         ┃             ┃│
+│┃ Inline playe┃▌nord                         ┃             ┃│
+│┃  Start in   ┃ dusk    ~/.config/sap/themes ┃           ↻ ┃│
+│┃  Help bar   ┃                              ┃             ┃│
+│┃ Library     ┃    ⏎ keep      Esc cancel    ┃             ┃│
+│┃  ⏎ in the Li┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛             ┃│
+│┃  Prefer embedded art  off                              ↻ ┃│
+│┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
+│┃ What Theme does, as the config file says.                ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━ 1/8 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.bbbbbbbbbb...............................................a│
+│aaccccccccccccccccccccccccccccccccccccccccccccccccccccccccca│
+│a.......................aaaaaaa............................a│
+│a.............abbbbbbbaaaaaaaaaaaaaaaaaaaaaaaa.............a│
+│a.bbbbbb......a..............................a.............a│
+│a.............a..............................a.............a│
+│a.bbbbbbbbbbbbaacccccccccccccccccccccccccccc.a.............a│
+│a.............a.........dddddddddddddddddddd.a...........d.a│
+│a.............a..............................a.............a│
+│a.bbbbbbb.....a....dddddddddddddddddddddd....a.............a│
+│a.............aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.............a│
+│a.......................aaa..............................d.a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a..........................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: fg Black, bg Cyan
+d: dim

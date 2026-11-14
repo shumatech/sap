@@ -18,7 +18,7 @@ use sap_ui::component::{UiState, ViewCommand};
 use sap_ui::graphics::{Artwork, ImageProtocol};
 use sap_ui::intent::{ManagerMode, SettingEdit};
 use sap_ui::theme::{Icons, Theme};
-use sap_ui::views::{Applies, Sample, SettingKind, SettingRow};
+use sap_ui::views::{Applies, Choice, Sample, SettingKind, SettingRow};
 use sap_ui::widgets::PlayerLayout;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -53,11 +53,28 @@ impl Edit {
     }
 }
 
+/// What [`SettingsEditor::edit`] changed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Change {
+    /// The setting.
+    pub key: &'static str,
+    /// Its value before.
+    before: String,
+    /// Whether it went on the history.
+    recorded: bool,
+    /// The history's entry an undo took, to put back if the undo is taken back.
+    undone: Option<String>,
+    /// Whether the running app has still to follow it (a kept try already does).
+    pub apply: bool,
+}
+
 /// What Settings needs to know of the world outside the config.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Look {
     /// Where user themes are.
     pub themes_dir: PathBuf,
+    /// The themes directory as the chooser shows it, with `~`.
+    pub themes_label: String,
     /// Whether `NO_COLOR` holds the theme at `mono`.
     pub no_color: bool,
     /// What the command line overrides for this run.
@@ -406,6 +423,24 @@ impl SettingsEditor {
         }
     }
 
+    /// `spec`'s values for the chooser: a choice's (a user theme saying where it's from); none
+    /// for an on/off or a setting that doesn't change here.
+    fn row_choices(&self, spec: &Spec) -> Vec<Choice> {
+        let Some(edit) = spec.edit.as_ref().filter(|edit| !edit.toggle()) else {
+            return Vec::new();
+        };
+        let builtins: Vec<&str> = sap_ui::theme::builtin_names().collect();
+        self.choices(edit)
+            .into_iter()
+            .map(|value| Choice {
+                detail: (matches!(edit.choices, Choices::Themes)
+                    && !builtins.contains(&value.as_str()))
+                .then(|| self.look.themes_label.clone()),
+                value,
+            })
+            .collect()
+    }
+
     /// `edit`'s values.
     fn choices(&self, edit: &Edit) -> Vec<String> {
         match edit.choices {
@@ -440,6 +475,7 @@ impl SettingsEditor {
                         Some(_) => SettingKind::Choice,
                     },
                     note: self.note(spec.key),
+                    choices: self.row_choices(spec),
                     unsaved: value != (spec.value)(&self.loaded),
                     value,
                 }
@@ -476,27 +512,75 @@ impl SettingsEditor {
         self.loaded = self.config.clone();
     }
 
-    /// Makes `edit`, giving the key of the setting it changed; `None` if nothing changed.
-    pub(crate) fn edit(&mut self, edit: SettingEdit) -> Option<&'static str> {
-        let (key, value) = match edit {
+    /// Makes `edit`, saying what changed; `None` if nothing did.
+    pub(crate) fn edit(&mut self, edit: SettingEdit) -> Option<Change> {
+        let (key, value, record) = match edit {
             SettingEdit::Undo => {
                 let (key, value) = self.history.pop_back()?;
+                let before = (find(key)?.value)(&self.config);
                 self.set(key, &value);
-                return Some(key);
+                return Some(Change {
+                    key,
+                    before,
+                    recorded: false,
+                    undone: Some(value),
+                    apply: true,
+                });
             }
-            SettingEdit::Next(key) => (key, self.step(key, true)?),
-            SettingEdit::Previous(key) => (key, self.step(key, false)?),
-            SettingEdit::Reset(key) => (key, (find(key)?.value)(&Config::default())),
+            SettingEdit::Keep(key, from) => {
+                // Tried already: one change, from the value before the chooser.
+                let now = (find(key)?.value)(&self.config);
+                if now == from {
+                    return None;
+                }
+                self.record(key, from);
+                return Some(Change {
+                    key,
+                    before: now,
+                    recorded: true,
+                    undone: None,
+                    apply: false,
+                });
+            }
+            SettingEdit::Next(key) => (key, self.step(key, true)?, true),
+            SettingEdit::Previous(key) => (key, self.step(key, false)?, true),
+            SettingEdit::Reset(key) => (key, (find(key)?.value)(&Config::default()), true),
+            SettingEdit::Try(key, value) => (key, value, false),
         };
         let before = (find(key)?.value)(&self.config);
         if value == before || !self.set(key, &value) {
             return None;
         }
+        if record {
+            self.record(key, before.clone());
+        }
+        Some(Change {
+            key,
+            before,
+            recorded: record,
+            undone: None,
+            apply: true,
+        })
+    }
+
+    /// Takes `change` back: the value before it, and the history as it was. For a change that
+    /// can't be made (a theme that won't load).
+    pub(crate) fn revert(&mut self, change: &Change) {
+        self.set(change.key, &change.before);
+        if change.recorded {
+            self.history.pop_back();
+        }
+        if let Some(value) = &change.undone {
+            self.history.push_back((change.key, value.clone()));
+        }
+    }
+
+    /// Puts `key`'s value before a change on the history, for `u`.
+    fn record(&mut self, key: &'static str, before: String) {
         if self.history.len() == HISTORY {
             self.history.pop_front();
         }
         self.history.push_back((key, before));
-        Some(key)
     }
 
     /// The value after (or before) `key`'s current one, wrapping.
@@ -528,14 +612,17 @@ impl SettingsEditor {
 impl App {
     /// Makes a change asked for in Settings, applying it to the running app.
     pub(super) fn edit_setting(&mut self, edit: SettingEdit) -> Vec<Effect> {
-        let Some(key) = self.editor.edit(edit) else {
+        let Some(change) = self.editor.edit(edit) else {
             return Vec::new();
         };
+        let key = change.key;
         let config = self.editor.config();
         let ui = &mut self.state.ui;
         let mut effects = Vec::new();
         let mut failed = None;
-        match key {
+        // A kept try was followed as it was tried.
+        let apply = if change.apply { key } else { "" };
+        match apply {
             "ui.theme" => {
                 let look = self.editor.look();
                 let name = &config.ui.theme;
@@ -599,7 +686,7 @@ impl App {
         }
         if let Some(message) = failed {
             // Back as it was; the value isn't taken.
-            self.editor.edit(SettingEdit::Undo);
+            self.editor.revert(&change);
             tracing::warn!("{message}");
             self.state.toasts.error(message);
         } else if key == "ui.theme" {

@@ -35,7 +35,7 @@ expression: screen
 │                                                                                                    │
 │                                                                                                    │
 │                                                                                                    │
-│ ←→ change  r default  u undo  / find  ? help                                                       │
+│ ←→ change  ⏎ choose  r default  u undo  / find  ? help                                             │
 │aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..bbbbbbbbbbb..cccccccccccc..............................│
 │dccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d.cccccccccc.......................................................................................d│
@@ -69,7 +69,7 @@ expression: screen
 │....................................................................................................│
 │....................................................................................................│
 │....................................................................................................│
-│.cc.bbbbbb..c.bbbbbbb..c.bbbb..c.bbbb..c.bbbb.......................................................│
+│.cc.bbbbbb..c.bbbbbb..c.bbbbbbb..c.bbbb..c.bbbb..c.bbbb.............................................│
 a: bold
 b: dim
 c: fg Cyan, bold

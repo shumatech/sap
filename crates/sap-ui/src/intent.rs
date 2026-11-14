@@ -66,7 +66,7 @@ impl ManagerMode {
 }
 
 /// A change asked for in Settings mode, to the setting with the key given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SettingEdit {
     /// Its next value (`→`, and `⏎` on an on/off).
     Next(&'static str),
@@ -76,6 +76,11 @@ pub enum SettingEdit {
     Reset(&'static str),
     /// The last change made in Settings, undone (`u`).
     Undo,
+    /// This value, tried from the chooser: applied, but not a change of its own for `u`.
+    Try(&'static str, String),
+    /// The chooser's value kept (`⏎`): one change for `u`, from the value it had before it
+    /// opened, given here.
+    Keep(&'static str, String),
 }
 
 /// Playback controls (DESIGN.md §3.3).

@@ -22,6 +22,7 @@
 //! knows only what to show. A group's name is drawn above its first setting, as part of that row
 //! ([`ListRow::heading`]), so the cursor never lands on it.
 
+mod chooser;
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +35,7 @@ use ratatui::widgets::Widget as _;
 use sap_core::text::{ellipsize_end, width};
 use unicode_segmentation::UnicodeSegmentation as _;
 
+use self::chooser::Chooser;
 use crate::component::{Component, Handled, ViewCtx};
 use crate::intent::{Intent, SettingEdit};
 use crate::keymap::{Action, KeyChord, KeyContext};
@@ -104,6 +106,15 @@ pub enum SettingKind {
     Fixed,
 }
 
+/// One of a setting's values, for the chooser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// The value, as the config file spells it.
+    pub value: String,
+    /// Where it comes from, when that's worth saying (a user theme's directory).
+    pub detail: Option<String>,
+}
+
 /// One setting, as the app gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingRow {
@@ -129,6 +140,8 @@ pub struct SettingRow {
     pub unsaved: bool,
     /// What holds it for this run (`--theme dusk this run`), shown in the sample's place.
     pub note: Option<String>,
+    /// Its values, for the chooser (`⏎` on a choice); none for the rest.
+    pub choices: Vec<Choice>,
 }
 
 /// The Settings view.
@@ -138,6 +151,8 @@ pub struct SettingsView {
     file: String,
     list: ListState,
     find: QuickFind,
+    /// The chooser, while it's open.
+    chooser: Option<Chooser>,
 }
 
 impl SettingsView {
@@ -148,7 +163,22 @@ impl SettingsView {
             file,
             list: ListState::default(),
             find: QuickFind::new(),
+            chooser: None,
         }
+    }
+
+    /// Whether the chooser is open.
+    #[must_use]
+    pub const fn choosing(&self) -> bool {
+        self.chooser.is_some()
+    }
+
+    /// What the chooser did: its intent, and closed if it's done.
+    fn chosen(&mut self, outcome: chooser::Outcome) -> Handled {
+        if outcome.close {
+            self.chooser = None;
+        }
+        outcome.intent.map_or(Handled::Consumed, Handled::Intent)
     }
 
     /// The key of the setting under the cursor.
@@ -459,7 +489,9 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 
 impl Component for SettingsView {
     fn context(&self) -> KeyContext {
-        if self.find.is_typing() {
+        if self.chooser.is_some() {
+            KeyContext::SettingsChooser
+        } else if self.find.is_typing() {
             KeyContext::QuickFindInput
         } else {
             KeyContext::Settings
@@ -467,8 +499,21 @@ impl Component for SettingsView {
     }
 
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some(chooser) = &mut self.chooser {
+            return match chooser.handle(action) {
+                Some(outcome) => self.chosen(outcome),
+                None => Handled::Ignored,
+            };
+        }
         if self.find.is_typing() {
             return self.handle_find(action, ctx);
+        }
+        if action == Action::Activate
+            && let Some(setting) = self.selected(ctx)
+            && setting.kind == SettingKind::Choice
+        {
+            self.chooser = Chooser::new(setting);
+            return Handled::Consumed;
         }
         let len = self.shown(ctx);
         match action {
@@ -518,6 +563,10 @@ impl Component for SettingsView {
 
     /// A click selects the setting there, and the wheel moves the cursor.
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some(chooser) = &mut self.chooser {
+            let outcome = chooser.mouse(mouse);
+            return self.chosen(outcome);
+        }
         if self.find.is_typing() && self.list.contains(mouse.at) {
             self.find.keep();
         }
@@ -583,6 +632,9 @@ impl Component for SettingsView {
                 ..inner
             };
             self.render_footer(frame, footer_area, narrow, ctx);
+        }
+        if let Some(chooser) = &mut self.chooser {
+            chooser.render(frame, area, ctx);
         }
     }
 }

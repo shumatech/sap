@@ -418,3 +418,44 @@ fn artwork_mouse_and_media_keys_go_to_the_terminal_and_the_desktop() {
         [Effect::MediaControls(false), Effect::MediaControls(true)]
     );
 }
+
+#[test]
+fn the_chooser_shows_each_theme_and_keeps_or_puts_back() {
+    let themes = tempfile::tempdir().unwrap();
+    fs::write(themes.path().join("broken.toml"), "[palette\n").unwrap();
+    let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
+        themes.path().clone_into(&mut settings.themes_dir);
+    });
+    to(&mut harness, "ui.theme");
+    let choices = row(&harness, "ui.theme").choices;
+    assert_eq!(choices.len(), 7, "six built-ins and the directory's");
+    assert_eq!(choices[6].value, "broken");
+    assert!(choices[6].detail.is_some() && choices[0].detail.is_none());
+
+    harness.keys("enter down");
+    assert_eq!(theme(&harness), "mono", "tried");
+    harness.keys("down");
+    assert_eq!(theme(&harness), "catppuccin-mocha");
+    harness.keys("esc");
+    assert_eq!(theme(&harness), "default", "put back");
+    assert_eq!(row(&harness, "ui.theme").value, "default");
+    assert!(!row(&harness, "ui.theme").unsaved);
+
+    // Through two to the third, kept: one change for `u`.
+    harness.keys("enter down down down enter");
+    assert_eq!(theme(&harness), "gruvbox-dark");
+    assert!(row(&harness, "ui.theme").unsaved);
+    harness.keys("u");
+    assert_eq!(theme(&harness), "default", "the whole visit undone");
+    harness.keys("u");
+    assert_eq!(theme(&harness), "default");
+
+    // A broken one is said, and the screen stays on the last that loaded.
+    harness.keys("enter up");
+    assert_eq!(theme(&harness), "default");
+    assert!(harness.toast().is_some_and(|(_, error)| error));
+    harness.keys("up enter");
+    assert_eq!(theme(&harness), "solarized-light");
+    harness.keys("u");
+    assert_eq!(theme(&harness), "default");
+}

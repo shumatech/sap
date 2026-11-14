@@ -276,6 +276,8 @@ named! {
         Sources = "sources",
         /// Settings mode.
         Settings = "settings",
+        /// Settings' chooser of a setting's value.
+        SettingsChooser = "settings.chooser",
         /// The file picker.
         Picker = "picker",
         /// Any text field: printable keys go to the field.
@@ -323,6 +325,7 @@ impl KeyContext {
             | Self::PlaylistPreview
             | Self::Sources
             | Self::Settings
+            | Self::SettingsChooser
             | Self::Picker
             | Self::Errors => Self::List,
             Self::LibraryArtists | Self::LibraryAlbums | Self::LibraryTracks => Self::Library,

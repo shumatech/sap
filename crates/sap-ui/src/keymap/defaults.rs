@@ -380,7 +380,7 @@ pub(super) const DEFAULTS: &[Default] = &[
         C::Settings,
         A::Activate,
         &[k(Enter)],
-        "Flip an on/off setting",
+        "Flip an on/off setting, or choose a value from a list",
     ),
     b(
         C::Settings,
@@ -389,6 +389,12 @@ pub(super) const DEFAULTS: &[Default] = &[
         "Back to the default",
     ),
     b(C::Settings, A::Undo, &[c('u')], "Undo the last change"),
+    b(
+        C::SettingsChooser,
+        A::Activate,
+        &[k(Enter)],
+        "Keep this value",
+    ),
     // §3.11
     b(C::Picker, A::Activate, &[k(Enter)], "Select and return"),
     b(C::Picker, A::EnterDir, &[k(Right)], "Into the directory"),

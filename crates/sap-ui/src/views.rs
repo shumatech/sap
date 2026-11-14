@@ -21,5 +21,5 @@ pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use picker::{FilePickerView, PickerOutcome, Places, tilde};
 pub use playlists::PlaylistsView;
 pub use queue::{QueueStyle, QueueView};
-pub use settings::{Applies, Sample, SettingKind, SettingRow, SettingsView};
+pub use settings::{Applies, Choice, Sample, SettingKind, SettingRow, SettingsView};
 pub use sources::SourcesView;

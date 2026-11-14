@@ -3,6 +3,11 @@
 
 use super::*;
 
+/// Makes `edit`, giving the key it changed.
+fn edited(editor: &mut SettingsEditor, edit: SettingEdit) -> Option<&'static str> {
+    editor.edit(edit).map(|change| change.key)
+}
+
 fn live() -> Live {
     Live {
         ui: UiState::default(),
@@ -89,23 +94,26 @@ fn choices_step_both_ways_and_wrap() {
     let key = "ui.progress_style";
     let mut seen = Vec::new();
     for _ in 0..5 {
-        assert_eq!(editor.edit(SettingEdit::Next(key)), Some(key));
+        assert_eq!(edited(&mut editor, SettingEdit::Next(key)), Some(key));
         seen.push(row(&editor, key).value);
     }
     assert_eq!(seen, ["line", "blocks", "ascii", "dots", "line"]);
-    editor.edit(SettingEdit::Previous(key));
-    editor.edit(SettingEdit::Previous(key));
+    edited(&mut editor, SettingEdit::Previous(key));
+    edited(&mut editor, SettingEdit::Previous(key));
     assert_eq!(row(&editor, key).value, "ascii", "back past dots, wrapping");
     assert_eq!(row(&editor, "ui.inline_help").kind, SettingKind::Toggle);
     assert_eq!(row(&editor, key).kind, SettingKind::Choice);
     assert_eq!(row(&editor, "playback.seek_small").kind, SettingKind::Fixed);
     assert_eq!(row(&editor, "playback.device").kind, SettingKind::Fixed);
     assert_eq!(
-        editor.edit(SettingEdit::Next("playback.seek_small")),
+        edited(&mut editor, SettingEdit::Next("playback.seek_small")),
         None,
         "not yet"
     );
-    assert_eq!(editor.edit(SettingEdit::Next("ui.nonexistent")), None);
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Next("ui.nonexistent")),
+        None
+    );
 }
 
 #[test]
@@ -119,29 +127,29 @@ fn changes_are_held_until_back_to_the_files_value_and_undone_in_order() {
             .map(|row| row.key)
             .collect::<Vec<_>>()
     };
-    editor.edit(SettingEdit::Next("ui.borders"));
-    editor.edit(SettingEdit::Next("player.time_right"));
-    editor.edit(SettingEdit::Next("ui.inline_help"));
+    edited(&mut editor, SettingEdit::Next("ui.borders"));
+    edited(&mut editor, SettingEdit::Next("player.time_right"));
+    edited(&mut editor, SettingEdit::Next("ui.inline_help"));
     assert_eq!(
         unsaved(&editor),
         ["ui.borders", "player.time_right", "ui.inline_help"]
     );
     // Back to the file's value: nothing to write for it.
-    editor.edit(SettingEdit::Next("ui.inline_help"));
+    edited(&mut editor, SettingEdit::Next("ui.inline_help"));
     assert_eq!(unsaved(&editor), ["ui.borders", "player.time_right"]);
     assert_eq!(
-        editor.edit(SettingEdit::Reset("ui.borders")),
+        edited(&mut editor, SettingEdit::Reset("ui.borders")),
         Some("ui.borders")
     );
     assert_eq!(unsaved(&editor), ["player.time_right"]);
     assert_eq!(
-        editor.edit(SettingEdit::Reset("ui.borders")),
+        edited(&mut editor, SettingEdit::Reset("ui.borders")),
         None,
         "already the default"
     );
 
     // Undone newest first: the reset, the second flip, the first, time, borders.
-    let undone: Vec<_> = std::iter::from_fn(|| editor.edit(SettingEdit::Undo)).collect();
+    let undone: Vec<_> = std::iter::from_fn(|| edited(&mut editor, SettingEdit::Undo)).collect();
     assert_eq!(
         undone,
         [
@@ -159,8 +167,8 @@ fn changes_are_held_until_back_to_the_files_value_and_undone_in_order() {
 fn the_history_keeps_the_last_fifty_changes() {
     let mut editor = SettingsEditor::new(Config::default(), Look::default());
     for _ in 0..60 {
-        editor.edit(SettingEdit::Next("ui.progress_style"));
+        edited(&mut editor, SettingEdit::Next("ui.progress_style"));
     }
-    let undone = std::iter::from_fn(|| editor.edit(SettingEdit::Undo)).count();
+    let undone = std::iter::from_fn(|| edited(&mut editor, SettingEdit::Undo)).count();
     assert_eq!(undone, HISTORY);
 }

@@ -36,6 +36,7 @@ fn setting(
         },
         unsaved: false,
         note: None,
+        choices: Vec::new(),
     }
 }
 
@@ -311,4 +312,76 @@ fn edit_keys_ask_for_changes_to_the_setting_under_the_cursor() {
         start.ends_with("● ┃│"),
         "a held change waiting for the next start shows as held: {start}"
     );
+}
+
+#[test]
+fn enter_on_a_choice_opens_the_chooser_which_tries_keeps_and_cancels() {
+    let mut world = world();
+    world.settings[0].choices = ["default", "mono", "nord", "dusk"]
+        .iter()
+        .map(|&value| Choice {
+            value: value.to_owned(),
+            detail: (value == "dusk").then(|| "~/.config/sap/themes".to_owned()),
+        })
+        .collect();
+    let mut view = view();
+    let press = |view: &mut SettingsView, world: &World, action| view.handle(action, &world.ctx());
+    let edit = |edit| Handled::Intent(Intent::Setting(edit));
+    assert_eq!(
+        press(&mut view, &world, Action::Activate),
+        Handled::Consumed
+    );
+    assert!(view.choosing());
+    assert_eq!(view.context(), KeyContext::SettingsChooser);
+    let shown = draw(&mut view, &world, 60, 16);
+    insta::assert_snapshot!(shown);
+
+    // The cursor starts on the value, `nord`; each move tries the value it reaches.
+    assert_eq!(
+        press(&mut view, &world, Action::Down),
+        edit(SettingEdit::Try("ui.theme", "dusk".to_owned()))
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::Down),
+        edit(SettingEdit::Try("ui.theme", "default".to_owned())),
+        "wrapping"
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::Back),
+        edit(SettingEdit::Try("ui.theme", "nord".to_owned())),
+        "Esc puts the value from before back"
+    );
+    assert!(!view.choosing());
+
+    press(&mut view, &world, Action::Activate);
+    press(&mut view, &world, Action::Up);
+    assert_eq!(
+        press(&mut view, &world, Action::Activate),
+        edit(SettingEdit::Keep("ui.theme", "nord".to_owned())),
+        "kept, as one change from the value before"
+    );
+    assert!(!view.choosing());
+    assert_eq!(
+        press(&mut view, &world, Action::PlayPause),
+        Handled::Ignored,
+        "global keys pass"
+    );
+
+    // An on/off has no chooser: `⏎` flips it.
+    act(
+        &mut view,
+        &world,
+        &[
+            Action::Down,
+            Action::Down,
+            Action::Down,
+            Action::Down,
+            Action::Down,
+        ],
+    );
+    assert_eq!(
+        press(&mut view, &world, Action::Activate),
+        edit(SettingEdit::Next("ui.inline_help"))
+    );
+    assert!(!view.choosing());
 }

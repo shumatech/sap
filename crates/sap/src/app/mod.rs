@@ -297,6 +297,7 @@ impl App {
         } else {
             tilde(&config_file, &places.home)
         };
+        let themes_label = tilde(&themes_dir, &places.home);
         let mut app = Self {
             state: AppState {
                 status,
@@ -344,6 +345,7 @@ impl App {
                 config,
                 Look {
                     themes_dir,
+                    themes_label,
                     no_color,
                     overrides,
                 },
