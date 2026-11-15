@@ -20,6 +20,7 @@ error  = "red"
 "tab.active"           = { fg = "accent", bold = true }
 "tab.inactive"         = { dim = true }
 "tab.status"           = { dim = true }
+"bar"                  = {}
 "border"               = { dim = true }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { bold = true }
@@ -33,6 +34,7 @@ error  = "red"
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { dim = true }
 "filter.prompt.focused" = { fg = "accent", bold = true }
+"player.panel"         = {}
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { bold = true }
 "player.album"         = {}

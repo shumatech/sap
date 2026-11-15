@@ -1123,3 +1123,142 @@ fn a_theme_with_a_background_has_it_under_everything() {
         assert_eq!(bare, 0, "inline {inline}, help hidden {hide_help}");
     }
 }
+
+/// A world playing a track with every field the expanded player shows, in `theme`.
+fn playing_every_field(theme: &str) -> World {
+    use sap_core::model::{AudioProperties, Codec, Locator, Track};
+    use sap_core::queue::QueueOp;
+    let mut world = World::new();
+    world.theme = crate::theme::Theme::builtin(theme).unwrap();
+    let mut track = Track::untagged(
+        Locator::File("/music/Rush/Moving Pictures/01 Tom Sawyer.flac".into()),
+        AudioProperties::new(Codec::Flac),
+    );
+    track.title = Some("Tom Sawyer".into());
+    track.artist = Some("Rush".into());
+    track.album = Some("Moving Pictures".into());
+    track.year = Some(1981);
+    track.track_no = Some(1);
+    track.genre = Some("Progressive Rock".into());
+    world.queue.apply(QueueOp::Append(vec![Arc::new(track)]));
+    world.play(0, Duration::from_secs(62));
+    world
+}
+
+/// The rows of `buffer` whose every cell has the background `bg`.
+fn rows_on(buffer: &ratatui::buffer::Buffer, bg: ratatui::style::Color) -> Vec<u16> {
+    let area = buffer.area;
+    (area.top()..area.bottom())
+        .filter(|&y| (area.left()..area.right()).all(|x| buffer[(x, y)].bg == bg))
+        .collect()
+}
+
+/// A screen [`full_screen_lays_the_bars_and_the_player_on_their_own_backgrounds`] draws.
+struct Backgrounds {
+    layout: PlayerLayout,
+    size: (u16, u16),
+    playing: bool,
+    toast: bool,
+    /// The rows on `bar`'s background.
+    bars: Vec<u16>,
+    /// The rows on `player.panel`'s.
+    player: std::ops::Range<u16>,
+}
+
+#[test]
+fn full_screen_lays_the_bars_and_the_player_on_their_own_backgrounds() {
+    let mut world = playing_every_field("catppuccin-mocha");
+    let bg = |world: &World, key| world.theme.style(key).bg.unwrap();
+    let (bar, panel) = (bg(&world, StyleKey::Bar), bg(&world, StyleKey::PlayerPanel));
+    let case = |layout, size, playing, toast, bars: &[u16], player| Backgrounds {
+        layout,
+        size,
+        playing,
+        toast,
+        bars: bars.to_vec(),
+        player,
+    };
+    let cases = [
+        case(
+            PlayerLayout::Expanded,
+            (100, 30),
+            true,
+            false,
+            &[0, 29],
+            21..29,
+        ),
+        case(
+            PlayerLayout::Expanded,
+            (100, 30),
+            true,
+            true,
+            &[0, 29],
+            21..29,
+        ),
+        case(
+            PlayerLayout::Compact,
+            (100, 30),
+            false,
+            false,
+            &[0, 29],
+            25..29,
+        ),
+        // Too short for the manager: the player over the help bar, a toast in its row.
+        case(PlayerLayout::Compact, (100, 8), true, true, &[7], 3..7),
+        // Too narrow for the help bar too: a toast on the player's details line.
+        case(PlayerLayout::Compact, (25, 5), true, true, &[], 1..5),
+    ];
+    for expected in cases {
+        let Backgrounds {
+            layout,
+            size: (width, height),
+            playing,
+            toast,
+            ..
+        } = expected;
+        let case = format!("{layout:?} {width}x{height}, playing {playing}, toast {toast}");
+        world.ui.layout = layout;
+        world.status.state = if playing {
+            sap_core::status::PlayState::Playing
+        } else {
+            sap_core::status::PlayState::Stopped
+        };
+        world.status.entry = playing.then(|| world.queue.entries()[0].id);
+        world.toasts = crate::toast::Toasts::default();
+        if toast {
+            world
+                .toasts
+                .error("Couldn't play Black Dog — skipped (unsupported codec)");
+        }
+        let terminal = draw(&mut Screen::new(), &world, width, height);
+        let buffer = terminal.backend().buffer();
+        if toast {
+            let shown: String = buffer
+                .content()
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect();
+            assert!(shown.contains("Couldn't"), "{case}: the toast shows");
+        }
+        assert_eq!(rows_on(buffer, bar), expected.bars, "{case}: the bars");
+        assert_eq!(
+            rows_on(buffer, panel),
+            expected.player.collect::<Vec<_>>(),
+            "{case}: the player"
+        );
+    }
+}
+
+#[test]
+fn inline_keeps_the_player_and_help_bar_on_the_text_background() {
+    let mut world = playing_every_field("catppuccin-latte");
+    world.ui.inline = true;
+    world.ui.layout = PlayerLayout::Expanded;
+    world.toasts.info("Volume 85%");
+    let text = world.theme.style(StyleKey::Text).bg.unwrap();
+    let terminal = draw(&mut Screen::new(), &world, 100, 9);
+    assert_eq!(
+        rows_on(terminal.backend().buffer(), text),
+        (0..9).collect::<Vec<_>>()
+    );
+}

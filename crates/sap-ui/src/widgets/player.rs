@@ -162,8 +162,15 @@ impl<'a> PlayerPanel<'a> {
         self
     }
 
+    /// A style to draw with. `text`'s background is left out: the player's rows already have
+    /// theirs (`player.panel` in full screen), and the field values mustn't cover it.
     fn style(&self, key: StyleKey) -> Style {
-        self.theme.style(key)
+        let style = self.theme.style(key);
+        if key == StyleKey::Text {
+            Style { bg: None, ..style }
+        } else {
+            style
+        }
     }
 
     /// The artwork column's width, if it's shown.

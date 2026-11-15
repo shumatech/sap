@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Scott Shumate
 # SPDX-License-Identifier: MIT
 
-# The palette is gruvbox dark (https://github.com/morhetz/gruvbox): bg, fg, yellow, gray,
-# bg1, orange and red.
+# The palette is gruvbox dark (https://github.com/morhetz/gruvbox): bg, fg, yellow, gray, bg1,
+# bg0_h, orange and red.
 name = "gruvbox-dark"
 
 [palette]
@@ -11,6 +11,7 @@ fg      = "#ebdbb2"
 accent  = "#fabd2f"
 dim     = "#928374"
 surface = "#3c3836"
+panel   = "#1d2021"
 warn    = "#fe8019"
 error   = "#fb4934"
 
@@ -21,6 +22,7 @@ error   = "#fb4934"
 "tab.active"           = { fg = "accent", bold = true }
 "tab.inactive"         = { fg = "dim" }
 "tab.status"           = { fg = "dim" }
+"bar"                  = { bg = "surface" }
 "border"               = { fg = "dim" }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { fg = "fg", bold = true }
@@ -34,6 +36,7 @@ error   = "#fb4934"
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { fg = "dim" }
 "filter.prompt.focused" = { fg = "accent", bold = true }
+"player.panel"         = { bg = "panel" }
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { fg = "fg", bold = true }
 "player.album"         = { fg = "fg" }
@@ -45,8 +48,8 @@ error   = "#fb4934"
 "progress.knob.paused" = { fg = "warn", bold = true }
 "help.key"             = { fg = "accent", bold = true }
 "help.text"            = { fg = "dim" }
-"toast"                = { fg = "fg", bg = "surface" }
-"toast.error"          = { fg = "error", bg = "surface" }
+"toast"                = { fg = "accent" }
+"toast.error"          = { fg = "error" }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { fg = "fg", bold = true }
 "settings.group"       = { fg = "accent", bold = true }

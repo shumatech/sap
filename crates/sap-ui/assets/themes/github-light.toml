@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 # The palette is GitHub Light, from Primer (https://primer.style/primitives): canvas.default,
-# fg.default, accent.fg, fg.muted, neutral.muted, attention.fg and danger.fg.
+# fg.default, accent.fg, fg.muted, neutral.muted, canvas.subtle, attention.fg and danger.fg.
 name = "github-light"
 
 [palette]
@@ -11,6 +11,7 @@ fg      = "#1f2328"
 accent  = "#0969da"
 dim     = "#656d76"
 surface = "#eaeef2"
+panel   = "#f6f8fa"
 warn    = "#9a6700"
 error   = "#d1242f"
 
@@ -21,6 +22,7 @@ error   = "#d1242f"
 "tab.active"           = { fg = "accent", bold = true }
 "tab.inactive"         = { fg = "dim" }
 "tab.status"           = { fg = "dim" }
+"bar"                  = { bg = "surface" }
 "border"               = { fg = "dim" }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { fg = "fg", bold = true }
@@ -34,6 +36,7 @@ error   = "#d1242f"
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { fg = "dim" }
 "filter.prompt.focused" = { fg = "accent", bold = true }
+"player.panel"         = { bg = "panel" }
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { fg = "fg", bold = true }
 "player.album"         = { fg = "fg" }
@@ -45,8 +48,8 @@ error   = "#d1242f"
 "progress.knob.paused" = { fg = "warn", bold = true }
 "help.key"             = { fg = "accent", bold = true }
 "help.text"            = { fg = "dim" }
-"toast"                = { fg = "fg", bg = "surface" }
-"toast.error"          = { fg = "error", bg = "surface" }
+"toast"                = { fg = "accent" }
+"toast.error"          = { fg = "error" }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { fg = "fg", bold = true }
 "settings.group"       = { fg = "accent", bold = true }

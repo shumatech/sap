@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Scott Shumate
 # SPDX-License-Identifier: MIT
 
-# The palette is Tokyo Night (https://github.com/folke/tokyonight.nvim), night: bg, fg,
-# blue, dark5 (for readable dim text), bg_highlight, yellow and red.
+# The palette is Tokyo Night (https://github.com/folke/tokyonight.nvim), night: bg, fg, blue, dark5
+# (for readable dim text), bg_highlight, bg_dark, yellow and red.
 name = "tokyo-night"
 
 [palette]
@@ -11,6 +11,7 @@ fg      = "#c0caf5"
 accent  = "#7aa2f7"
 dim     = "#737aa2"
 surface = "#292e42"
+panel   = "#16161e"
 warn    = "#e0af68"
 error   = "#f7768e"
 
@@ -21,6 +22,7 @@ error   = "#f7768e"
 "tab.active"           = { fg = "accent", bold = true }
 "tab.inactive"         = { fg = "dim" }
 "tab.status"           = { fg = "dim" }
+"bar"                  = { bg = "surface" }
 "border"               = { fg = "dim" }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { fg = "fg", bold = true }
@@ -34,6 +36,7 @@ error   = "#f7768e"
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { fg = "dim" }
 "filter.prompt.focused" = { fg = "accent", bold = true }
+"player.panel"         = { bg = "panel" }
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { fg = "fg", bold = true }
 "player.album"         = { fg = "fg" }
@@ -45,8 +48,8 @@ error   = "#f7768e"
 "progress.knob.paused" = { fg = "warn", bold = true }
 "help.key"             = { fg = "accent", bold = true }
 "help.text"            = { fg = "dim" }
-"toast"                = { fg = "fg", bg = "surface" }
-"toast.error"          = { fg = "error", bg = "surface" }
+"toast"                = { fg = "accent" }
+"toast.error"          = { fg = "error" }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { fg = "fg", bold = true }
 "settings.group"       = { fg = "accent", bold = true }

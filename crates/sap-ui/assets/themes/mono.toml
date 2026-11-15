@@ -13,6 +13,7 @@ name = "mono"
 "tab.active"           = { bold = true, reverse = true }
 "tab.inactive"         = {}
 "tab.status"           = { dim = true }
+"bar"                  = {}
 "border"               = { dim = true }
 "border.focused"       = { bold = true }
 "pane.title"           = { bold = true }
@@ -26,6 +27,7 @@ name = "mono"
 "list.match"           = { underline = true }
 "filter.prompt"        = { dim = true }
 "filter.prompt.focused" = { bold = true }
+"player.panel"         = {}
 "player.title"         = { bold = true }
 "player.artist"        = { bold = true }
 "player.album"         = {}

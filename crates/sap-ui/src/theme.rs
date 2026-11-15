@@ -79,6 +79,8 @@ style_keys! {
     TabInactive = "tab.inactive",
     /// The tab bar's status area (scan progress).
     TabStatus = "tab.status",
+    /// The tab bar's and the help bar's rows, in full screen: laid under what's drawn there.
+    Bar = "bar",
     /// An unfocused pane's border.
     Border = "border",
     /// The focused pane's border.
@@ -105,6 +107,8 @@ style_keys! {
     FilterPrompt = "filter.prompt",
     /// The filter bar's prompt while it has focus.
     FilterPromptFocused = "filter.prompt.focused",
+    /// The player's rows, in full screen: laid under what's drawn there.
+    PlayerPanel = "player.panel",
     /// The player's title.
     PlayerTitle = "player.title",
     /// The player's artist.

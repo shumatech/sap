@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Scott Shumate
 # SPDX-License-Identifier: MIT
 
-# The palette is Dracula (https://draculatheme.com/contribute): Background, Foreground,
-# Purple, Comment, Current Line, Yellow and Red.
+# The palette is Dracula (https://draculatheme.com/contribute): Background, Foreground, Purple,
+# Comment, Current Line, the darker background (#21222c), Yellow and Red.
 name = "dracula"
 
 [palette]
@@ -11,6 +11,7 @@ fg      = "#f8f8f2"
 accent  = "#bd93f9"
 dim     = "#6272a4"
 surface = "#44475a"
+panel   = "#21222c"
 warn    = "#f1fa8c"
 error   = "#ff5555"
 
@@ -21,6 +22,7 @@ error   = "#ff5555"
 "tab.active"           = { fg = "accent", bold = true }
 "tab.inactive"         = { fg = "dim" }
 "tab.status"           = { fg = "dim" }
+"bar"                  = { bg = "surface" }
 "border"               = { fg = "dim" }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { fg = "fg", bold = true }
@@ -34,6 +36,7 @@ error   = "#ff5555"
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { fg = "dim" }
 "filter.prompt.focused" = { fg = "accent", bold = true }
+"player.panel"         = { bg = "panel" }
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { fg = "fg", bold = true }
 "player.album"         = { fg = "fg" }
@@ -45,8 +48,8 @@ error   = "#ff5555"
 "progress.knob.paused" = { fg = "warn", bold = true }
 "help.key"             = { fg = "accent", bold = true }
 "help.text"            = { fg = "dim" }
-"toast"                = { fg = "fg", bg = "surface" }
-"toast.error"          = { fg = "error", bg = "surface" }
+"toast"                = { fg = "accent" }
+"toast.error"          = { fg = "error" }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { fg = "fg", bold = true }
 "settings.group"       = { fg = "accent", bold = true }

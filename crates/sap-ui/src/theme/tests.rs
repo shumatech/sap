@@ -339,3 +339,39 @@ fn icon_sets() {
         "row marks stay Unicode"
     );
 }
+
+#[test]
+fn color_themes_give_the_bars_and_the_player_their_own_backgrounds() {
+    for name in builtin_names() {
+        let theme = Theme::builtin(name).unwrap();
+        let bg = |key| theme.style(key).bg;
+        let (text, bar, panel) = (
+            bg(StyleKey::Text),
+            bg(StyleKey::Bar),
+            bg(StyleKey::PlayerPanel),
+        );
+        if matches!(name, "default" | "mono") {
+            assert_eq!((bar, panel), (None, None), "{name}: the terminal's own");
+            continue;
+        }
+        let (_, file) = BUILTINS
+            .iter()
+            .find(|(builtin, _)| *builtin == name)
+            .unwrap();
+        let file: ThemeFile = toml::from_str(file).unwrap();
+        assert!(
+            file.palette.contains_key("panel"),
+            "{name} has a panel color"
+        );
+        assert!(text.is_some() && bar.is_some() && panel.is_some(), "{name}");
+        assert!(
+            bar != text && panel != text && panel != bar,
+            "{name}: three shades"
+        );
+        assert_eq!(
+            theme.style(StyleKey::Toast).bg,
+            None,
+            "{name}: toasts on the bar"
+        );
+    }
+}

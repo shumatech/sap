@@ -547,6 +547,8 @@ impl Screen {
                 height,
                 ..area
             };
+            let help = arranged.help.then_some(help_row);
+            lay_backgrounds(frame, None, player, help, ctx);
             let (bar, details) = render_player(frame, player, arranged.layout, ctx);
             self.hits = Hits {
                 tabs: Vec::new(),
@@ -556,10 +558,12 @@ impl Screen {
             };
             // With no tab bar, a toast takes the help bar's row, else the player's details line.
             match ctx.toasts.current(ctx.now) {
-                Some(toast) if arranged.help => render_toast(frame, help_row, toast, true, ctx),
+                Some(toast) if arranged.help => {
+                    render_toast(frame, help_row, StyleKey::Bar, toast, true, ctx);
+                }
                 Some(toast) => {
                     if let Some(row) = details {
-                        render_toast(frame, row, toast, false, ctx);
+                        render_toast(frame, row, StyleKey::PlayerPanel, toast, false, ctx);
                     }
                 }
                 None if arranged.help => render_help(frame, help_row, &global_help(ctx), ctx),
@@ -578,6 +582,13 @@ impl Screen {
             height: player.y - (area.y + 1),
             ..area
         };
+        lay_backgrounds(
+            frame,
+            Some(tabs),
+            player,
+            arranged.help.then_some(help_row),
+            ctx,
+        );
         let crumb = self
             .picker(ctx.ui.mode)
             .map(|picker| picker.purpose().label());
@@ -777,9 +788,38 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, items: &[HelpItem], ctx: &View
     frame.render_widget(HelpBar::new(items, ctx.theme), area);
 }
 
+/// In full screen, the bars' rows and the player's on their own backgrounds (`bar` and
+/// `player.panel`), over the `text` laid under everything, before anything's drawn on them.
+/// Inline, they stay on `text`'s.
+fn lay_backgrounds(
+    frame: &mut Frame<'_>,
+    tabs: Option<Rect>,
+    player: Rect,
+    help: Option<Rect>,
+    ctx: &ViewCtx<'_>,
+) {
+    if ctx.ui.inline {
+        return;
+    }
+    let buf = frame.buffer_mut();
+    let bar = ctx.theme.style(StyleKey::Bar);
+    for row in tabs.into_iter().chain(help) {
+        buf.set_style(row, bar);
+    }
+    buf.set_style(player, ctx.theme.style(StyleKey::PlayerPanel));
+}
+
 /// A toast in a row of its own where the tab bar isn't shown, after a space if `pad`, over
-/// what's drawn there.
-fn render_toast(frame: &mut Frame<'_>, area: Rect, toast: &Toast, pad: bool, ctx: &ViewCtx<'_>) {
+/// what's drawn there. The row goes back to its background first: `text`'s, and in full screen
+/// `under`'s over it (the help bar's or the player's).
+fn render_toast(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    under: StyleKey,
+    toast: &Toast,
+    pad: bool,
+    ctx: &ViewCtx<'_>,
+) {
     let key = if toast.error {
         StyleKey::ToastError
     } else {
@@ -790,10 +830,14 @@ fn render_toast(frame: &mut Frame<'_>, area: Rect, toast: &Toast, pad: bool, ctx
     let text = ellipsize_end(&toast.text, room);
     let buf = frame.buffer_mut();
     let text_style = ctx.theme.style(StyleKey::Text);
+    let under = (!ctx.ui.inline).then(|| ctx.theme.style(under));
     for x in area.left()..area.right() {
         if let Some(cell) = buf.cell_mut(Position::new(x, area.y)) {
             cell.reset();
             cell.set_style(text_style);
+            if let Some(under) = under {
+                cell.set_style(under);
+            }
         }
     }
     let line = Line::from(vec![

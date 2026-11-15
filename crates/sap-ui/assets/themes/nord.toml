@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Scott Shumate
 # SPDX-License-Identifier: MIT
 
-# The palette is Nord (https://www.nordtheme.com): nord0, nord4, nord8, nord3 (brightened for
-# text), nord1, nord13 and nord11.
+# The palette is Nord (https://www.nordtheme.com): nord0, nord4, nord8, nord3 (brightened for text),
+# nord1, nord0 darkened (Nord has nothing darker), nord13 and nord11.
 name = "nord"
 
 [palette]
@@ -11,6 +11,7 @@ fg      = "#d8dee9"
 accent  = "#88c0d0"
 dim     = "#7b88a1"
 surface = "#3b4252"
+panel   = "#242933"
 warn    = "#ebcb8b"
 error   = "#bf616a"
 
@@ -21,6 +22,7 @@ error   = "#bf616a"
 "tab.active"           = { fg = "accent", bold = true }
 "tab.inactive"         = { fg = "dim" }
 "tab.status"           = { fg = "dim" }
+"bar"                  = { bg = "surface" }
 "border"               = { fg = "dim" }
 "border.focused"       = { fg = "accent" }
 "pane.title"           = { fg = "fg", bold = true }
@@ -34,6 +36,7 @@ error   = "#bf616a"
 "list.match"           = { fg = "warn", underline = true }
 "filter.prompt"        = { fg = "dim" }
 "filter.prompt.focused" = { fg = "accent", bold = true }
+"player.panel"         = { bg = "panel" }
 "player.title"         = { fg = "accent", bold = true }
 "player.artist"        = { fg = "fg", bold = true }
 "player.album"         = { fg = "fg" }
@@ -45,8 +48,8 @@ error   = "#bf616a"
 "progress.knob.paused" = { fg = "warn", bold = true }
 "help.key"             = { fg = "accent", bold = true }
 "help.text"            = { fg = "dim" }
-"toast"                = { fg = "fg", bg = "surface" }
-"toast.error"          = { fg = "error", bg = "surface" }
+"toast"                = { fg = "accent" }
+"toast.error"          = { fg = "error" }
 "overlay.border"       = { fg = "accent" }
 "overlay.title"        = { fg = "fg", bold = true }
 "settings.group"       = { fg = "accent", bold = true }
