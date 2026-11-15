@@ -440,3 +440,28 @@ fn the_wheel_stops_at_the_ends() {
     assert!(state.wheel(false, 3));
     assert_eq!(state.cursor(), 1);
 }
+
+#[test]
+fn a_row_cut_off_at_the_bottom_keeps_what_was_under_it() {
+    use ratatui::style::{Color, Style};
+    // Its rows set no background of their own.
+    let theme = Theme::builtin("default").unwrap();
+    let icons = Icons::default();
+    let rows = entries(&[2, 2, 3]);
+    let mut state = ListState::default();
+    // Room for the first two rows and one line of the third.
+    let area = Rect::new(0, 0, 20, 5);
+    let mut buffer = Buffer::empty(area);
+    let under = Style::new().bg(Color::Rgb(1, 2, 3));
+    buffer.set_style(area, under);
+    RichList::new(&rows, &theme, &icons).render(area, &mut buffer, &mut state);
+    let last = buffer.content()[usize::from(4 * area.width)..].to_vec();
+    assert!(
+        last.iter().any(|cell| cell.symbol() == "E"),
+        "the third row's first line shows"
+    );
+    assert!(
+        last.iter().all(|cell| cell.bg == Color::Rgb(1, 2, 3)),
+        "{last:?}"
+    );
+}

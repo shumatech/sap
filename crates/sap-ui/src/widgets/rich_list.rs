@@ -422,8 +422,14 @@ impl<'a, T: ListRow> RichList<'a, T> {
             row.render(area, buf, &context);
             return;
         }
-        // Cut off at the bottom: draw it whole elsewhere and copy the part that shows.
+        // Cut off at the bottom: draw it whole elsewhere and copy the part that shows. What's
+        // there already (the theme's background) goes under it, as under a row drawn in place.
         let mut scratch = Buffer::empty(Rect { x: 0, y: 0, ..area });
+        for dy in 0..clip.height {
+            for dx in 0..clip.width {
+                scratch[(dx, dy)] = buf[(clip.x + dx, clip.y + dy)].clone();
+            }
+        }
         context.cut_off = Some(clip);
         row.render(scratch.area, &mut scratch, &context);
         for dy in 0..clip.height {
