@@ -28,6 +28,8 @@ use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptio
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{TimeBase, Timestamp};
 
+pub mod mp4;
+
 #[cfg(test)]
 mod tests;
 
