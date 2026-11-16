@@ -647,6 +647,16 @@ impl From<InlineExit> for sap_ui::terminal::InlineExit {
     }
 }
 
+impl From<ReplayGain> for sap_core::model::GainMode {
+    fn from(value: ReplayGain) -> Self {
+        match value {
+            ReplayGain::Off => Self::Off,
+            ReplayGain::Track => Self::Track,
+            ReplayGain::Album => Self::Album,
+        }
+    }
+}
+
 impl From<PlaylistPaths> for sap_core::playlist::PathStyle {
     fn from(paths: PlaylistPaths) -> Self {
         match paths {

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 
-use sap_core::model::{PlaylistId, PlaylistKind, Track, TrackId};
+use sap_core::model::{GainMode, PlaylistId, PlaylistKind, Track, TrackId};
 use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead, PreviewLine, SkippedLine};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
@@ -46,16 +46,19 @@ pub struct PlaybackOptions {
     pub seek_large: Duration,
     /// Whether tracks follow each other without a gap (`playback.gapless`).
     pub gapless: bool,
+    /// Which ReplayGain values are applied (`playback.replaygain`).
+    pub replay_gain: GainMode,
 }
 
 impl PlaybackOptions {
     /// From `[playback]`.
     #[must_use]
-    pub const fn new(config: &Config) -> Self {
+    pub fn new(config: &Config) -> Self {
         Self {
             seek_small: config.playback.seek_small,
             seek_large: config.playback.seek_large,
             gapless: config.playback.gapless,
+            replay_gain: GainMode::from(config.playback.replaygain),
         }
     }
 }
@@ -137,7 +140,11 @@ impl IntentExecutor {
             seeds,
         } = options;
         Self {
-            playback: PlaybackController::new(Arc::clone(&player), playback.gapless),
+            playback: PlaybackController::new(
+                Arc::clone(&player),
+                playback.gapless,
+                playback.replay_gain,
+            ),
             player,
             library,
             options: playback,

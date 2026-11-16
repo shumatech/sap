@@ -260,3 +260,60 @@ fn ctrl_p_and_t_stick_under_last_and_not_under_a_fixed_value() {
         Some(crate::config::ArtistsView::Track)
     );
 }
+
+#[test]
+fn a_track_is_loaded_with_its_replaygain_and_restored_with_it() {
+    use sap_core::model::ReplayGain;
+    let (_dir, store) = store();
+    let mut config = Config::default();
+    config.playback.replaygain = crate::config::ReplayGain::Album;
+    let tagged = |config: &Config| {
+        let mut harness = AppHarness::with_config(config);
+        let music = harness.library().source("Music", "/music");
+        let mut track = library_track("Rush", "Moving Pictures", 1, "Tom Sawyer");
+        track.replay_gain = ReplayGain {
+            album: Some(-8.0),
+            album_peak: Some(0.95),
+            ..ReplayGain::default()
+        };
+        harness.library().add(music, track);
+        harness
+    };
+    let loaded = |harness: &AppHarness| -> Vec<f32> {
+        harness
+            .take_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                PlayerCommand::Load { gain, .. } => Some(gain),
+                _ => None,
+            })
+            .collect()
+    };
+    let want = 10_f32.powf(-8.0 / 20.0);
+    let mut harness = tagged(&config);
+    harness.keys("enter");
+    let sent = loaded(&harness);
+    assert!(
+        sent.len() == 1 && (sent[0] - want).abs() < 1e-5,
+        "from the library: {sent:?}"
+    );
+    let entry = harness.app().state().queue.entries()[0].id;
+    harness.engine(PlayerEvent::Started {
+        entry,
+        duration: Some(secs(240)),
+    });
+    harness.app().save(&store, true);
+
+    let mut harness = tagged(&config);
+    harness.app_mut().restore(
+        &store,
+        store.load_preferences(),
+        Some(store.load_session()),
+        &config,
+    );
+    let sent = loaded(&harness);
+    assert!(
+        sent.len() == 1 && (sent[0] - want).abs() < 1e-5,
+        "restored: {sent:?}"
+    );
+}

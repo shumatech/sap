@@ -7,7 +7,7 @@ use sap_audio::engine::{NextTrack, PlayerCommand, PlayerEvent};
 use sap_core::model::{AudioProperties, Codec, Locator, Track};
 use sap_core::queue::{EntryId, RepeatMode};
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::harness::AppHarness;
 
 fn track(name: &str) -> Track {
@@ -290,4 +290,69 @@ fn stopping_keeps_the_current_entry() {
         [load(b, "b")],
         "play resumes from it"
     );
+}
+
+/// The gain each command carries, by command.
+fn gains(commands: &[PlayerCommand]) -> Vec<f32> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            PlayerCommand::Load { gain, .. } => Some(*gain),
+            PlayerCommand::SetNext(Some(next)) => Some(next.gain),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn tracks_are_sent_with_their_replaygain_in_the_configured_mode() {
+    use sap_core::model::ReplayGain;
+    // a: both gains; b: only the album's, without a peak; c: none.
+    let tagged = [
+        ReplayGain {
+            track: Some(-6.0),
+            album: Some(-8.0),
+            track_peak: Some(0.9),
+            album_peak: Some(0.95),
+        },
+        ReplayGain {
+            album: Some(-3.0),
+            ..ReplayGain::default()
+        },
+        ReplayGain::default(),
+    ];
+    let db = |db: f32| 10_f32.powf(db / 20.0);
+    for (mode, expected) in [
+        (config::ReplayGain::Off, [1.0, 1.0, 1.0]),
+        (config::ReplayGain::Track, [db(-6.0), db(-3.0), 1.0]),
+        (config::ReplayGain::Album, [db(-8.0), db(-3.0), 1.0]),
+    ] {
+        let mut config = Config::default();
+        config.playback.replaygain = mode;
+        let mut harness = AppHarness::with_config(&config);
+        let tracks = ["a", "b", "c"]
+            .iter()
+            .zip(tagged)
+            .map(|(name, gain)| Track {
+                replay_gain: gain,
+                ..track(name)
+            });
+        let [a, b, _] = harness.queue(tracks.collect())[..] else {
+            unreachable!()
+        };
+        // a loaded, b and c sent to follow gaplessly, then a loaded again by `,`.
+        harness
+            .keys("space")
+            .engine(started(a))
+            .engine(advanced(a, b));
+        let mut sent = gains(&harness.take_commands());
+        harness.keys(",");
+        sent.extend(gains(&harness.take_commands()));
+        let close = sent.len() == 4
+            && sent
+                .iter()
+                .zip([expected[0], expected[1], expected[2], expected[0]])
+                .all(|(sent, want)| (sent - want).abs() < 1e-5);
+        assert!(close, "{mode:?}: {sent:?}, want {expected:?}");
+    }
 }

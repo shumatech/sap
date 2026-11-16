@@ -11,6 +11,8 @@
 //!   the engine follows a track with another entry, not with itself.
 //! - Without gapless playback (`playback.gapless = false`), each track is loaded when the one
 //!   before finishes.
+//! - Each track is sent with its ReplayGain factor (`playback.replaygain`, §3.15), from the queue
+//!   entry's tags.
 //! - A track that won't load is marked missing (A19) and skipped; so is one that won't open as
 //!   the next track. One that stops partway ends as usual.
 
@@ -18,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sap_audio::engine::{NextTrack, PlayerCommand, PlayerEvent};
+use sap_core::model::GainMode;
 use sap_core::queue::{Advance, EntryId, PlayQueue, Previous, RepeatMode};
 use sap_core::status::{PlayState, PlayerStatus};
 
@@ -30,6 +33,8 @@ mod tests;
 pub struct PlaybackController {
     player: Arc<dyn Player>,
     gapless: bool,
+    /// Which ReplayGain values are applied.
+    gain_mode: GainMode,
     /// The entry last loaded, until the engine reports it started.
     loading: Option<EntryId>,
     /// The next track last sent with `SetNext`.
@@ -43,12 +48,14 @@ impl PlaybackController {
         self.gapless = gapless;
     }
 
-    /// A controller driving `player`, with or without gapless playback.
+    /// A controller driving `player`, with or without gapless playback, applying ReplayGain in
+    /// `gain_mode`.
     #[must_use]
-    pub fn new(player: Arc<dyn Player>, gapless: bool) -> Self {
+    pub fn new(player: Arc<dyn Player>, gapless: bool, gain_mode: GainMode) -> Self {
         Self {
             player,
             gapless,
+            gain_mode,
             loading: None,
             next: None,
         }
@@ -74,7 +81,7 @@ impl PlaybackController {
         self.player.send(PlayerCommand::Load {
             entry,
             locator: track.locator.clone(),
-            gain: 1.0,
+            gain: track.replay_gain.factor(self.gain_mode),
             start_at,
             paused,
         });
@@ -217,7 +224,7 @@ impl PlaybackController {
             queue.get(entry).map(|queued| NextTrack {
                 entry,
                 locator: queued.track.locator.clone(),
-                gain: 1.0,
+                gain: queued.track.replay_gain.factor(self.gain_mode),
             })
         });
         self.player.send(PlayerCommand::SetNext(next));
