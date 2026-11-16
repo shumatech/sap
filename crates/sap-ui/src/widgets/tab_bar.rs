@@ -4,7 +4,7 @@
 //! The tab bar (DESIGN.md §3.2, A1): the modes with their keys, and a status area on the right.
 //!
 //! ```text
-//!  sap  [1 Library]   2 Queue    3 Playlists    4 Sources            ↻ ~/Music ━━━━━━········ 42%
+//!  sap  [1 Library]  2 Queue   3 Playlists   4 Sources               ↻ ~/Music ━━━━━━········ 42%
 //! ```
 
 use ratatui::buffer::Buffer;
@@ -135,8 +135,7 @@ impl<'a> TabBar<'a> {
             return pieces;
         }
         for (index, tab) in self.tabs.iter().enumerate() {
-            let gap = if index == 0 { " " } else { "  " };
-            pieces.push(piece(gap.to_owned(), Style::new(), None));
+            pieces.push(piece(" ".to_owned(), Style::new(), None));
             let (text, key) = if index == self.active {
                 (format!("[{} {}]", tab.key, tab.name), StyleKey::TabActive)
             } else if short {

@@ -67,7 +67,7 @@ fn clicks_seek_along_the_bar_and_show_a_tab() {
         harness.take_commands(),
         [PlayerCommand::Seek(Duration::ZERO)]
     );
-    // ` sap  [1 Library]   2 Queue …`
+    // ` sap  [1 Library]  2 Queue …`
     press(&mut harness, 21, 0);
     assert_eq!(harness.app().state().ui.mode, ManagerMode::Queue);
     // Nothing loaded: nothing to seek.

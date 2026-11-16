@@ -3,65 +3,66 @@ source: crates/sap-ui/src/widgets/tests.rs
 expression: out
 ---
 scan (100)
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources                ↻ ~/Music ━━━━━━········ 42% │
-│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc...............ccccccccc.ddddddcccccccccccc.│
+│ sap  [1 Library]  2 Queue   3 Playlists   4 Sources                   ↻ ~/Music ━━━━━━········ 42% │
+│aaaaa.bbbbbbbbbbb.ccccccccc.ccccccccccccc.ccccccccccc..................ccccccccc.ddddddcccccccccccc.│
 a: bold
 b: fg Cyan, bold
 c: dim
 d: fg Cyan
 scan, narrower (70)
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources     ↻ ~/Music │
-│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc....ccccccccc.│
+│ sap  [1 Library]  2 Queue   3 Playlists   4 Sources        ↻ ~/Music │
+│aaaaa.bbbbbbbbbbb.ccccccccc.ccccccccccccc.ccccccccccc.......ccccccccc.│
 a: bold
 b: fg Cyan, bold
 c: dim
 scan, short tabs (60)
-│ sap  [1 Library]   2    3    4                   ↻ ~/Music │
-│aaaaa.bbbbbbbbbbb..ccc..ccc..ccc..................ccccccccc.│
+│ sap  [1 Library]  2   3   4   ↻ ~/Music ━━━━━━········ 42% │
+│aaaaa.bbbbbbbbbbb.ccc.ccc.ccc..ccccccccc.ddddddcccccccccccc.│
 a: bold
 b: fg Cyan, bold
 c: dim
+d: fg Cyan
 scan, unknown total (100)
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                                   ↻ ~/Music │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..................................bbbbbbbbb.│
+│ sap   1 Library  [2 Queue]  3 Playlists   4 Sources                                      ↻ ~/Music │
+│aaaaa.bbbbbbbbbbb.ccccccccc.bbbbbbbbbbbbb.bbbbbbbbbbb.....................................bbbbbbbbb.│
 a: bold
 b: dim
 c: fg Cyan, bold
 toast (100)
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources                    Added 12 tracks to queue │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb...................dddddddddddddddddddddddd.│
+│ sap   1 Library  [2 Queue]  3 Playlists   4 Sources                       Added 12 tracks to queue │
+│aaaaa.bbbbbbbbbbb.ccccccccc.bbbbbbbbbbbbb.bbbbbbbbbbb......................dddddddddddddddddddddddd.│
 a: bold
 b: dim
 c: fg Cyan, bold
 d: reversed
 error toast (80)
-│ sap   1    2    3   [4 Sources]              Couldn't decode foo.mp3 — skipped │
-│aaaaa.bbb..bbb..bbb..ccccccccccc..............ddddddddddddddddddddddddddddddddd.│
+│ sap   1   2   3  [4 Sources]                 Couldn't decode foo.mp3 — skipped │
+│aaaaa.bbb.bbb.bbb.ccccccccccc.................ddddddddddddddddddddddddddddddddd.│
 a: bold
 b: dim
 c: fg Cyan, bold
 d: fg Red, reversed
 cramped (40)
-│ sap   1    2   [3 Playlists]   4       │
-│aaaaa.bbb..bbb..ccccccccccccc..bbb......│
+│ sap   1   2  [3 Playlists]  4          │
+│aaaaa.bbb.bbb.ccccccccccccc.bbb.........│
 a: bold
 b: dim
 c: fg Cyan, bold
 no room for status (28)
-│ sap   1    2   [3 Playlists│
-│aaaaa.bbb..bbb..cccccccccccc│
+│ sap   1   2  [3 Playlists] │
+│aaaaa.bbb.bbb.ccccccccccccc.│
 a: bold
 b: dim
 c: fg Cyan, bold
 nothing (60)
-│ sap  [1 Library]   2 Queue    3 Playlists    4 Sources     │
-│aaaaa.bbbbbbbbbbb..ccccccccc..ccccccccccccc..ccccccccccc....│
+│ sap  [1 Library]  2 Queue   3 Playlists   4 Sources        │
+│aaaaa.bbbbbbbbbbb.ccccccccc.ccccccccccccc.ccccccccccc.......│
 a: bold
 b: fg Cyan, bold
 c: dim
 nothing, too narrow for the names (40)
-│ sap   1    2   [3 Playlists]   4       │
-│aaaaa.bbb..bbb..ccccccccccccc..bbb......│
+│ sap   1   2  [3 Playlists]  4          │
+│aaaaa.bbb.bbb.ccccccccccccc.bbb.........│
 a: bold
 b: dim
 c: fg Cyan, bold

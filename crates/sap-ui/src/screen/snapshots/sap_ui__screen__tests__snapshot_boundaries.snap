@@ -3,7 +3,7 @@ source: crates/sap-ui/src/screen/tests.rs
 expression: out
 ---
 expanded fits (80×16)
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    5 Settings           │
+│ sap   1 Library  [2 Queue]  3 Playlists   4 Sources   5 Settings               │
 │┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                Artist                   Year  Time ┃│
 │┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
@@ -19,7 +19,7 @@ expanded fits (80×16)
 │      ▇▇▇▇▇▇                                                                    │
 │                    1:02 ━━━━━━━━━━━●····································· 4:36 │
 │ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..bbbbbbbbbbbb..........│
+│aaaaa.bbbbbbbbbbb.ccccccccc.bbbbbbbbbbbbb.bbbbbbbbbbb.bbbbbbbbbbbb..............│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
 │ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
@@ -67,7 +67,7 @@ C: fg #2A2A30, bg #2B2B31
 D: fg #2A2A30, bg #3E3E47
 E: fg #2A2A30, bg #4C4C56
 expanded drops to compact (80×15)
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    5 Settings           │
+│ sap   1 Library  [2 Queue]  3 Playlists   4 Sources   5 Settings               │
 │┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                Artist                   Year  Time ┃│
 │┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
@@ -82,7 +82,7 @@ expanded drops to compact (80×15)
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1 · 1981 · FLAC                                                │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
 │ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..bbbbbbbbbbbb..........│
+│aaaaa.bbbbbbbbbbb.ccccccccc.bbbbbbbbbbbbb.bbbbbbbbbbb.bbbbbbbbbbbb..............│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
 │ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
@@ -115,7 +115,7 @@ o: fg #3C3C44, bg #4D4D57
 p: fg #676772, bg #4D4D57
 q: fg #2A2A30, bg #38383F
 the manager fits (80×12)
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    5 Settings           │
+│ sap   1 Library  [2 Queue]  3 Playlists   4 Sources   5 Settings               │
 │┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                Artist                   Year  Time ┃│
 │┃▌▶1  Tom Sawyer                           Rush                     1981       ┃│
@@ -127,7 +127,7 @@ the manager fits (80×12)
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1 · 1981 · FLAC                                                │
 │   ▇▇▇▏    1:02 ━━━━━━━━━━━━━●············································ 4:36 │
 │ ⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  w save  ? help      │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..bbbbbbbbbbbb..........│
+│aaaaa.bbbbbbbbbbb.ccccccccc.bbbbbbbbbbbbb.bbbbbbbbbbb.bbbbbbbbbbbb..............│
 │dccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
 │ddeeffeeeeeeeeeefffffffffffffffffffffffffffeeeefffffffffffffffffffffeeeefffffffd│
@@ -195,7 +195,7 @@ m: fg #676772, bg #4D4D57
 n: fg #2A2A30, bg #38383F
 o: fg Cyan
 narrow (59×24)
-│ sap   1   [2 Queue]   3    4    5                         │
+│ sap   1  [2 Queue]  3   4   5                             │
 │┏ Queue · 2 tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                          Time ┃│
 │┃▌▶1  Tom Sawyer                                          ┃│
@@ -219,7 +219,7 @@ narrow (59×24)
 │ 🬁🬎▁🬂🬂▁🬎🬀  Track 1 · 1981 · FLAC                           │
 │   ▇▇▇▏    1:02 ━━━━━━━━●···························· 4:36 │
 │ ⏎ play  d remove  C clear  ? help                         │
-│aaaaa.bbb..ccccccccc..bbb..bbb..bbb........................│
+│aaaaa.bbb.ccccccccc.bbb.bbb.bbb............................│
 │dccccccccccccccccccdddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb..........................................bbbb.d│
 │ddeeffeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffd│

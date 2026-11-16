@@ -166,7 +166,7 @@ fn the_tab_bar_matches_the_mockup() {
     // DESIGN.md §3.6's first line, as wide as the panes under it.
     assert_eq!(
         text.lines().next().unwrap().trim_matches('│').trim_end(),
-        " sap  [1 Library]   2 Queue    3 Playlists    4 Sources            \
+        " sap  [1 Library]  2 Queue   3 Playlists   4 Sources               \
          ↻ ~/Music ━━━━━━········ 42%"
     );
 }
@@ -176,15 +176,15 @@ fn clicks_find_the_tab_drawn_there() {
     let theme = Theme::default();
     let icons = Icons::default();
     let area = Rect::new(0, 0, 96, 1);
-    // ` sap  [1 Library]   2 Queue    3 Playlists    4 Sources`
+    // ` sap  [1 Library]  2 Queue   3 Playlists   4 Sources`
     let bar = TabBar::new(&TABS, 0, &theme, &icons);
     assert_eq!(
         bar.tab_areas(area),
         vec![
             (Rect::new(6, 0, 11, 1), 0),
-            (Rect::new(19, 0, 9, 1), 1),
-            (Rect::new(30, 0, 13, 1), 2),
-            (Rect::new(45, 0, 11, 1), 3),
+            (Rect::new(18, 0, 9, 1), 1),
+            (Rect::new(28, 0, 13, 1), 2),
+            (Rect::new(42, 0, 11, 1), 3),
         ]
     );
     // Just the keys, when the names don't fit with the status.
@@ -194,14 +194,14 @@ fn clicks_find_the_tab_drawn_there() {
         areas.iter().map(|(rect, _)| rect.width).collect::<Vec<_>>(),
         [3, 9, 3, 3]
     );
-    // Cut at the edge, keys only: ` sap  [1 Library]   2    3`; no tabs past it.
-    let areas = TabBar::new(&TABS, 0, &theme, &icons).tab_areas(Rect::new(0, 0, 25, 1));
+    // Cut at the edge, keys only: ` sap  [1 Library]  2   3`; no tabs past it.
+    let areas = TabBar::new(&TABS, 0, &theme, &icons).tab_areas(Rect::new(0, 0, 23, 1));
     assert_eq!(
         areas,
         vec![
             (Rect::new(6, 0, 11, 1), 0),
-            (Rect::new(19, 0, 3, 1), 1),
-            (Rect::new(24, 0, 1, 1), 2)
+            (Rect::new(18, 0, 3, 1), 1),
+            (Rect::new(22, 0, 1, 1), 2)
         ]
     );
     // The picker's breadcrumb is no tab.

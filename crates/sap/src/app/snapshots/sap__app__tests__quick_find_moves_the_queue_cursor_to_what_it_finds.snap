@@ -2,7 +2,7 @@
 source: crates/sap/src/app/tests.rs
 expression: "harness.snapshot(80, 12)"
 ---
-│ sap   1 Library   [2 Queue]   3 Playlists    4 Sources    5 Settings           │
+│ sap   1 Library  [2 Queue]  3 Playlists   4 Sources   5 Settings               │
 │┏ Queue · 5 tracks · 16:40 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃  #  Title                                Artist                   Year  Time ┃│
 │┃▌ 5  Sirius                               The Alan Parsons Proje…  1982  3:20 ┃│
@@ -14,7 +14,7 @@ expression: "harness.snapshot(80, 12)"
 │                                                                                │
 │                                                                                │
 │ type to narrow  ↑↓ move  ⏎ keep filter  Esc clear                              │
-│aaaaa.bbbbbbbbbbb..ccccccccc..bbbbbbbbbbbbb..bbbbbbbbbbb..bbbbbbbbbbbb..........│
+│aaaaa.bbbbbbbbbbb.ccccccccc.bbbbbbbbbbbbb.bbbbbbbbbbb.bbbbbbbbbbbb..............│
 │dccccccccccccccccccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d..b..bbbbb................................bbbbbb...................bbbb..bbbb.d│
 │ddefeeggeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffeeffffed│

@@ -871,15 +871,15 @@ fn a_click_on_a_tab_shows_its_mode() {
     let world = World::playing();
     let mut screen = Screen::new();
     let terminal = draw(&mut screen, &world, 80, 24);
-    // ` sap  [1 Library]   2 Queue    3 Playlists    4 Sources`
-    assert_eq!(cells(&terminal, 19, 0, 9), " 2 Queue ");
+    // ` sap  [1 Library]  2 Queue   3 Playlists   4 Sources`
+    assert_eq!(cells(&terminal, 18, 0, 9), " 2 Queue ");
     let mut press = |x, y| click(&mut screen, &world, MouseKind::Press, x, y);
-    assert_eq!(press(19, 0), Some(Intent::Show(ManagerMode::Queue)));
-    assert_eq!(press(27, 0), Some(Intent::Show(ManagerMode::Queue)));
+    assert_eq!(press(18, 0), Some(Intent::Show(ManagerMode::Queue)));
+    assert_eq!(press(26, 0), Some(Intent::Show(ManagerMode::Queue)));
     assert_eq!(press(36, 0), Some(Intent::Show(ManagerMode::Playlists)));
     assert_eq!(press(10, 0), Some(Intent::Show(ManagerMode::Library)));
     // Between the tabs, `sap`, and the manager under them.
-    assert_eq!(press(28, 0), None);
+    assert_eq!(press(27, 0), None);
     assert_eq!(press(2, 0), None);
     assert_eq!(press(20, 1), None);
     // The wheel isn't a click.

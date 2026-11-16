@@ -2,7 +2,7 @@
 source: crates/sap/src/app/tests.rs
 expression: screen
 ---
-│ sap   1 Library    2 Queue    3 Playlists    4 Sources   [5 Settings]                              │
+│ sap   1 Library   2 Queue   3 Playlists   4 Sources  [5 Settings]                                  │
 │┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
 │┃ Appearance                                                                                       ┃│
 │┃  Theme                default                                                                    ┃│
@@ -36,7 +36,7 @@ expression: screen
 │                                                                                                    │
 │                                                                                                    │
 │ ←→ change  ⏎ choose  r default  u undo  / find  ? help                                             │
-│aaaaa.bbbbbbbbbbb..bbbbbbbbb..bbbbbbbbbbbbb..bbbbbbbbbbb..cccccccccccc..............................│
+│aaaaa.bbbbbbbbbbb.bbbbbbbbb.bbbbbbbbbbbbb.bbbbbbbbbbb.cccccccccccc..................................│
 │dccccccccccddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 │d.cccccccccc.......................................................................................d│
 │d.......................ddddddd....................................................................d│
