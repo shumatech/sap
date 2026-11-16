@@ -15,7 +15,9 @@ use std::time::Duration;
 use humantime_serde::re::humantime;
 use sap_audio::engine::PlayerCommand;
 use sap_audio::output::{CpalOutput, DeviceInfo, OutputBackend};
+use sap_core::model::{GainMode, GainSource, ReplayGain};
 use sap_core::ports::ArtistView;
+use sap_core::text::fmt_gain;
 use sap_ui::component::{UiState, ViewCommand};
 use sap_ui::graphics::{Artwork, ImageProtocol};
 use sap_ui::intent::{ManagerMode, SettingEdit};
@@ -172,8 +174,8 @@ const fn edit(
     spec
 }
 
-/// Every setting, in the order shown. ReplayGain, inline history and source watching join with
-/// the steps that build them.
+/// Every setting, in the order shown. Inline history and source watching join with the steps
+/// that build them.
 pub(crate) const SETTINGS: &[Spec] = &[
     Spec {
         edit: Some(Edit {
@@ -306,6 +308,16 @@ pub(crate) const SETTINGS: &[Spec] = &[
         ON_OFF,
         |c, v| set_on(&mut c.playback.gapless, v),
     ),
+    edit(
+        sample(
+            spec("playback.replaygain", PLAYBACK, "ReplayGain", |c| {
+                text(&c.playback.replaygain)
+            }),
+            replay_gain_sample,
+        ),
+        &["off", "track", "album"],
+        |c, v| set(&mut c.playback.replaygain, v),
+    ),
     Spec {
         edit: Some(Edit {
             choices: Choices::Duration,
@@ -407,6 +419,38 @@ pub(crate) struct Live {
     pub artists: ArtistView,
     /// How artwork is drawn.
     pub artwork: Option<Artwork>,
+    /// The playing track's ReplayGain tags, if a track is playing.
+    pub playing: Option<ReplayGain>,
+}
+
+/// What ReplayGain does to the playing track: *this track: −6.5 dB (album)*. Nothing when it's
+/// off or nothing's playing.
+fn replay_gain_sample(config: &Config, live: &Live) -> Sample {
+    let mode = GainMode::from(config.playback.replaygain);
+    let Some(tags) = live.playing.filter(|_| mode != GainMode::Off) else {
+        return Sample::None;
+    };
+    let Some(applied) = tags.applied(mode) else {
+        return Sample::Text("this track: no ReplayGain tags".to_owned());
+    };
+    let source = match applied.source {
+        GainSource::Track => "track",
+        GainSource::Album => "album",
+    };
+    let missing = match (applied.fallback, mode) {
+        (true, GainMode::Album) => ", no album gain",
+        (true, _) => ", no track gain",
+        (false, _) => "",
+    };
+    let capped = if applied.capped {
+        ", held by its peak"
+    } else {
+        ""
+    };
+    Sample::Text(format!(
+        "this track: {} ({source}{missing}{capped})",
+        fmt_gain(applied.db)
+    ))
 }
 
 fn find(key: &str) -> Option<&'static Spec> {
@@ -780,6 +824,11 @@ impl App {
             "playback.gapless" => self
                 .executor
                 .set_gapless(config.playback.gapless, &self.state),
+            "playback.replaygain" => {
+                let mode = config.playback.replaygain.into();
+                ui.replay_gain = mode;
+                self.executor.set_replay_gain(mode, &self.state);
+            }
             "playback.device" => {
                 let device = &config.playback.device;
                 self.player.send(PlayerCommand::SetDevice(
@@ -917,6 +966,11 @@ impl App {
                 .artist_view
                 .unwrap_or_default(),
             artwork: self.artwork_shown,
+            playing: self
+                .state
+                .playing
+                .as_ref()
+                .map(|entry| entry.track.replay_gain),
         };
         self.settings = self.editor.rows(&live);
     }

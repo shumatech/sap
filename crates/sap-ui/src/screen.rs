@@ -769,6 +769,7 @@ fn render_player(
         .repeat(ctx.ui.repeat)
         .layout(layout)
         .time_right(ctx.ui.time_right)
+        .replay_gain(ctx.ui.replay_gain)
         .progress_style(ctx.ui.progress)
         .idle_keys(&library, &queue);
     if let Some(painter) = ctx.art {

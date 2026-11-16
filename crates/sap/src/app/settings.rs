@@ -111,6 +111,7 @@ impl Settings {
             time_right: config.player.time_right.into(),
             borders: config.ui.borders.into(),
             hide_inline_help: !config.ui.inline_help,
+            replay_gain: config.playback.replaygain.into(),
             keys: label_style(icon_set),
             ..UiState::default()
         };

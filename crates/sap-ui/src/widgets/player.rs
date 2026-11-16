@@ -20,10 +20,10 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Widget;
-use sap_core::model::{ArtKey, GenericArt, Track};
+use sap_core::model::{ArtKey, GainMode, GenericArt, Track};
 use sap_core::queue::RepeatMode;
 use sap_core::status::{PlayState, PlayerStatus};
-use sap_core::text::{ellipsize_end, fmt_duration, width};
+use sap_core::text::{ellipsize_end, fmt_duration, fmt_gain, width};
 
 use super::progress::{ProgressBar, ProgressStyle};
 use crate::graphics::ArtPainter;
@@ -91,6 +91,7 @@ pub struct PlayerPanel<'a> {
     layout: PlayerLayout,
     time_right: TimeRight,
     progress: ProgressStyle,
+    replay_gain: GainMode,
     theme: &'a Theme,
     icons: &'a Icons,
     art: Option<&'a ArtPainter<'a>>,
@@ -113,6 +114,7 @@ impl<'a> PlayerPanel<'a> {
             layout: PlayerLayout::Compact,
             time_right: TimeRight::Total,
             progress: ProgressStyle::Dots,
+            replay_gain: GainMode::Off,
             theme,
             icons,
             art: None,
@@ -141,6 +143,13 @@ impl<'a> PlayerPanel<'a> {
         self
     }
 
+    /// Showing the gain ReplayGain applies in `mode` (expanded only).
+    #[must_use]
+    pub const fn replay_gain(mut self, mode: GainMode) -> Self {
+        self.replay_gain = mode;
+        self
+    }
+
     /// Drawing the bar in `style`.
     #[must_use]
     pub const fn progress_style(mut self, style: ProgressStyle) -> Self {
@@ -160,6 +169,17 @@ impl<'a> PlayerPanel<'a> {
     pub const fn idle_keys(mut self, library: &'a str, queue: &'a str) -> Self {
         self.idle_keys = (library, queue);
         self
+    }
+
+    /// The expanded Format line: the encoding, then the ReplayGain applied, unless it's 0 dB.
+    fn format_line(&self, track: &Track) -> String {
+        let format = track.audio.long();
+        match track.replay_gain.applied(self.replay_gain) {
+            Some(applied) if (applied.db * 10.0).round() != 0.0 => {
+                format!("{format} · {}", fmt_gain(applied.db))
+            }
+            _ => format,
+        }
     }
 
     /// A style to draw with. `text`'s background is left out: the player's rows already have
@@ -440,7 +460,7 @@ impl<'a> PlayerPanel<'a> {
         if let Some(genre) = &track.genre {
             lines.push((Some("Genre"), genre.clone(), StyleKey::Text));
         }
-        lines.push((Some("Format"), track.audio.long(), StyleKey::Text));
+        lines.push((Some("Format"), self.format_line(track), StyleKey::Text));
         // The last line is the position bar.
         let field_rows = usize::from(text.height.saturating_sub(1));
         for (row, (label, value, key)) in lines.iter().take(field_rows).enumerate() {

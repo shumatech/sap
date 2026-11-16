@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use sap_core::model::{PlaylistId, SourceId};
+use sap_core::model::{GainMode, PlaylistId, SourceId};
 use sap_core::ports::{ArtistView, LibraryRead, PlaylistRead};
 use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
@@ -136,6 +136,8 @@ pub struct UiState {
     pub borders: Borders,
     /// Whether the inline player goes without its help bar (`ui.inline_help = false`).
     pub hide_inline_help: bool,
+    /// Which ReplayGain values are applied (`playback.replaygain`), for the player to show.
+    pub replay_gain: GainMode,
 }
 
 /// What components read while handling keys and drawing. Nothing in it can be changed: a

@@ -14,6 +14,7 @@ fn live() -> Live {
         ui: UiState::default(),
         artists: ArtistView::Album,
         artwork: None,
+        playing: None,
     }
 }
 
@@ -54,7 +55,7 @@ fn values_are_shown_as_the_file_spells_them() {
     assert_eq!(value("player.layout"), ("last", "last"));
     assert_eq!(value("library.enter"), ("replace", "replace"));
     assert_eq!(value("playback.device"), ("default", "default"));
-    assert_eq!(rows.len(), 24);
+    assert_eq!(rows.len(), 25);
 }
 
 #[test]
@@ -266,4 +267,84 @@ fn devices_are_named_as_the_file_would_and_one_not_there_says_so() {
     let choices = row(&editor, key).choices;
     assert_eq!(choices.last().unwrap().value, "Gone");
     assert_eq!(choices.last().unwrap().detail.as_deref(), Some("not found"));
+}
+
+#[test]
+fn the_replaygain_sample_says_what_the_playing_track_gets() {
+    use crate::config::ReplayGain as Mode;
+    use sap_core::model::ReplayGain;
+    let sample = |mode, playing: Option<ReplayGain>| {
+        let mut config = Config::default();
+        config.playback.replaygain = mode;
+        let editor = SettingsEditor::new(config, Look::default());
+        let row = editor
+            .rows(&Live { playing, ..live() })
+            .into_iter()
+            .find(|row| row.key == "playback.replaygain")
+            .unwrap();
+        match row.sample {
+            Sample::Text(text) => Some(text),
+            Sample::None => None,
+            other => panic!("{other:?}"),
+        }
+    };
+    let both = ReplayGain {
+        track: Some(-6.5),
+        album: Some(-7.25),
+        track_peak: Some(0.9),
+        album_peak: Some(0.95),
+    };
+    let track_only = ReplayGain {
+        track: Some(-2.1),
+        ..ReplayGain::default()
+    };
+    let hot = ReplayGain {
+        album: Some(9.0),
+        album_peak: Some(0.5),
+        ..ReplayGain::default()
+    };
+    let cases = [
+        (Mode::Off, Some(both), None),
+        (Mode::Album, None, None),
+        (
+            Mode::Album,
+            Some(ReplayGain::default()),
+            Some("this track: no ReplayGain tags"),
+        ),
+        (
+            Mode::Album,
+            Some(both),
+            Some("this track: \u{2212}7.3 dB (album)"),
+        ),
+        (
+            Mode::Track,
+            Some(both),
+            Some("this track: \u{2212}6.5 dB (track)"),
+        ),
+        (
+            Mode::Album,
+            Some(track_only),
+            Some("this track: \u{2212}2.1 dB (track, no album gain)"),
+        ),
+        (
+            Mode::Track,
+            Some(hot),
+            Some("this track: +6.0 dB (album, no track gain, held by its peak)"),
+        ),
+    ];
+    for (mode, playing, expected) in cases {
+        assert_eq!(
+            sample(mode, playing).as_deref(),
+            expected,
+            "{mode:?}, {playing:?}"
+        );
+    }
+    assert_eq!(
+        row(
+            &SettingsEditor::new(Config::default(), Look::default()),
+            "playback.replaygain"
+        )
+        .value,
+        "off"
+    );
 }

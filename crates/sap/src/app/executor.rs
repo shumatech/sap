@@ -179,6 +179,12 @@ impl IntentExecutor {
         self.options.seek_large = large;
     }
 
+    /// ReplayGain in `mode` from now on, for the playing track and the next one too.
+    pub fn set_replay_gain(&mut self, mode: GainMode, state: &AppState) {
+        self.options.replay_gain = mode;
+        self.playback.set_gain_mode(mode, &state.queue);
+    }
+
     /// With or without gapless playback from now on: the track after the current one is
     /// loaded early, or no longer.
     pub fn set_gapless(&mut self, gapless: bool, state: &AppState) {

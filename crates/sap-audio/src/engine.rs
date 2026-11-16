@@ -31,7 +31,7 @@ use sap_core::status::{PlayState, PlayerStatus};
 
 use crate::clock::{PlaybackClock, frames_to_time, time_to_frames};
 use crate::decode::{AudioFormat, DecodeError, TrackDecoder};
-use crate::dsp::{ChannelMapper, ResampleError, Resampler, volume_gain};
+use crate::dsp::{ChannelMapper, Gain, ResampleError, Resampler, volume_gain};
 use crate::output::{
     DeviceFormat, Feeder, OutputBackend, OutputError, OutputStream, rate_for, ring,
 };
@@ -80,6 +80,15 @@ pub enum PlayerCommand {
     Stop,
     /// Moves to a position in the track.
     Seek(Duration),
+    /// Changes the gain of queue entry `entry` (linear, 1.0 for none), for ReplayGain: ramped
+    /// over 20 ms if it's the track being decoded (heard within what's already decoded), from its
+    /// start if it's the next track. Ignored for any other entry.
+    SetGain {
+        /// The queue entry.
+        entry: EntryId,
+        /// Its new gain.
+        gain: f32,
+    },
     /// Sets the volume, 0 to 100 %.
     SetVolume(u8),
     /// Mutes or unmutes, keeping the volume.
@@ -329,7 +338,8 @@ struct Output {
 struct Track {
     entry: EntryId,
     locator: Locator,
-    gain: f32,
+    /// Its ReplayGain, ramped to a new one.
+    gain: Gain,
     decoder: TrackDecoder,
     duration: Option<Duration>,
 }
@@ -348,7 +358,7 @@ impl Track {
         Ok(Self {
             entry,
             locator,
-            gain,
+            gain: Gain::new(gain, rate),
             decoder,
             duration,
         })
@@ -359,7 +369,7 @@ impl Track {
         NextTrack {
             entry: self.entry,
             locator: self.locator.clone(),
-            gain: self.gain,
+            gain: self.gain.target(),
         }
     }
 }
@@ -367,6 +377,8 @@ impl Track {
 /// The next track: opening on a helper thread, or open.
 struct Next {
     entry: EntryId,
+    /// Its gain: the one it was sent with, or a [`PlayerCommand::SetGain`] since.
+    gain: f32,
     opening: Opening,
 }
 
@@ -380,7 +392,7 @@ impl Next {
     fn open(next: NextTrack, opener: &Arc<dyn StreamOpener>) -> Self {
         let (sender, receiver) = mpsc::channel();
         let opener = Arc::clone(opener);
-        let entry = next.entry;
+        let (entry, gain) = (next.entry, next.gain);
         let spawned = thread::Builder::new()
             .name("sap-audio-open".to_owned())
             .spawn(move || {
@@ -393,6 +405,7 @@ impl Next {
         }
         Self {
             entry,
+            gain,
             opening: Opening::Waiting(receiver),
         }
     }
@@ -577,6 +590,7 @@ impl Worker {
             },
             PlayerCommand::Stop => self.stop(),
             PlayerCommand::Seek(to) => self.seek(to),
+            PlayerCommand::SetGain { entry, gain } => self.set_track_gain(entry, gain),
             PlayerCommand::SetVolume(volume) => {
                 self.volume = volume.min(100);
                 self.apply_gain();
@@ -618,6 +632,29 @@ impl Worker {
             0.0
         } else {
             volume_gain(self.volume)
+        }
+    }
+
+    /// A track's new gain: the decoding track's ramps to it; the next track and the heard one
+    /// (should it come back) take it as it is.
+    fn set_track_gain(&mut self, entry: EntryId, gain: f32) {
+        if let Some(current) = &mut self.current
+            && current.track.entry == entry
+        {
+            current.track.gain.set(gain);
+        }
+        if let Some(previous) = &mut self.previous
+            && previous.entry == entry
+        {
+            previous.gain.set_now(gain);
+        }
+        if let Some(next) = &mut self.next
+            && next.entry == entry
+        {
+            next.gain = gain;
+            if let Opening::Ready(track) = &mut next.opening {
+                track.gain.set_now(gain);
+            }
         }
     }
 
@@ -1006,7 +1043,9 @@ impl Worker {
             return;
         };
         let message = match receiver.try_recv() {
-            Ok(Ok(track)) => {
+            Ok(Ok(mut track)) => {
+                // Opened with the gain it was sent with: a `SetGain` may have come since.
+                track.gain.set_now(next.gain);
                 next.opening = Opening::Ready(track);
                 return;
             }
@@ -1076,7 +1115,8 @@ impl Worker {
                     })
                 }
                 .and_then(|()| {
-                    apply_track_gain(&mut current.mapped, current.track.gain);
+                    let channels = usize::from(current.mapper.to_channels());
+                    current.track.gain.apply(&mut current.mapped, channels);
                     current
                         .resampler
                         .process(&current.mapped, &mut current.pending)
@@ -1276,14 +1316,6 @@ impl Worker {
             muted: self.muted,
         };
         *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status;
-    }
-}
-
-fn apply_track_gain(samples: &mut [f32], gain: f32) {
-    if (gain - 1.0).abs() > f32::EPSILON {
-        for sample in samples {
-            *sample *= gain;
-        }
     }
 }
 

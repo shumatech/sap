@@ -878,3 +878,86 @@ fn a_device_lost_near_the_end_of_a_track_carries_on_from_it() {
     );
     assert_eq!(harness.advanced(), [(0, 1)]);
 }
+
+/// The largest step between a channel's neighbouring samples in interleaved stereo.
+fn biggest_step(samples: &[f32]) -> f32 {
+    samples
+        .windows(4)
+        .step_by(2)
+        .map(|pair| (pair[2] - pair[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn set_gain_ramps_the_playing_track_to_its_new_level() {
+    let harness = Harness::with_rates(&[44_100], |capture| capture.hold(true));
+    harness.load(0, A, false);
+    harness.settle(|status| status.state == PlayState::Playing);
+    harness.send(PlayerCommand::SetGain {
+        entry: harness.entries[0],
+        gain: 0.5,
+    });
+    // Another entry's gain changes nothing here.
+    harness.send(PlayerCommand::SetGain {
+        entry: harness.entries[5],
+        gain: 0.1,
+    });
+    harness.settle(|_| true);
+    harness.capture.hold(false);
+    harness.finished(0);
+    let played = harness.capture.samples();
+    let source = decoded(A);
+    assert_eq!(played.len(), source.len());
+    // What was decoded before is as it was; the last half second is at the new level.
+    let early = RAMP_44 * 2..4_410 * 2;
+    assert!(
+        played[early.clone()]
+            .iter()
+            .zip(&source[early])
+            .all(|(a, b)| a.to_bits() == b.to_bits()),
+        "already decoded"
+    );
+    let late = 22_050 * 2;
+    assert!(
+        played[late..]
+            .iter()
+            .zip(&source[late..])
+            .all(|(a, b)| (a - b * 0.5).abs() < 1e-6),
+        "at the new gain"
+    );
+    assert!(
+        biggest_step(&played) <= biggest_step(&source) + 1e-3,
+        "no jump"
+    );
+}
+
+#[test]
+fn set_gain_for_the_next_track_applies_from_its_start() {
+    let harness = Harness::with_rates(&[44_100], |_| {});
+    harness.load(0, A, false);
+    harness.set_next(1, B);
+    harness.send(PlayerCommand::SetGain {
+        entry: harness.entries[1],
+        gain: 0.25,
+    });
+    harness.finished(1);
+    let first = decoded(A);
+    let expected: Vec<f32> = first
+        .iter()
+        .copied()
+        .chain(decoded(B).into_iter().map(|sample| sample * 0.25))
+        .collect();
+    let played = harness.capture.samples();
+    assert!(
+        same_after(&played[..first.len()], &first, RAMP_44),
+        "a as it was"
+    );
+    assert!(
+        played.len() == expected.len()
+            && played[first.len()..]
+                .iter()
+                .zip(&expected[first.len()..])
+                .all(|(a, b)| (a - b).abs() < 1e-6),
+        "b at its new gain from its first sample"
+    );
+}

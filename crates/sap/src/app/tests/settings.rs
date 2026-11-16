@@ -541,3 +541,74 @@ fn the_output_device_changes_at_once_and_one_refused_is_put_back() {
         "the default"
     );
 }
+
+#[test]
+fn replaygain_changes_the_playing_and_next_tracks_at_once_and_shows_what_it_did() {
+    use sap_core::model::{GainMode, ReplayGain};
+    let tagged = |name, db: f32| Track {
+        replay_gain: ReplayGain {
+            track: Some(db),
+            album: Some(db - 2.0),
+            track_peak: Some(0.5),
+            album_peak: Some(0.5),
+        },
+        ..track(name, 200)
+    };
+    let tracks = vec![tagged("A", -6.0), tagged("B", -3.0)];
+    let gains = |mode| -> Vec<f32> {
+        tracks
+            .iter()
+            .map(|track| track.replay_gain.factor(mode))
+            .collect()
+    };
+    let mut harness = AppHarness::new();
+    let ids = harness.queue(tracks.clone());
+    harness.keys("space ctrl-p").engine(PlayerEvent::Started {
+        entry: ids[0],
+        duration: Some(secs(200)),
+    });
+    harness.take_commands();
+    to(&mut harness, "playback.replaygain");
+    let set_gains = |harness: &AppHarness| -> Vec<(sap_core::queue::EntryId, f32)> {
+        harness
+            .take_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                PlayerCommand::SetGain { entry, gain } => Some((entry, gain)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    harness.keys("right");
+    let track = gains(GainMode::Track);
+    assert_eq!(
+        set_gains(&harness),
+        [(ids[0], track[0]), (ids[1], track[1])]
+    );
+    let screen = harness.snapshot(100, 40);
+    assert!(
+        screen.contains("this track: \u{2212}6.0 dB (track)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("· \u{2212}6.0 dB"),
+        "the player's Format line: {screen}"
+    );
+
+    // track → album → off.
+    harness.keys("right right");
+    let album = gains(GainMode::Album);
+    assert_eq!(
+        set_gains(&harness),
+        [
+            (ids[0], album[0]),
+            (ids[1], album[1]),
+            (ids[0], 1.0),
+            (ids[1], 1.0)
+        ]
+    );
+    let screen = harness.snapshot(100, 40);
+    assert!(!screen.contains("this track"), "{screen}");
+    assert!(!screen.contains(" dB"), "{screen}");
+}

@@ -48,6 +48,21 @@ impl PlaybackController {
         self.gapless = gapless;
     }
 
+    /// ReplayGain in `mode` from now on: the current entry's gain and the next one's change in
+    /// the engine at once, the current one ramped.
+    pub fn set_gain_mode(&mut self, mode: GainMode, queue: &PlayQueue) {
+        self.gain_mode = mode;
+        let entries = queue.current().into_iter().chain(self.next);
+        for entry in entries {
+            if let Some(queued) = queue.get(entry) {
+                self.player.send(PlayerCommand::SetGain {
+                    entry,
+                    gain: queued.track.replay_gain.factor(mode),
+                });
+            }
+        }
+    }
+
     /// A controller driving `player`, with or without gapless playback, applying ReplayGain in
     /// `gain_mode`.
     #[must_use]

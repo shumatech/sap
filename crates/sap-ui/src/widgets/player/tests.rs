@@ -96,6 +96,7 @@ struct Case {
     layout: PlayerLayout,
     repeat: RepeatMode,
     time_right: TimeRight,
+    replay_gain: GainMode,
     width: u16,
 }
 
@@ -108,6 +109,7 @@ impl Case {
             layout: PlayerLayout::Compact,
             repeat: RepeatMode::All,
             time_right: TimeRight::Total,
+            replay_gain: GainMode::Off,
             width: 96,
         }
     }
@@ -125,7 +127,8 @@ impl Case {
                 let mut panel = PlayerPanel::new(now, &self.status, theme, &icons)
                     .layout(self.layout)
                     .repeat(self.repeat)
-                    .time_right(self.time_right);
+                    .time_right(self.time_right)
+                    .replay_gain(self.replay_gain);
                 if let Some(painter) = painter {
                     panel = panel.artwork(painter);
                 }
@@ -269,4 +272,46 @@ fn players() {
     let _ = writeln!(out, "{}", mono.label);
     out.push_str(&mono.draw(&Theme::builtin("mono").unwrap(), Some(&mut ascii())));
     insta::assert_snapshot!(out);
+}
+
+#[test]
+fn the_expanded_format_line_ends_with_the_replaygain_applied() {
+    use sap_core::model::ReplayGain;
+    let format = |mode, gains: ReplayGain, layout| {
+        let mut case = Case::new("replaygain");
+        case.track = Some(Track {
+            replay_gain: gains,
+            ..numb()
+        });
+        case.layout = layout;
+        case.replay_gain = mode;
+        case.width = 91;
+        case.draw(&Theme::default(), None)
+    };
+    let tagged = ReplayGain {
+        track: Some(-6.5),
+        album: Some(0.02),
+        track_peak: Some(0.9),
+        album_peak: Some(0.9),
+    };
+    let expanded = format(GainMode::Track, tagged, PlayerLayout::Expanded);
+    assert!(
+        expanded
+            .contains("Format  FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps · \u{2212}6.5 dB"),
+        "{expanded}"
+    );
+    for (mode, gains, layout, why) in [
+        (GainMode::Off, tagged, PlayerLayout::Expanded, "off"),
+        (GainMode::Album, tagged, PlayerLayout::Expanded, "0.0 dB"),
+        (
+            GainMode::Track,
+            ReplayGain::default(),
+            PlayerLayout::Expanded,
+            "untagged",
+        ),
+        (GainMode::Track, tagged, PlayerLayout::Compact, "compact"),
+    ] {
+        let text = format(mode, gains, layout);
+        assert!(!text.contains(" dB"), "{why}: {text}");
+    }
 }

@@ -103,6 +103,20 @@ pub fn fmt_relative_time(then: SystemTime, now: SystemTime) -> String {
     }
 }
 
+/// A gain in dB to one decimal, signed, with a real minus sign: `−6.5 dB`, `+1.2 dB`, `0.0 dB`.
+#[must_use]
+pub fn fmt_gain(db: f32) -> String {
+    let tenths = (db * 10.0).round();
+    let sign = if tenths < 0.0 {
+        "\u{2212}"
+    } else if tenths > 0.0 {
+        "+"
+    } else {
+        ""
+    };
+    format!("{sign}{:.1} dB", tenths.abs() / 10.0)
+}
+
 fn ago(count: u64, unit: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };
     format!("{count} {unit}{plural} ago")
@@ -114,6 +128,15 @@ mod tests {
 
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn gains() {
+        assert_eq!(fmt_gain(-6.5), "\u{2212}6.5 dB");
+        assert_eq!(fmt_gain(1.24), "+1.2 dB");
+        assert_eq!(fmt_gain(-0.04), "0.0 dB");
+        assert_eq!(fmt_gain(0.0), "0.0 dB");
+        assert_eq!(fmt_gain(-12.06), "\u{2212}12.1 dB");
     }
 
     #[test]
