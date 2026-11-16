@@ -28,8 +28,6 @@ mouse = true
 media_controls = true
 # What inline mode leaves when sap exits: clear | keep.
 inline_exit = "clear"
-# Whether inline mode leaves a line in the scrollback for each track played.
-inline_history = false
 # Whether the inline player shows its help bar. Without it, toasts take the player's details line.
 inline_help = true
 # How every progress bar is drawn: dots | line | blocks | ascii.
@@ -81,10 +79,6 @@ prefer_embedded_art = false
 # The most disk space artwork thumbnails take (B, KB, MB, GB, KiB, MiB, GiB). The least
 # recently shown are deleted first. 0 keeps none.
 art_cache_size = "200 MB"
-
-[sources]
-# Rescan folder sources automatically when their files change.
-watch = false
 
 [playlists]
 # The playlist directory. Empty means Playlists in your music folder (~/Music/Playlists), or

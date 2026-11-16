@@ -276,14 +276,6 @@ mod unix {
     }
 
     #[test]
-    fn network_mounts_cant_be_watched() {
-        let tree = Tree::new();
-        assert!(tree.source().info().capabilities.can_watch);
-        let gone = FolderSource::new(tree.path("gone"));
-        assert!(!gone.info().capabilities.can_watch);
-    }
-
-    #[test]
     fn symlinked_files_are_listed_and_dangling_links_skipped() {
         let tree = Tree::new();
         tree.copy("audio/same-song.flac", "a.flac");

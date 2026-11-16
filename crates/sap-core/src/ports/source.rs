@@ -15,13 +15,7 @@ use crate::model::{Locator, Track};
 
 /// What the UI may offer for a source's tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent capabilities, as DESIGN.md §4.10 lists them"
-)]
 pub struct Capabilities {
-    /// Changes can be watched for, instead of only found by rescanning.
-    pub can_watch: bool,
     /// Streams can seek.
     pub seekable: bool,
     /// Durations are known before playing.
@@ -259,7 +253,6 @@ mod tests {
                 kind: "memory",
                 location: "memory:".to_owned(),
                 capabilities: Capabilities {
-                    can_watch: false,
                     seekable: true,
                     known_durations: true,
                     offline_ok: true,

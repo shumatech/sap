@@ -174,8 +174,7 @@ const fn edit(
     spec
 }
 
-/// Every setting, in the order shown. Inline history and source watching join with the steps
-/// that build them.
+/// Every setting, in the order shown.
 pub(crate) const SETTINGS: &[Spec] = &[
     Spec {
         edit: Some(Edit {

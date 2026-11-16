@@ -56,7 +56,6 @@ impl SourceProvider for FolderSource {
             kind: FOLDER_KIND,
             location: self.root.display().to_string(),
             capabilities: Capabilities {
-                can_watch: can_watch(&self.root),
                 seekable: true,
                 known_durations: true,
                 offline_ok: true,
@@ -87,35 +86,6 @@ impl SourceProvider for FolderSource {
             source: Box::new(error),
         })
     }
-}
-
-/// Whether changes under `root` can be watched for. Network file systems change behind the
-/// kernel's back (an sshfs mount sees nothing done on the server), so they're rescanned instead.
-/// FUSE counts as network: most FUSE mounts are, and a missed watch only means a rescan.
-#[cfg(target_os = "linux")]
-fn can_watch(root: &Path) -> bool {
-    /// `f_type` values from `linux/magic.h`.
-    const NETWORK: [i128; 9] = [
-        0x6969,      // NFS
-        0x517B,      // SMB
-        0xFF53_4D42, // CIFS
-        0xFE53_4D42, // SMB2
-        0x6573_5546, // FUSE, including sshfs
-        0x00C3_6400, // Ceph
-        0x7375_7245, // Coda
-        0x5346_414F, // AFS
-        0x0102_1997, // 9P
-    ];
-    rustix::fs::statfs(root).is_ok_and(|stats| {
-        // Masked, since `f_type` is signed and 32 bits wide on some targets.
-        !NETWORK.contains(&(i128::from(stats.f_type) & 0xFFFF_FFFF))
-    })
-}
-
-/// Whether changes under `root` can be watched for.
-#[cfg(not(target_os = "linux"))]
-fn can_watch(root: &Path) -> bool {
-    root.is_dir()
 }
 
 /// Whether `path` has an audio extension.
