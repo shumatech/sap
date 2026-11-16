@@ -37,13 +37,17 @@ impl fmt::Display for Locator {
     }
 }
 
-/// ReplayGain adjustments in dB.
+/// ReplayGain, as the tags give it: gains in dB, and the peaks that go with them.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ReplayGain {
     /// Gain to normalize this track.
     pub track: Option<f32>,
     /// Gain to normalize the album as a whole.
     pub album: Option<f32>,
+    /// The track's loudest sample, linear (1.0 is full scale).
+    pub track_peak: Option<f32>,
+    /// The album's loudest sample, linear.
+    pub album_peak: Option<f32>,
 }
 
 /// MusicBrainz identifiers from the tags.

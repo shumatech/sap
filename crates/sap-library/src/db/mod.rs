@@ -21,6 +21,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0001_initial.sql")),
         M::up(include_str!("migrations/0002_playlists.sql")),
         M::up(include_str!("migrations/0003_playlist_kinds.sql")),
+        M::up(include_str!("migrations/0004_replaygain_peaks.sql")),
     ])
 }
 

@@ -485,6 +485,8 @@ fn every_track_field_survives_the_database() {
             t.replay_gain = ReplayGain {
                 track: Some(-6.5),
                 album: Some(-7.25),
+                track_peak: Some(0.988_525),
+                album_peak: Some(1.05),
             };
             t.musicbrainz = MusicBrainzIds {
                 recording: Some("rec".to_owned()),

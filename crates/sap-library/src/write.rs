@@ -35,7 +35,7 @@ pub struct Stored {
 const SEPARATOR: char = '\u{1F}';
 
 /// The `tracks` columns [`WriteConn::put_track`] writes, after `source_id` and `album_id`.
-const WRITTEN_COLUMNS: [&str; 34] = [
+const WRITTEN_COLUMNS: [&str; 36] = [
     "locator",
     "directory",
     "mtime",
@@ -62,6 +62,8 @@ const WRITTEN_COLUMNS: [&str; 34] = [
     "mb_release_group_id",
     "rg_track_gain",
     "rg_album_gain",
+    "rg_track_peak",
+    "rg_album_peak",
     "duration_ms",
     "codec",
     "bitrate_mode",
@@ -194,6 +196,8 @@ impl WriteConn<'_> {
                 track.musicbrainz.release_group,
                 track.replay_gain.track,
                 track.replay_gain.album,
+                track.replay_gain.track_peak,
+                track.replay_gain.album_peak,
                 track.duration.map(columns::duration_ms),
                 columns::codec_text(&track.audio.codec),
                 columns::bitrate_mode_text(track.audio.bitrate_mode),

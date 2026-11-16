@@ -422,3 +422,97 @@ mod sample {
         }
     }
 }
+
+/// Copies `fixture` to `dir` with `items` written to its main tag, and reads it.
+fn read_with(dir: &Path, fixture: &str, items: &[(ItemKey, &str)]) -> Track {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile as _, TaggedFileExt as _};
+    use lofty::tag::Tag;
+
+    let path = dir.join(fixture.rsplit('/').next().unwrap());
+    std::fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+    let mut file = lofty::read_from_path(&path).unwrap();
+    let tag_type = file.primary_tag_type();
+    if file.tag(tag_type).is_none() {
+        file.insert_tag(Tag::new(tag_type));
+    }
+    let tag = file.tag_mut(tag_type).unwrap();
+    for (key, value) in items {
+        assert!(
+            tag.insert_text(*key, (*value).to_owned()),
+            "{fixture}: {key:?} written"
+        );
+    }
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+    TagReader::new()
+        .read(&path)
+        .unwrap_or_else(|error| panic!("{fixture}: {error:?}"))
+}
+
+#[test]
+fn replaygain_gains_and_peaks_are_read_in_every_tag_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let items = [
+        (ItemKey::ReplayGainTrackGain, "-6.50 dB"),
+        (ItemKey::ReplayGainTrackPeak, "0.988525"),
+        (ItemKey::ReplayGainAlbumGain, "-7.25 dB"),
+        (ItemKey::ReplayGainAlbumPeak, "1.044"),
+    ];
+    // ID3v2 (`TXXX`), Vorbis comments in FLAC and Ogg, MP4 freeform atoms.
+    for fixture in [
+        "audio/same-song-320.mp3",
+        "audio/same-song.flac",
+        "audio/same-song.ogg",
+        "audio/same-song-aac.m4a",
+    ] {
+        let track = read_with(dir.path(), fixture, &items);
+        assert_eq!(
+            track.replay_gain,
+            ReplayGain {
+                track: Some(-6.5),
+                album: Some(-7.25),
+                track_peak: Some(0.988_525),
+                album_peak: Some(1.044),
+            },
+            "{fixture}"
+        );
+    }
+}
+
+#[test]
+fn opus_r128_gains_have_no_peaks_and_bad_peaks_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = read_with(
+        dir.path(),
+        "audio/same-song.opus",
+        &[
+            (ItemKey::R128TrackGain, "-2560"),
+            (ItemKey::R128AlbumGain, "0"),
+        ],
+    );
+    assert_eq!(
+        track.replay_gain,
+        ReplayGain {
+            track: Some(-5.0),
+            album: Some(5.0),
+            track_peak: None,
+            album_peak: None,
+        }
+    );
+    let track = read_with(
+        dir.path(),
+        "audio/same-song.flac",
+        &[
+            (ItemKey::ReplayGainTrackGain, "+1.20 dB"),
+            (ItemKey::ReplayGainTrackPeak, "loud"),
+            (ItemKey::ReplayGainAlbumPeak, "-0.5"),
+        ],
+    );
+    assert_eq!(
+        track.replay_gain,
+        ReplayGain {
+            track: Some(1.2),
+            ..ReplayGain::default()
+        }
+    );
+}

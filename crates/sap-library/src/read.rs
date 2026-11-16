@@ -592,10 +592,11 @@ pub(crate) const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.al
     t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
     t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
     t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
-    t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id";
+    t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, t.rg_track_peak, \
+    t.rg_album_peak";
 
 /// How many columns [`TRACK_COLUMNS`] has.
-pub(crate) const TRACK_COLUMN_COUNT: usize = 29;
+pub(crate) const TRACK_COLUMN_COUNT: usize = 31;
 
 /// A track from the first [`TRACK_COLUMN_COUNT`] columns of `row`. Its credited artists are
 /// filled in separately.
@@ -641,6 +642,8 @@ pub(crate) fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
         replay_gain: ReplayGain {
             track: row.get(24)?,
             album: row.get(25)?,
+            track_peak: row.get(29)?,
+            album_peak: row.get(30)?,
         },
         musicbrainz: MusicBrainzIds {
             recording: row.get(26)?,

@@ -61,6 +61,16 @@ pub(super) fn gain(value: &str) -> Option<f32> {
         .filter(|gain: &f32| gain.is_finite())
 }
 
+/// A ReplayGain peak such as `0.988525`: the loudest sample, linear. Anything but a positive
+/// number is dropped.
+pub(super) fn peak(value: &str) -> Option<f32> {
+    value
+        .trim()
+        .parse()
+        .ok()
+        .filter(|peak: &f32| peak.is_finite() && *peak > 0.0)
+}
+
 /// An Opus `R128_*_GAIN` (RFC 7845): a Q7.8 integer gain to -23 LUFS, converted to a ReplayGain
 /// adjustment, whose reference is 5 dB louder (-18 LUFS).
 pub(super) fn r128_gain(value: &str) -> Option<f32> {
@@ -132,5 +142,14 @@ mod tests {
         assert_eq!(r128_gain("0"), Some(5.0));
         assert_eq!(r128_gain("-2560"), Some(-5.0));
         assert_eq!(r128_gain("x"), None);
+    }
+
+    #[test]
+    fn peaks_are_positive_numbers() {
+        assert_eq!(peak("0.988525"), Some(0.988_525));
+        assert_eq!(peak(" 1.2 "), Some(1.2));
+        for bad in ["", "0", "-0.5", "loud", "NaN", "inf"] {
+            assert_eq!(peak(bad), None, "{bad:?}");
+        }
     }
 }

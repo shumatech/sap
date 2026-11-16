@@ -342,6 +342,8 @@ fn track(path: &Path, file: &TaggedFile, format: Format) -> Track {
     track.replay_gain = ReplayGain {
         track: tags.gain(ItemKey::ReplayGainTrackGain, ItemKey::R128TrackGain),
         album: tags.gain(ItemKey::ReplayGainAlbumGain, ItemKey::R128AlbumGain),
+        track_peak: tags.peak(ItemKey::ReplayGainTrackPeak),
+        album_peak: tags.peak(ItemKey::ReplayGainAlbumPeak),
     };
     track.musicbrainz = MusicBrainzIds {
         recording: tags.first(ItemKey::MusicBrainzRecordingId),
@@ -404,6 +406,11 @@ impl<'a> Tags<'a> {
                 self.first(r128)
                     .and_then(|value| normalize::r128_gain(&value))
             })
+    }
+
+    /// A ReplayGain peak. Opus's R128 tags have none.
+    fn peak(&self, key: ItemKey) -> Option<f32> {
+        self.first(key).and_then(|value| normalize::peak(&value))
     }
 }
 

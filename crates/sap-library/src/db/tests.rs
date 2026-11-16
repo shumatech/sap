@@ -51,7 +51,7 @@ fn the_migrations_are_valid() {
 #[test]
 fn a_new_database_has_the_whole_schema() {
     let db = LibraryDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 3);
+    assert_eq!(db.schema_version().unwrap(), 4);
     assert_eq!(db.path(), None);
     assert_eq!(
         tables(&db),
@@ -80,7 +80,7 @@ fn opening_again_keeps_the_data_and_the_version() {
         parents(&db);
     }
     let db = LibraryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 3);
+    assert_eq!(db.schema_version().unwrap(), 4);
     let sources: i64 = db
         .conn()
         .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
@@ -242,4 +242,43 @@ fn file_playlists_become_m3u_playlists() {
             ("other".to_owned(), None),
         ]
     );
+}
+
+#[test]
+fn replaygain_peaks_are_added_and_every_track_is_read_again() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    migrations().to_version(&mut conn, 3).unwrap();
+    conn.execute_batch(
+        "INSERT INTO sources (id, kind, name, location, priority, added_at) \
+         VALUES (1, 'folder', 'Music', '/music', 1, 0);
+         INSERT INTO artists (id, key, name) VALUES (1, 'a', 'A');
+         INSERT INTO albums (id, key, artist_id, title) VALUES (1, 'a b', 1, 'B');",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO tracks (source_id, album_id, locator, directory, mtime, size, quality, \
+         codec, bitrate_mode, rg_track_gain) \
+         VALUES (1, 1, '/music/a.flac', '/music', 1700000000000000000, 1234, 0, 'flac', \
+         'unknown', -6.5)",
+        [],
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let row: (i64, i64, Option<f64>, Option<f64>, Option<f64>) = conn
+        .query_row(
+            "SELECT mtime, size, rg_track_gain, rg_track_peak, rg_album_peak FROM tracks",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    // No file has that mtime, so its change token never matches and the next scan reads it.
+    assert_eq!(row, (-1, 1234, Some(-6.5), None, None));
 }
