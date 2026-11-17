@@ -234,7 +234,8 @@ fn sixel_frames(world: &World, height: u16) -> Buffer {
 #[test]
 fn an_image_entry_cut_off_at_the_bottom_shows_its_top() {
     let mut world = world();
-    // Album 1 (Led Zeppelin IV) has an image.
+    // Album 1 (Led Zeppelin IV) has an image; album 2 (Led Zeppelin II), earlier, comes first
+    // and has the cursor.
     world.library = FakeLibrary::default();
     world.library.add(
         "Led Zeppelin",
@@ -242,18 +243,24 @@ fn an_image_entry_cut_off_at_the_bottom_shows_its_top() {
         1971,
         &[(1, "Black Dog", 296)],
     );
-    // Rows: the filter row, the top border, *All albums* (3 lines), then the album: the
-    // album's art starts at y 5 and is whole in 10 lines, cut off in 7.
-    let whole = sixel_frames(&world, 10);
+    world.library.add(
+        "Led Zeppelin",
+        "Led Zeppelin II",
+        1969,
+        &[(1, "Whole Lotta Love", 334)],
+    );
+    // Rows: the filter row, the top border, *All albums* and the two albums (3 lines each):
+    // album 1's art starts at y 8 and is whole in 13 lines, cut off in 10.
+    let whole = sixel_frames(&world, 13);
     let art_x = (0..whole.area.width)
-        .find(|&x| whole[(x, 5)].symbol().starts_with('\x1b'))
+        .find(|&x| whole[(x, 8)].symbol().starts_with('\x1b'))
         .expect("the image, whole");
-    let cut = sixel_frames(&world, 7);
-    let top = cut[(art_x, 5)].symbol();
+    let cut = sixel_frames(&world, 10);
+    let top = cut[(art_x, 8)].symbol();
     assert!(top.starts_with('\x1b'), "an image, cut off: {top:?}");
     assert_ne!(
         top,
-        whole[(art_x, 5)].symbol(),
+        whole[(art_x, 8)].symbol(),
         "its top rows, not the whole"
     );
 }
@@ -1264,7 +1271,7 @@ fn find(view: &mut LibraryView, world: &World, query: &str) {
     }
 }
 
-/// The names the focused artists pane shows, the pinned entry as `*`.
+/// The names the focused artists pane shows, the *All* entry as `*`.
 fn shown_artists(view: &LibraryView) -> Vec<String> {
     let names = |entry: usize| {
         entry.checked_sub(1).map_or("*".to_owned(), |index| {
@@ -1293,7 +1300,7 @@ fn quick_find_narrows_the_focused_pane_and_the_others_follow() {
     assert_eq!(
         shown_artists(&view),
         ["Rush"],
-        "the pinned entry never matches"
+        "the *All* entry never matches"
     );
     assert_eq!(artist(&view), Some("Rush"));
     view.refresh(LibraryPane::Tracks, &world.ctx());

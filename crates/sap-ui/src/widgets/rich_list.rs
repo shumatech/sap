@@ -5,7 +5,6 @@
 //! they're in view, with a gutter that marks the selection.
 //!
 //! - `↑`/`↓` wrap around; `PgUp`/`PgDn` move by the rows in view; `Home`/`End` jump.
-//! - A pinned first row (*All artists*, *All albums*) stays at the top while the rest scrolls.
 //! - The selected row has a `▌` gutter mark and `list.selected` in the focused pane, `▸` and
 //!   `list.selected.blur` otherwise, so color is never the only cue. Marked rows (the queue's
 //!   block selection) get the `▌` mark and `list.marked`.
@@ -147,7 +146,7 @@ impl ListState {
         self.cursor = (self.cursor + self.page_size()).min(len.saturating_sub(1));
     }
 
-    /// The first row (the pinned one, if any).
+    /// The first row.
     pub const fn home(&mut self) {
         self.cursor = 0;
     }
@@ -249,11 +248,10 @@ pub(crate) struct Placed {
 }
 
 /// Scrolls `state` so the cursor row is wholly in view (unless it's taller than the area), and
-/// places the rows in view. Row 0 stays at the top when `pinned`.
+/// places the rows in view.
 pub(crate) fn layout(
     state: &mut ListState,
     len: usize,
-    pinned: bool,
     area_height: u16,
     height: impl Fn(usize) -> u16,
 ) -> Vec<Placed> {
@@ -266,51 +264,30 @@ pub(crate) fn layout(
     }
     state.cursor = state.cursor.min(len - 1);
     let mut placed = Vec::new();
-    let mut top = 0;
-    let first = usize::from(pinned && len > 1);
-    if first == 1 {
-        let pin = height(0).min(area_height);
-        placed.push(Placed {
-            index: 0,
-            y: 0,
-            height: pin,
-        });
-        top = pin;
+    let room = u32::from(area_height);
+    let mut offset = state.offset.min(state.cursor);
+    let span =
+        |from: usize, to: usize| -> u32 { (from..=to).map(|index| u32::from(height(index))).sum() };
+    while offset < state.cursor && span(offset, state.cursor) > room {
+        offset += 1;
     }
-    let room = area_height - top;
-    // Pinned row 0 doesn't scroll; the rest do, from `first`.
-    let mut offset = state.offset.clamp(first, len - 1);
-    if room > 0 {
-        if state.cursor >= first {
-            if state.cursor < offset {
-                offset = state.cursor;
-            }
-            let span = |from: usize, to: usize| -> u32 {
-                (from..=to).map(|index| u32::from(height(index))).sum()
-            };
-            while offset < state.cursor && span(offset, state.cursor) > u32::from(room) {
-                offset += 1;
-            }
+    // Don't leave room at the bottom while rows above are scrolled out of view.
+    let mut below = 0;
+    for index in offset..len {
+        below += u32::from(height(index));
+        if below >= room {
+            break;
         }
-        // Don't leave room at the bottom while rows above are scrolled out of view.
-        let room = u32::from(room);
-        let mut below = 0;
-        for index in offset..len {
-            below += u32::from(height(index));
-            if below >= room {
-                break;
-            }
-        }
-        while offset > first && below + u32::from(height(offset - 1)) <= room {
-            offset -= 1;
-            below += u32::from(height(offset));
-        }
+    }
+    while offset > 0 && below + u32::from(height(offset - 1)) <= room {
+        offset -= 1;
+        below += u32::from(height(offset));
     }
     state.offset = offset;
-    let mut y = top;
+    let mut y = 0;
     let mut whole = 0;
     let mut index = offset;
-    while y < area_height && index < len && room > 0 {
+    while y < area_height && index < len {
         let h = height(index);
         placed.push(Placed {
             index,
@@ -333,7 +310,6 @@ pub struct RichList<'a, T> {
     theme: &'a Theme,
     icons: &'a Icons,
     focused: bool,
-    pinned: bool,
     marked: Range<usize>,
     view: Option<&'a [usize]>,
     highlights: Option<&'a dyn Fn(usize) -> Vec<u32>>,
@@ -349,7 +325,6 @@ impl<'a, T: ListRow> RichList<'a, T> {
             theme,
             icons,
             focused: false,
-            pinned: false,
             marked: 0..0,
             view: None,
             highlights: None,
@@ -361,13 +336,6 @@ impl<'a, T: ListRow> RichList<'a, T> {
     #[must_use]
     pub const fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
-        self
-    }
-
-    /// With row 0 pinned at the top.
-    #[must_use]
-    pub const fn pinned(mut self, pinned: bool) -> Self {
-        self.pinned = pinned;
         self
     }
 
@@ -456,7 +424,7 @@ impl<T: ListRow> StatefulWidget for RichList<'_, T> {
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut ListState) {
         let rows = self.rows;
-        let placed = layout(state, self.len(), self.pinned, area.height, |position| {
+        let placed = layout(state, self.len(), area.height, |position| {
             rows[self.shown(position)].height()
         });
         state.drawn = Some((area, placed.clone()));

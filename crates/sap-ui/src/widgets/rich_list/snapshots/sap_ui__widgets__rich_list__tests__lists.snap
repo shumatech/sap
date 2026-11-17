@@ -105,8 +105,8 @@ mono: marked rows 3–5, cursor on 4
 │aaaaaaaaaaaaaaaa│
 a: bold
 b: reversed
-pinned, scrolled to the end
-│ Entry 0        │
+scrolled to the end
+│ Entry 6        │
 │ detail 1       │
 │ detail 2       │
 │▌Entry 7        │

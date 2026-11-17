@@ -33,8 +33,8 @@ f: fg Black, bg Cyan
 59 columns, Artists focused, Full borders
 │ Filter ▏                                    all 21 tracks │
 │┏ Artists ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
-│┃ All artists                                             ┃│
-│┃ 5 artists · 21 tracks                                   ┃│
+│┃ Daft Punk                                               ┃│
+│┃ 1 album · 2 tracks                                      ┃│
 │┃ Led Zeppelin                                            ┃│
 │┃ 2 albums · 4 tracks                                     ┃│
 │┃▌Pink Floyd                                              ┃│
@@ -43,8 +43,8 @@ f: fg Black, bg Cyan
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/5 ━┛│
 │aaaaaaaaa....................................aaaaaaaaaaaaa.│
 │bcccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-│b.ddddddddddd.............................................b│
-│b.aaaaaaaaaaaaaaaaaaaaa...................................b│
+│b.ddddddddd...............................................b│
+│b.aaaaaaaaaaaaaaaaaa......................................b│
 │b.dddddddddddd............................................b│
 │b.aaaaaaaaaaaaaaaaaaa.....................................b│
 │bbeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffb│
@@ -62,8 +62,8 @@ g: fg Black, bg Cyan, dim
 59 columns, Albums focused, Full borders
 │ Filter ▏                                    all 21 tracks │
 │┏ Pink Floyd ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
-│┃ All albums                                              ┃│
-│┃ 4 albums · 11 tracks · 1h 50m                           ┃│
+│┃ Meddle                                                  ┃│
+│┃ 1971 · 2 tracks · 29:28                                 ┃│
 │┃ The Dark Side of the Moon                               ┃│
 │┃ 1973 · 2 tracks · 9:36                                  ┃│
 │┃▌Wish You Were Here                                      ┃│
@@ -72,8 +72,8 @@ g: fg Black, bg Cyan, dim
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4 ━┛│
 │aaaaaaaaa....................................aaaaaaaaaaaaa.│
 │bccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-│b.dddddddddd..............................................b│
-│b.aaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................b│
+│b.dddddd..................................................b│
+│b.aaaaaaaaaaaaaaaaaaaaaaa.................................b│
 │b.ddddddddddddddddddddddddd...............................b│
 │b.aaaaaaaaaaaaaaaaaaaaaa..................................b│
 │bbeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffb│

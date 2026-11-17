@@ -179,7 +179,7 @@ impl Keyed for TrackRow {
     }
 }
 
-/// A list entry as quick-find sees it: the pinned *All* entry matches nothing.
+/// A list entry as quick-find sees it: the *All* entry matches nothing.
 struct Findable<'a>(&'a str);
 
 impl ListRow for Findable<'_> {
@@ -195,10 +195,9 @@ impl ListRow for Findable<'_> {
 }
 
 /// The entries of a pane with `rows`, as quick-find sees them.
-fn findable<T: Keyed>(rows: &Result<Vec<T>, String>, pinned: bool) -> Vec<Findable<'_>> {
-    let pinned = pinned.then_some(Findable(""));
-    pinned
-        .into_iter()
+fn findable<T: Keyed>(rows: &Result<Vec<T>, String>, has_all: bool) -> Vec<Findable<'_>> {
+    let all = has_all.then_some(Findable(""));
+    all.into_iter()
         .chain(ok(rows).iter().map(|row| Findable(row.search_text())))
         .collect()
 }
@@ -206,11 +205,11 @@ fn findable<T: Keyed>(rows: &Result<Vec<T>, String>, pinned: bool) -> Vec<Findab
 /// Where a pane's cursor goes when its rows are read again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reload<Id> {
-    /// The first entry after the pinned one.
+    /// The first entry after the *All* one.
     First,
-    /// The same entry if it's still there (`None`: the pinned one), else the first.
+    /// The same entry if it's still there (`None`: the *All* one), else the first.
     Keep(Option<Id>),
-    /// This entry if it's there, else the pinned one (or the first, with none).
+    /// This entry if it's there, else the *All* one (or the first, with none).
     Reveal(Id),
 }
 
@@ -249,33 +248,33 @@ struct PaneState<T: Keyed> {
     list: ListState,
     find: QuickFind,
     style: EntryStyle,
-    /// Row 0 is the pinned *All* entry.
-    pinned: bool,
+    /// Row 0 is the *All* entry.
+    has_all: bool,
     /// To be read again before it's next used.
     reload: Option<Reload<T::Id>>,
 }
 
 impl<T: Keyed> PaneState<T> {
-    fn new(pinned: bool) -> Self {
+    fn new(has_all: bool) -> Self {
         Self {
             rows: Ok(Vec::new()),
             list: ListState::default(),
             find: QuickFind::new(),
             style: EntryStyle::Artwork,
-            pinned,
+            has_all,
             reload: Some(Reload::First),
         }
     }
 
     const fn offset(&self) -> usize {
-        if self.pinned { 1 } else { 0 }
+        if self.has_all { 1 } else { 0 }
     }
 
     fn rows(&self) -> &[T] {
         ok(&self.rows)
     }
 
-    /// Entries in the list, the pinned one included.
+    /// Entries in the list, the *All* one included.
     fn len(&self) -> usize {
         match &self.rows {
             Ok(rows) => rows.len() + self.offset(),
@@ -290,7 +289,7 @@ impl<T: Keyed> PaneState<T> {
             .map_or_else(|| self.len(), <[usize]>::len)
     }
 
-    /// The row under the cursor, unless it's the pinned entry (or nothing matches).
+    /// The row under the cursor, unless it's the *All* entry (or nothing matches).
     fn selected(&self) -> Option<&T> {
         self.find
             .row_at(&self.list)
@@ -302,7 +301,7 @@ impl<T: Keyed> PaneState<T> {
         Reload::Keep(self.selected().map(Keyed::key))
     }
 
-    /// The selection to remember: the row under the cursor (the pinned one is
+    /// The selection to remember: the row under the cursor (the *All* one is
     /// [`Pick::All`]), or the one it will be on once read. `None` when it will be on the first.
     fn remembered(&self) -> Option<Pick<T::Id>> {
         let pick = |id: Option<T::Id>| id.map_or(Pick::All, Pick::Row);
@@ -333,7 +332,7 @@ impl<T: Keyed> PaneState<T> {
             Reload::Reveal(id) => self.position_of(id).map_or(0, |index| index + offset),
         };
         if self.find.is_open() {
-            let entries = findable(&self.rows, self.pinned);
+            let entries = findable(&self.rows, self.has_all);
             self.find
                 .rows_changed(&entries, &mut self.list, Some(cursor));
         } else {
@@ -344,7 +343,7 @@ impl<T: Keyed> PaneState<T> {
 
     /// `/`: starts (or goes back to) typing a quick-find query.
     fn open_find(&mut self) {
-        let entries = findable(&self.rows, self.pinned);
+        let entries = findable(&self.rows, self.has_all);
         self.find.open(&entries, &mut self.list);
     }
 
@@ -355,17 +354,17 @@ impl<T: Keyed> PaneState<T> {
 
     /// A key typed into the quick-find query.
     fn find_key(&mut self, chord: KeyChord) {
-        let entries = findable(&self.rows, self.pinned);
+        let entries = findable(&self.rows, self.has_all);
         self.find.handle(chord, &entries, &mut self.list);
     }
 
     /// A text-field action on the quick-find query.
     fn find_action(&mut self, action: Action) {
-        let entries = findable(&self.rows, self.pinned);
+        let entries = findable(&self.rows, self.has_all);
         self.find.apply(action, &entries, &mut self.list);
     }
 
-    /// Where the row `id` is among the rows, the pinned one not counted.
+    /// Where the row `id` is among the rows, the *All* one not counted.
     fn position_of(&self, id: T::Id) -> Option<usize> {
         self.rows().iter().position(|row| row.key() == id)
     }
@@ -395,7 +394,7 @@ impl<T: Keyed> PaneState<T> {
         Some(self.list.cursor() != before)
     }
 
-    /// While narrowed, `6 of 15`: the entries that match, of them all, the pinned one not
+    /// While narrowed, `6 of 15`: the entries that match, of them all, the *All* one not
     /// counted.
     fn found(&self) -> Option<String> {
         let offset = self.offset();
@@ -1116,7 +1115,7 @@ fn ok<T>(rows: &Result<Vec<T>, String>) -> &[T] {
     rows.as_deref().unwrap_or_default()
 }
 
-/// An artist or album pane's rows: the pinned entry, then the rest.
+/// An artist or album pane's rows: the *All* entry, then the rest.
 fn entries<'a>(
     first: Entry<'a>,
     rest: impl Iterator<Item = Entry<'a>>,
@@ -1145,7 +1144,7 @@ fn look(style: EntryStyle, inner: Rect, borders: u16, ctx: &ViewCtx<'_>) -> Look
     Look { lines, art }
 }
 
-/// Where a pinned pane's cursor goes to recall `pick`: the row if it's still there, else the
+/// Where an artist or album pane's cursor goes to recall `pick`: the row if it's still there, else the
 /// first.
 fn recalled<Id>(pick: Pick<Id>) -> Reload<Id> {
     match pick {
@@ -1163,7 +1162,7 @@ impl Component for LibraryView {
         library.focus = Some(self.focus);
         library.artist = self.artists.remembered();
         library.album = self.albums.remembered();
-        // The Tracks pane has no pinned entry.
+        // The Tracks pane has no *All* entry.
         library.track = match self.tracks.remembered() {
             Some(Pick::Row(id)) => Some(id),
             Some(Pick::All) | None => None,
@@ -1679,7 +1678,6 @@ impl LibraryView {
         let highlights = |entry: usize| find.highlights(artists[entry].search_text());
         let mut list = RichList::new(&artists, ctx.theme, ctx.icons)
             .focused(self.pane_focused(LibraryPane::Artists))
-            .pinned(!find.is_open())
             .art(ctx.art);
         if let Some(shown) = find.matches() {
             list = list.view(shown).highlights(&highlights);
@@ -1703,7 +1701,6 @@ impl LibraryView {
         let highlights = |entry: usize| find.highlights(albums[entry].search_text());
         let mut list = RichList::new(&albums, ctx.theme, ctx.icons)
             .focused(self.pane_focused(LibraryPane::Albums))
-            .pinned(!find.is_open())
             .art(ctx.art);
         if let Some(shown) = find.matches() {
             list = list.view(shown).highlights(&highlights);

@@ -51,13 +51,8 @@ fn entries(heights: &[u16]) -> Vec<Entry> {
 }
 
 /// The rows placed, as (index, y, height).
-fn placed(
-    state: &mut ListState,
-    heights: &[u16],
-    pinned: bool,
-    area: u16,
-) -> Vec<(usize, u16, u16)> {
-    layout(state, heights.len(), pinned, area, |index| heights[index])
+fn placed(state: &mut ListState, heights: &[u16], area: u16) -> Vec<(usize, u16, u16)> {
+    layout(state, heights.len(), area, |index| heights[index])
         .into_iter()
         .map(|placed| (placed.index, placed.y, placed.height))
         .collect()
@@ -75,7 +70,7 @@ fn moving_wraps_around_and_pages_stop_at_the_ends() {
     assert_eq!(state.cursor(), 0, "an empty list doesn't move");
 
     let heights = [1; 20];
-    placed(&mut state, &heights, false, 6);
+    placed(&mut state, &heights, 6);
     state.page_down(20);
     assert_eq!(state.cursor(), 6, "a page is the rows in view");
     state.page_down(20);
@@ -99,27 +94,27 @@ fn scrolling_keeps_rows_of_mixed_heights_in_view() {
     let heights = [1, 3, 1, 2, 1, 1, 3, 1];
     let mut state = ListState::default();
     assert_eq!(
-        placed(&mut state, &heights, false, 5),
+        placed(&mut state, &heights, 5),
         [(0, 0, 1), (1, 1, 3), (2, 4, 1)]
     );
     // Down to row 3 (2 lines): rows 1–3 take 6 lines, so the view scrolls to row 2.
     state.select(3, heights.len());
     assert_eq!(
-        placed(&mut state, &heights, false, 5),
+        placed(&mut state, &heights, 5),
         [(2, 0, 1), (3, 1, 2), (4, 3, 1), (5, 4, 1)]
     );
     // Row 6 (3 lines) with rows 4 and 5 above it just fits.
     state.select(6, heights.len());
     assert_eq!(
-        placed(&mut state, &heights, false, 5),
+        placed(&mut state, &heights, 5),
         [(4, 0, 1), (5, 1, 1), (6, 2, 3)]
     );
     // Back up: the view follows the cursor up.
     state.select(1, heights.len());
-    assert_eq!(placed(&mut state, &heights, false, 5)[0], (1, 0, 3));
+    assert_eq!(placed(&mut state, &heights, 5)[0], (1, 0, 3));
     // A row cut off at the bottom is still placed, to be drawn clipped.
     state.select(0, heights.len());
-    let rows = placed(&mut state, &heights, false, 3);
+    let rows = placed(&mut state, &heights, 3);
     assert_eq!(rows, [(0, 0, 1), (1, 1, 3)]);
     assert_eq!(state.page, 1, "only whole rows count for paging");
 }
@@ -129,43 +124,39 @@ fn growing_the_area_scrolls_back_to_fill_it() {
     let heights = [1; 10];
     let mut state = ListState::default();
     state.end(10);
-    placed(&mut state, &heights, false, 3);
+    placed(&mut state, &heights, 3);
     assert_eq!(state.offset(), 7);
-    placed(&mut state, &heights, false, 8);
+    placed(&mut state, &heights, 8);
     assert_eq!(
         state.offset(),
         2,
         "no empty lines while rows are scrolled out"
     );
-    placed(&mut state, &heights, false, 20);
+    placed(&mut state, &heights, 20);
     assert_eq!(state.offset(), 0);
 }
 
 #[test]
-fn the_pinned_row_stays_at_the_top() {
+fn home_and_end_scroll_the_first_and_last_rows_into_view() {
     let heights = [3; 12];
     let mut state = ListState::default();
     state.end(12);
-    let rows = placed(&mut state, &heights, true, 10);
-    assert_eq!(rows, [(0, 0, 3), (10, 3, 3), (11, 6, 3)]);
-    state.home();
-    let rows = placed(&mut state, &heights, true, 10);
     assert_eq!(
-        rows[0],
-        (0, 0, 3),
-        "Home reaches it without scrolling the rest"
+        placed(&mut state, &heights, 10),
+        [(9, 0, 3), (10, 3, 3), (11, 6, 3)]
     );
-    assert_eq!(rows[1].0, 10);
-    state.down(12);
-    state.down(12);
-    assert_eq!(placed(&mut state, &heights, true, 10)[1], (2, 3, 3));
-    // Only the pinned row: nothing to scroll.
-    let mut alone = ListState::default();
-    assert_eq!(placed(&mut alone, &[2], true, 10), [(0, 0, 2)]);
-    // No room below the pinned row.
-    let mut cramped = ListState::default();
-    cramped.end(12);
-    assert_eq!(placed(&mut cramped, &heights, true, 2), [(0, 0, 2)]);
+    state.home();
+    assert_eq!(
+        placed(&mut state, &heights, 10),
+        [(0, 0, 3), (1, 3, 3), (2, 6, 3), (3, 9, 3)],
+        "the first row scrolls back with the rest"
+    );
+    state.page_down(12);
+    assert_eq!(
+        placed(&mut state, &heights, 10)[0].0,
+        1,
+        "and scrolls out with them"
+    );
 }
 
 #[derive(Debug, Clone)]
@@ -195,14 +186,13 @@ proptest! {
     #[test]
     fn the_cursor_row_is_always_in_view(
         heights in prop::collection::vec(1_u16..5, 1..40),
-        pinned: bool,
         start in 1_u16..16,
         moves in prop::collection::vec(moves(), 0..40),
     ) {
         let len = heights.len();
         let mut state = ListState::default();
         let mut area = start;
-        placed(&mut state, &heights, pinned, area);
+        placed(&mut state, &heights, area);
         for step in moves {
             match step {
                 Move::Up => state.up(len),
@@ -213,22 +203,18 @@ proptest! {
                 Move::End => state.end(len),
                 Move::Resize(height) => area = height,
             }
-            let rows = placed(&mut state, &heights, pinned, area);
+            let rows = placed(&mut state, &heights, area);
             let cursor = state.cursor();
             prop_assert!(cursor < len);
-            let pin = if pinned && len > 1 { heights[0].min(area) } else { 0 };
-            let room = area - pin;
             let row = rows.iter().find(|(index, ..)| *index == cursor);
-            if cursor == 0 && pin > 0 {
-                prop_assert_eq!(rows[0], (0, 0, pin));
-            } else if heights[cursor] <= room {
+            if heights[cursor] <= area {
                 let &(_, y, h) = row.expect("the cursor row is placed");
                 prop_assert!(y + h <= area, "cut off: {rows:?}, cursor {cursor}");
-            } else if room > 0 {
-                prop_assert_eq!(row.map(|r| r.1), Some(pin), "a too-tall row starts at the top");
+            } else {
+                prop_assert_eq!(row.map(|r| r.1), Some(0), "a too-tall row starts at the top");
             }
             // Rows are placed in order, without gaps.
-            for pair in rows.windows(2).skip(usize::from(pin > 0)) {
+            for pair in rows.windows(2) {
                 prop_assert_eq!(pair[0].1 + pair[0].2, pair[1].1);
                 prop_assert_eq!(pair[0].0 + 1, pair[1].0);
             }
@@ -282,11 +268,9 @@ fn lists() {
     let three = entries(&[3; 8]);
     let mut state = ListState::default();
     state.end(three.len());
-    let _ = writeln!(out, "pinned, scrolled to the end");
+    let _ = writeln!(out, "scrolled to the end");
     out.push_str(&render(
-        RichList::new(&three, &theme, &icons)
-            .focused(true)
-            .pinned(true),
+        RichList::new(&three, &theme, &icons).focused(true),
         &mut state,
         16,
         8,

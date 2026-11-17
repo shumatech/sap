@@ -5,63 +5,64 @@ expression: "format!(\"filtered\\n{filtered}\\nan error: the last results stay\\
 filtered
 │ Filter ▏floyd                                                                 1 artist · 11 tracks │
 │┏ Artists ━━━━━━━━━━━━━━━━━━━┓┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
-│┃ All artists                ┃│ All albums                 ││▸ 1  One of These Days                ││
-│┃ 1 artist · 11 tracks       ┃│ 4 albums · 11 tracks · 1h… ││     5:57 · 1971 · FLAC/16·44.1k      ││
-│┃▌Pink Floyd                 ┃│▸Meddle                     ││  6  Echoes                           ││
+│┃▌Pink Floyd                 ┃│▸Meddle                     ││▸ 1  One of These Days                ││
+│┃▌4 albums · 11 tracks       ┃│ 1971 · 2 tracks · 29:28    ││     5:57 · 1971 · FLAC/16·44.1k      ││
+│┃                            ┃│ The Dark Side of the Moon  ││  6  Echoes                           ││
 │┗━━━━━━━━━━━━━━━━━━━━━━ 1/1 ━┛└────────────────────── 1/4 ─┘└─────────────────────────── 2 tracks ─┘│
 │aaaaaaaaa......................................................................aaaaaaaaaaaaaaaaaaaa.│
 │bcccccccccbbbbbbbbbbbbbbbbbbbbaddddddddaaaaaaaaaaaaaaaaaaaaaaddddddddaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
-│b.eeeeeeeeeee................ba.eeeeeeeeee.................aabbfbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba│
-│b.aaaaaaaaaaaaaaaaaaaa.......ba.aaaaaaaaaaaaaaaaaaaaaaaaaa.aa.bbbbfffffffffffffffffffffffffffbbbbbba│
-│bbgggggggggghhhhhhhhhhhhhhhhhbabccccccbbbbbbbbbbbbbbbbbbbbbaa..a...................................a│
+│bbeeeeeeeeeefffffffffffffffffbabccccccbbbbbbbbbbbbbbbbbbbbbaabbgbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba│
+│bbhhhhhhhhhhhhhhhhhhhhfffffffba.gggggggggggggggggggggggbbbbaa.bbbbgggggggggggggggggggggggggggbbbbbba│
+│b............................ba.iiiiiiiiiiiiiiiiiiiiiiiii..aa..a...................................a│
 │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: dim
 b: fg Cyan
 c: fg Cyan, bold
 d: bold, dim
-e: bold
-f: fg Cyan, dim
-g: fg Black, bg Cyan, bold
-h: fg Black, bg Cyan
+e: fg Black, bg Cyan, bold
+f: fg Black, bg Cyan
+g: fg Cyan, dim
+h: fg Black, bg Cyan, dim
+i: bold
 
 an error: the last results stay
 │ Filter ▏floyd yeer>1970                                unknown field 'yeer' — did you mean 'year'? │
 │┌ Artists ───────────────────┐┌ Albums ────────────────────┐┌ Tracks ──────────────────────────────┐│
-││ All artists                ││ All albums                 ││▸ 1  One of These Days                ││
-││ 1 artist · 11 tracks       ││ 4 albums · 11 tracks · 1h… ││     5:57 · 1971 · FLAC/16·44.1k      ││
-││▸Pink Floyd                 ││▸Meddle                     ││  6  Echoes                           ││
+││▸Pink Floyd                 ││▸Meddle                     ││▸ 1  One of These Days                ││
+││ 4 albums · 11 tracks       ││ 1971 · 2 tracks · 29:28    ││     5:57 · 1971 · FLAC/16·44.1k      ││
+││                            ││ The Dark Side of the Moon  ││  6  Echoes                           ││
 │└────────────────────── 1/1 ─┘└────────────────────── 1/4 ─┘└─────────────────────────── 2 tracks ─┘│
 │aaaaaaaaa......bbbb.....................................ccccccccccccccccccccccccccccccccccccccccccc.│
 │deeeeeeeeedddddddddddddddddddddeeeeeeeeddddddddddddddddddddddeeeeeeeeddddddddddddddddddddddddddddddd│
-│d.fffffffffff................dd.ffffffffff.................ddgghgggggggggggggggggggggggggggggggggggd│
-│d.dddddddddddddddddddd.......dd.dddddddddddddddddddddddddd.dd.gggghhhhhhhhhhhhhhhhhhhhhhhhhhhggggggd│
-│dgaaaaaaaaaagggggggggggggggggddgaaaaaagggggggggggggggggggggdd..d...................................d│
+│dfaaaaaaaaaafffffffffffffffffddfaaaaaafffffffffffffffffffffddffgfffffffffffffffffffffffffffffffffffd│
+│d.ggggggggggggggggggggfffffffdd.gggggggggggggggggggggggffffdd.ffffgggggggggggggggggggggggggggffffffd│
+│d............................dd.hhhhhhhhhhhhhhhhhhhhhhhhh..dd..d...................................d│
 │dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
 a: fg Cyan, bold
 b: fg Red, underlined
 c: fg Red
 d: dim
 e: bold, dim
-f: bold
-g: fg Cyan
-h: fg Cyan, dim
+f: fg Cyan
+g: fg Cyan, dim
+h: bold
 
 too narrow for the error
 │ Filter ▏floyd yeer>1970                          │
 │┌ Artists ───────────────────────────────────────┐│
-││ All artists                                    ││
-││ 1 artist · 11 tracks                           ││
 ││▸Pink Floyd                                     ││
+││ 4 albums · 11 tracks                           ││
+││                                                ││
 │└────────────────────────────────────────── 1/1 ─┘│
 │aaaaaaaaa......bbbb...............................│
 │cdddddddddcccccccccccccccccccccccccccccccccccccccc│
-│c.eeeeeeeeeee....................................c│
-│c.cccccccccccccccccccc...........................c│
-│cfaaaaaaaaaafffffffffffffffffffffffffffffffffffffc│
+│ceaaaaaaaaaaeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│c.ffffffffffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│c................................................c│
 │cccccccccccccccccccccccccccccccccccccccccccccccccc│
 a: fg Cyan, bold
 b: fg Red, underlined
 c: dim
 d: bold, dim
-e: bold
-f: fg Cyan
+e: fg Cyan
+f: fg Cyan, dim

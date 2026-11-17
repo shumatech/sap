@@ -17,7 +17,7 @@
 //!
 //! Artists and albums take three lines beside their artwork, two (the details on one line), or
 //! one; tracks take two lines, or one.
-//! The pinned *All artists* and *All albums* entries show totals where the others show counts,
+//! The *All artists* and *All albums* entries show totals where the others show counts,
 //! and under *All albums* a track shows its album where it would show its number.
 
 use std::borrow::Cow;
