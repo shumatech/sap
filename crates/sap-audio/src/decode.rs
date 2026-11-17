@@ -6,10 +6,11 @@
 //!
 //! The decoder never opens files itself, so it works unchanged for sources that aren't folders.
 //! Encoder delay and padding are trimmed where symphonia applies them (MP3 with a LAME header,
-//! Vorbis, Opus), so consecutive tracks join without a gap. symphonia doesn't for MP4, so
-//! decoding stops at the length the file's sample table records, which drops AAC's padding. AAC's
-//! encoder delay at the start isn't trimmed: symphonia reads the edit list that records it but
-//! doesn't apply it.
+//! Vorbis, Opus), so consecutive tracks join without a gap. symphonia doesn't for MP4, so AAC's
+//! are trimmed here: the delay its edit list or `iTunSMPB` tag records ([`mp4`]) is dropped from
+//! the start, and decoding stops at the length they record, or else at the sample table's, which
+//! drops the padding. A file that records no delay (one remuxed from another container) plays it,
+//! as it does in every player.
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -17,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use sap_core::model::Locator;
 use sap_core::ports::{MediaStream, SourceError, StreamOpener};
 use symphonia::core::codecs::CodecParameters;
-use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_OPUS};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error as MediaError;
@@ -25,8 +26,10 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::well_known::FORMAT_ID_ISOMP4;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
-use symphonia::core::meta::MetadataOptions;
+use symphonia::core::meta::{MetadataOptions, RawValue};
 use symphonia::core::units::{TimeBase, Timestamp};
+
+use self::mp4::{Edit, Recorded};
 
 pub mod mp4;
 
@@ -147,14 +150,17 @@ struct Timeline {
     time_base: Option<TimeBase>,
     sample_rate: u32,
     /// Frames the timestamps count that aren't part of the track: Ogg Opus timestamps include
-    /// the pre-skip, which the libopus adapter trims itself (once, at the start).
+    /// the pre-skip, which the libopus adapter trims itself (once, at the start), and an MP4's
+    /// include AAC's encoder delay, which is dropped as it's decoded.
     skew: u64,
 }
 
 impl Timeline {
-    /// The timestamp of `frame`, or `None` if it can't be represented.
-    fn timestamp(self, frame: u64) -> Option<Timestamp> {
-        let frame = u128::from(frame.checked_add(self.skew)?);
+    /// The timestamp `before` frames ahead of `frame`, or `None` if it can't be represented.
+    /// It may be among the frames before the track starts (a seek's preroll reaches into an
+    /// encoder delay, which a decoder needs to warm up), but not before the stream does.
+    fn timestamp(self, frame: u64, before: u64) -> Option<Timestamp> {
+        let frame = u128::from(frame.checked_add(self.skew)?.saturating_sub(before));
         let ticks = match self.time_base {
             // Seconds = frame / rate; ticks = seconds × denom / numer.
             Some(base) => {
@@ -211,6 +217,8 @@ pub struct TrackDecoder {
     /// Frames a new decoder trims from the first packet it decodes without the packet saying
     /// so: the libopus adapter's pre-skip.
     first_trim: u64,
+    /// The encoder delay and length an MP4 records for its AAC track, for a new reader.
+    recorded: Option<Recorded>,
     ended: bool,
 }
 
@@ -252,8 +260,20 @@ impl TrackDecoder {
     ) -> Result<Self, DecodeError> {
         let seekable = stream.is_seekable();
         let stream: Shared = Arc::new(Mutex::new(stream));
-        let reader = probe(&stream, extension)?;
-        let (track_id, params, timeline, frames) = audio_track(reader.as_ref())?;
+        let edits = if seekable {
+            edits(&stream)?
+        } else {
+            Vec::new()
+        };
+        let mut reader = probe(&stream, extension)?;
+        let recorded = recorded(reader.as_mut(), &edits);
+        let AudioTrack {
+            id: track_id,
+            params,
+            timeline,
+            frames,
+            first_trim,
+        } = audio_track(reader.as_ref(), recorded)?;
         // The MP4 reader gives the length from the sample table, but decodes whole packets.
         let end = frames.filter(|_| reader.format_info().format == FORMAT_ID_ISOMP4);
         let decoder = make_decoder(&params)?;
@@ -281,7 +301,8 @@ impl TrackDecoder {
             samples: Vec::new(),
             offset: 0,
             samples_start: 0,
-            first_trim: timeline.skew,
+            first_trim,
+            recorded,
             ended: false,
         };
         this.fill()?;
@@ -375,7 +396,7 @@ impl TrackDecoder {
         let preroll = PREROLL_MS * u64::from(self.format.sample_rate) / 1000;
         let ts = self
             .timeline
-            .timestamp(frame.saturating_sub(preroll))
+            .timestamp(frame, preroll)
             .ok_or(DecodeError::NotSeekable)?;
         // Some of symphonia's readers can't seek once they've read to the end (MP4 fails, FLAC
         // stops after one packet), which is where the decoder usually is when a seek comes, as
@@ -439,9 +460,15 @@ impl TrackDecoder {
 
     /// Decodes `reader`'s audio track from now on.
     fn adopt(&mut self, reader: &dyn FormatReader) -> Result<(), DecodeError> {
-        let (track_id, params, mut timeline, _) = audio_track(reader)?;
+        let AudioTrack {
+            id: track_id,
+            params,
+            mut timeline,
+            first_trim,
+            ..
+        } = audio_track(reader, self.recorded)?;
         self.decoder = make_decoder(&params)?;
-        self.first_trim = timeline.skew;
+        self.first_trim = first_trim;
         self.track_id = track_id;
         if timeline.sample_rate == 0 {
             timeline.sample_rate = self.format.sample_rate;
@@ -497,6 +524,18 @@ impl TrackDecoder {
                         channels: u16::try_from(spec.channels().count()).unwrap_or(u16::MAX),
                     };
                     decoded.copy_to_vec_interleaved(&mut self.samples);
+                    // Frames from before the track starts: an MP4's encoder delay.
+                    if self.samples_start < 0 {
+                        let channels = usize::from(self.format.channels.max(1));
+                        let before = usize::try_from(self.samples_start.unsigned_abs())
+                            .unwrap_or(usize::MAX)
+                            .min(self.samples.len() / channels);
+                        self.samples.drain(..before * channels);
+                        self.samples_start += i64::try_from(before).unwrap_or(i64::MAX);
+                        if self.samples.is_empty() {
+                            continue;
+                        }
+                    }
                     break;
                 }
                 Err(MediaError::DecodeError(reason)) => {
@@ -538,28 +577,91 @@ fn probe(stream: &Shared, extension: Option<&str>) -> Result<Box<dyn FormatReade
         })
 }
 
-/// The default audio track: its id, codec parameters, timeline and length in frames.
+/// Reads the edit lists of an MP4 `stream` from its start, then goes back there for the reader.
+fn edits(stream: &Shared) -> Result<Vec<Edit>, DecodeError> {
+    let mut stream = stream.lock().unwrap_or_else(PoisonError::into_inner);
+    let edits = mp4::edits(&mut *stream);
+    stream
+        .seek(SeekFrom::Start(0))
+        .map_err(|error| DecodeError::Media(MediaError::IoError(error)))?;
+    Ok(edits)
+}
+
+/// The encoder delay and length an MP4 records for its AAC track: its edit list's, or else its
+/// `iTunSMPB` tag's.
+fn recorded(reader: &mut dyn FormatReader, edits: &[Edit]) -> Option<Recorded> {
+    if reader.format_info().format != FORMAT_ID_ISOMP4 {
+        return None;
+    }
+    let track = reader.default_track(TrackType::Audio)?;
+    let Some(CodecParameters::Audio(params)) = &track.codec_params else {
+        return None;
+    };
+    if params.codec != CODEC_ID_AAC {
+        return None;
+    }
+    let sample_rate = params.sample_rate?;
+    let id = track.id;
+    let edit = edits
+        .iter()
+        .find(|edit| edit.track_id == id)
+        .and_then(|edit| edit.recorded(sample_rate));
+    edit.or_else(|| {
+        let mut metadata = reader.metadata();
+        let tags = &metadata.skip_to_latest()?.media.tags;
+        tags.iter()
+            .find(|tag| tag.raw.key.eq_ignore_ascii_case(mp4::ITUNSMPB))
+            .and_then(|tag| match &tag.raw.value {
+                RawValue::String(value) => mp4::itunsmpb(value),
+                _ => None,
+            })
+    })
+}
+
+/// The default audio track, as the decoder uses it.
+struct AudioTrack {
+    id: u32,
+    params: AudioCodecParameters,
+    timeline: Timeline,
+    /// Its length in frames.
+    frames: Option<u64>,
+    /// What a new decoder trims on its own (see [`TrackDecoder`]'s `first_trim`).
+    first_trim: u64,
+}
+
+/// The default audio track, with what an MP4 records about its encoder delay.
 fn audio_track(
     reader: &dyn FormatReader,
-) -> Result<(u32, AudioCodecParameters, Timeline, Option<u64>), DecodeError> {
+    recorded: Option<Recorded>,
+) -> Result<AudioTrack, DecodeError> {
     let track = reader
         .default_track(TrackType::Audio)
         .ok_or(DecodeError::NoAudio)?;
     let Some(CodecParameters::Audio(params)) = &track.codec_params else {
         return Err(DecodeError::NoAudio);
     };
-    let skew = if params.codec == CODEC_ID_OPUS {
-        u64::from(track.delay.unwrap_or(0))
-    } else {
-        0
+    let opus = params.codec == CODEC_ID_OPUS;
+    let skew = match recorded {
+        _ if opus => u64::from(track.delay.unwrap_or(0)),
+        Some(recorded) => recorded.delay,
+        None => 0,
     };
     let timeline = Timeline {
         time_base: track.time_base,
         sample_rate: params.sample_rate.unwrap_or(0),
         skew,
     };
-    let frames = track.num_frames.map(|frames| frames.saturating_sub(skew));
-    Ok((track.id, params.clone(), timeline, frames))
+    let mut frames = track.num_frames.map(|frames| frames.saturating_sub(skew));
+    if let (Some(frames), Some(length)) = (&mut frames, recorded.and_then(|r| r.frames)) {
+        *frames = (*frames).min(length);
+    }
+    Ok(AudioTrack {
+        id: track.id,
+        params: params.clone(),
+        timeline,
+        frames,
+        first_trim: if opus { skew } else { 0 },
+    })
 }
 
 fn make_decoder(params: &AudioCodecParameters) -> Result<Box<dyn AudioDecoder>, DecodeError> {

@@ -112,14 +112,8 @@ fn decode_rest(decoder: &mut TrackDecoder) -> Vec<f32> {
     samples
 }
 
-/// AAC in MP4 keeps its encoder delay: symphonia reads the edit list that records it but doesn't
-/// apply it, so the priming frames (one AAC packet from ffmpeg's encoder) are decoded. The padding
-/// is dropped by stopping at the recorded length.
-fn untrimmed(fixture: &AudioFixture) -> bool {
-    fixture.codec == Codec::Aac
-}
-
-/// The encoder delay of the AAC fixtures.
+/// The encoder delay of the AAC fixtures, which their edit lists record (one packet from ffmpeg's
+/// encoder).
 const AAC_DELAY: u64 = 1024;
 
 /// The largest packet in frames among the fixtures' lossy codecs (an MP3 frame).
@@ -144,11 +138,10 @@ fn every_fixture_decodes_to_its_length() {
             assert_eq!(frames, exact, "{path}: lossless is exact");
         } else {
             let expected = fixture.duration_ms * u64::from(fixture.sample_rate) / 1000;
-            if untrimmed(&fixture) {
+            if fixture.codec == Codec::Aac {
                 assert_eq!(
-                    frames,
-                    expected + AAC_DELAY,
-                    "{path}: only the delay is left"
+                    frames, expected,
+                    "{path}: the delay and padding are trimmed"
                 );
             } else {
                 assert!(
@@ -168,6 +161,112 @@ fn every_fixture_decodes_to_its_length() {
         );
         assert!(samples.iter().all(|sample| sample.abs() <= 1.0), "{path}");
     }
+}
+
+/// The AAC fixture: 44,100 frames of stereo, with ffmpeg's 1,024-frame delay in its edit list.
+const AAC: &str = "audio/same-song-aac.m4a";
+
+/// Where the (only) box of `kind` starts in an MP4 file.
+fn find_box(bytes: &[u8], kind: &[u8]) -> usize {
+    bytes.windows(4).position(|window| window == kind).unwrap() - 4
+}
+
+fn box_size(bytes: &[u8], at: usize) -> usize {
+    u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+}
+
+/// The MP4 file with its edit list starting at 0, as a remuxed file's does.
+fn without_delay(mut bytes: Vec<u8>) -> Vec<u8> {
+    let media_time = find_box(&bytes, b"elst") + 20;
+    assert_eq!(bytes[media_time..media_time + 4], 1024u32.to_be_bytes());
+    bytes[media_time..media_time + 4].copy_from_slice(&[0; 4]);
+    bytes
+}
+
+/// The MP4 file with an `iTunSMPB` tag of `value` added to its `ilst`. Its `moov` is last, so no
+/// chunk offsets move: only the sizes of the boxes that hold the tag change.
+fn with_itunsmpb(mut bytes: Vec<u8>, value: &str) -> Vec<u8> {
+    let full = |kind: &[u8], body: &[u8]| {
+        let size = u32::try_from(12 + body.len()).unwrap();
+        [&size.to_be_bytes()[..], kind, &[0; 4], body].concat()
+    };
+    let mut data = full(b"data", &[&[0, 0, 0, 0][..], value.as_bytes()].concat());
+    // `data`'s flags are its type: 1, UTF-8.
+    data[11] = 1;
+    let children = [
+        full(b"mean", b"com.apple.iTunes"),
+        full(b"name", b"iTunSMPB"),
+        data,
+    ]
+    .concat();
+    let size = u32::try_from(8 + children.len()).unwrap();
+    let tag = [&size.to_be_bytes()[..], b"----", &children].concat();
+
+    let moov = find_box(&bytes, b"moov");
+    assert_eq!(moov + box_size(&bytes, moov), bytes.len(), "moov is last");
+    let ilst = find_box(&bytes, b"ilst");
+    let end = ilst + box_size(&bytes, ilst);
+    bytes.splice(end..end, tag.iter().copied());
+    for kind in [b"moov", b"udta", b"meta", b"ilst"] {
+        let at = find_box(&bytes, kind);
+        let size = u32::try_from(box_size(&bytes, at) + tag.len()).unwrap();
+        bytes[at..at + 4].copy_from_slice(&size.to_be_bytes());
+    }
+    bytes
+}
+
+/// Every frame of `bytes`, an AAC file, and the length the decoder gives it.
+fn decode_aac(bytes: Vec<u8>) -> (Vec<f32>, Option<u64>) {
+    let mut decoder = decoder(bytes, AAC, true).unwrap();
+    let frames = decoder.frames();
+    (decode_rest(&mut decoder), frames)
+}
+
+#[test]
+fn aac_starts_after_its_encoder_delay() {
+    let bytes = fs::read(sap_fixtures::path(AAC)).unwrap();
+    let (trimmed, frames) = decode_aac(bytes.clone());
+    assert_eq!(frames, Some(44_100));
+    assert_eq!(trimmed.len(), 2 * 44_100);
+
+    let (whole, frames) = decode_aac(without_delay(bytes));
+    assert_eq!(
+        frames,
+        Some(44_100 + AAC_DELAY),
+        "a file that records no delay plays it"
+    );
+    assert_eq!(whole.len(), 2 * (44_100 + 1024));
+    assert_eq!(
+        trimmed[..],
+        whole[2 * 1024..],
+        "what's dropped is the delay"
+    );
+}
+
+#[test]
+fn itunsmpb_records_the_delay_when_the_edit_list_doesnt() {
+    let bytes = fs::read(sap_fixtures::path(AAC)).unwrap();
+    let (trimmed, _) = decode_aac(bytes.clone());
+    // 1,024 frames of delay, 956 of padding, 44,100 of audio.
+    let tagged = with_itunsmpb(
+        without_delay(bytes.clone()),
+        " 00000000 00000400 000003BC 000000000000AC44 00000000 00000000",
+    );
+    assert_eq!(decode_aac(tagged), (trimmed.clone(), Some(44_100)));
+
+    // Its length is where decoding stops.
+    let shorter = with_itunsmpb(
+        without_delay(bytes.clone()),
+        " 00000000 00000400 000003BC 0000000000009C40",
+    );
+    assert_eq!(
+        decode_aac(shorter),
+        (trimmed[..2 * 40_000].to_vec(), Some(40_000))
+    );
+
+    // An edit list that records the delay is what counts.
+    let both = with_itunsmpb(bytes, " 00000000 00000840 00000000 000000000000AC44");
+    assert_eq!(decode_aac(both), (trimmed, Some(44_100)));
 }
 
 #[test]
@@ -366,7 +465,7 @@ fn timelines_convert_frames_and_timestamps() {
         sample_rate: 44_100,
         skew: 0,
     };
-    assert_eq!(samples.timestamp(1000), Some(Timestamp::new(1000)));
+    assert_eq!(samples.timestamp(1000, 0), Some(Timestamp::new(1000)));
     assert_eq!(samples.frame(Timestamp::new(-1105)), -1105);
 
     // Milliseconds, as Matroska counts.
@@ -375,7 +474,7 @@ fn timelines_convert_frames_and_timestamps() {
         sample_rate: 48_000,
         skew: 0,
     };
-    assert_eq!(millis.timestamp(48_000), Some(Timestamp::new(1000)));
+    assert_eq!(millis.timestamp(48_000, 0), Some(Timestamp::new(1000)));
     assert_eq!(millis.frame(Timestamp::new(500)), 24_000);
 
     // Opus timestamps count the pre-skip.
@@ -384,9 +483,19 @@ fn timelines_convert_frames_and_timestamps() {
         sample_rate: 48_000,
         skew: 312,
     };
-    assert_eq!(opus.timestamp(0), Some(Timestamp::new(312)));
+    assert_eq!(opus.timestamp(0, 0), Some(Timestamp::new(312)));
+    assert_eq!(
+        opus.timestamp(0, 100),
+        Some(Timestamp::new(212)),
+        "a preroll reaches into the pre-skip"
+    );
+    assert_eq!(
+        opus.timestamp(50, 1000),
+        Some(Timestamp::new(0)),
+        "but not before it"
+    );
     assert_eq!(opus.frame(Timestamp::new(0)), -312);
-    assert_eq!(opus.timestamp(u64::MAX), None);
+    assert_eq!(opus.timestamp(u64::MAX, 0), None);
 }
 
 /// The audio files under `dir`, sorted.
