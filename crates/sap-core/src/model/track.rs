@@ -78,6 +78,9 @@ pub struct Track {
     pub disc_no: Option<u32>,
     /// The number of discs.
     pub disc_total: Option<u32>,
+    /// Whether the album has more than one disc, as far as the library knows: one of its tracks
+    /// is on disc 2 or later, or its tags say there's more than one. `false` outside the library.
+    pub multi_disc: bool,
     /// Whether the album is a compilation.
     pub compilation: bool,
     /// Sort tags: the track artist.
@@ -116,6 +119,7 @@ impl Track {
             track_total: None,
             disc_no: None,
             disc_total: None,
+            multi_disc: false,
             compilation: false,
             sort_artist: None,
             sort_album_artist: None,
@@ -126,6 +130,12 @@ impl Track {
             replay_gain: ReplayGain::default(),
             musicbrainz: MusicBrainzIds::default(),
         }
+    }
+
+    /// The disc the track is on, a missing disc number (or 0) counted as disc 1.
+    #[must_use]
+    pub fn disc(&self) -> u32 {
+        self.disc_no.map_or(1, |disc| disc.max(1))
     }
 
     /// The title to show: the title tag, or else the file name without its extension.

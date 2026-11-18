@@ -180,13 +180,51 @@ fn the_expanded_player_matches_the_mockup() {
             "Comfortably Numb                                             ▶ Playing",
             "Pink Floyd                                                     3 of 12",
             "The Wall                                                  ⇄ Repeat all",
-            "Track   6 of 13   (Disc 2 of 2)                                vol 70%",
+            "Track   6 of 13 (Disc 2)                                       vol 70%",
             "Year    1979",
             "Genre   Progressive Rock",
             "Format  FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps",
         ]
     );
     assert_bar(&lines[7], "2:41", "6:23");
+}
+
+#[test]
+fn the_disc_shows_when_the_album_has_more_than_one() {
+    let details = |disc_no: Option<u32>, disc_total: Option<u32>, multi_disc: bool| {
+        let track = Track {
+            disc_no,
+            disc_total,
+            multi_disc,
+            ..numb()
+        };
+        (compact_details(&track), track_line(&track))
+    };
+    let shown = |disc: &str| {
+        (
+            format!("Disc {disc} · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k"),
+            Some(format!("6 of 13 (Disc {disc})")),
+        )
+    };
+    let hidden = (
+        "Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k".to_owned(),
+        Some("6 of 13".to_owned()),
+    );
+    assert_eq!(
+        details(Some(1), None, true),
+        shown("1"),
+        "the library knows"
+    );
+    assert_eq!(details(None, None, true), shown("1"), "no number: disc 1");
+    assert_eq!(details(Some(2), None, false), shown("2"), "past disc 1");
+    assert_eq!(details(Some(1), None, false), hidden, "a single disc");
+    assert_eq!(details(Some(1), Some(1), false), hidden);
+    assert_eq!(
+        details(Some(1), Some(2), false).1.as_deref(),
+        Some("6 of 13 (Disc 1)"),
+        "its tags say so"
+    );
+    assert_eq!(details(None, None, false), hidden);
 }
 
 #[test]

@@ -505,11 +505,53 @@ fn every_track_field_survives_the_database() {
         .into();
     let id = fixture.add(music, original.clone());
     original.id = Some(id);
+    // Disc 2: the library works out that the album has more than one.
+    original.multi_disc = true;
     let read = fixture
         .reader()
         .tracks(&TrackSet::Tracks(vec![id]), &ALL)
         .unwrap();
     assert_eq!(read, [original]);
+}
+
+#[test]
+fn an_album_has_several_discs_when_a_track_is_past_disc_1_or_says_so() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let on = |path: &str, album: &str| track(path).artist("Jack White").album(album);
+    let elephant = [
+        fixture.add(music, on("/music/e/1.m4a", "Elephant").disc(1)),
+        fixture.add(music, on("/music/e/2.m4a", "Elephant")),
+        fixture.add(music, on("/music/e/3.m4a", "Elephant").disc(2)),
+    ];
+    let single = [
+        fixture.add(music, on("/music/s/1.m4a", "Icky Thump").disc(1)),
+        fixture.add(music, on("/music/s/2.m4a", "Icky Thump")),
+    ];
+    let said = fixture.add(
+        music,
+        on("/music/b/1.m4a", "Box")
+            .disc(1)
+            .with(|t| t.disc_total = Some(3)),
+    );
+    let only_two = fixture.add(music, on("/music/h/1.m4a", "Hot Rocks").disc(2));
+    let reader = fixture.reader();
+    let multi = |ids: &[TrackId]| -> Vec<bool> {
+        reader
+            .tracks(&TrackSet::Tracks(ids.to_vec()), &ALL)
+            .unwrap()
+            .iter()
+            .map(|track| track.multi_disc)
+            .collect()
+    };
+    assert_eq!(
+        multi(&elephant),
+        [true; 3],
+        "every track of it, numbered or not"
+    );
+    assert_eq!(multi(&single), [false; 2], "a missing number is disc 1");
+    assert_eq!(multi(&[said]), [true], "its tags say so");
+    assert_eq!(multi(&[only_two]), [true], "only disc 2 is here");
 }
 
 #[test]

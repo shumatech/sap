@@ -587,16 +587,18 @@ pub(crate) fn credits(
     Ok(credits)
 }
 
-/// The `tracks` columns [`track_from_row`] reads, in order, for a query aliasing `tracks` as `t`.
+/// The `tracks` columns [`track_from_row`] reads, in order, for a query aliasing `tracks` as `t`,
+/// then whether its album has more than one disc.
 pub(crate) const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
     t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
     t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
     t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
     t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, t.rg_track_peak, \
-    t.rg_album_peak";
+    t.rg_album_peak, EXISTS (SELECT 1 FROM tracks d WHERE d.album_id = t.album_id \
+    AND (d.disc_no > 1 OR d.disc_total > 1))";
 
 /// How many columns [`TRACK_COLUMNS`] has.
-pub(crate) const TRACK_COLUMN_COUNT: usize = 31;
+pub(crate) const TRACK_COLUMN_COUNT: usize = 32;
 
 /// A track from the first [`TRACK_COLUMN_COUNT`] columns of `row`. Its credited artists are
 /// filled in separately.
@@ -619,6 +621,7 @@ pub(crate) fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
         track_total: row.get(9)?,
         disc_no: row.get(10)?,
         disc_total: row.get(11)?,
+        multi_disc: row.get(31)?,
         compilation: row.get(12)?,
         sort_artist: row.get(13)?,
         sort_album_artist: row.get(14)?,

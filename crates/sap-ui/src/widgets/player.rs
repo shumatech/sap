@@ -605,27 +605,25 @@ fn compact_details(track: &Track) -> String {
     groups.join(" · ")
 }
 
-/// `6 of 13   (Disc 2 of 2)`, without what's missing.
+/// `6 of 13 (Disc 2)`, without what's missing.
 fn track_line(track: &Track) -> Option<String> {
     let number = track.track_no.map(|track_no| match track.track_total {
         Some(total) => format!("{track_no} of {total}"),
         None => track_no.to_string(),
     });
-    let disc = shown_disc(track).map(|disc| match track.disc_total {
-        Some(total) => format!("(Disc {disc} of {total})"),
-        None => format!("(Disc {disc})"),
-    });
+    let disc = shown_disc(track).map(|disc| format!("(Disc {disc})"));
     match (number, disc) {
-        (Some(number), Some(disc)) => Some(format!("{number}   {disc}")),
+        (Some(number), Some(disc)) => Some(format!("{number} {disc}")),
         (Some(number), None) => Some(number),
         (None, disc) => disc,
     }
 }
 
-/// The disc number, when there's more than one disc.
+/// The disc, when the album has more than one: the library knows it does, or the track's own
+/// tags say so.
 fn shown_disc(track: &Track) -> Option<u32> {
-    let disc = track.disc_no?;
-    let several = track.disc_total.map_or(disc > 1, |total| total > 1);
+    let disc = track.disc();
+    let several = track.multi_disc || disc > 1 || track.disc_total.is_some_and(|total| total > 1);
     several.then_some(disc)
 }
 
