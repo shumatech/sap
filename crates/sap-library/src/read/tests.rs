@@ -624,7 +624,8 @@ fn a_greatest_hits_track_keeps_its_own_year() {
         [
             ("Heart of Glass", Some(2003), Some(1978)),
             ("Good Boys", Some(2003), Some(2003)),
-            ("Untagged", Some(2003), Some(2003)),
+            // No year in its tags: none shown, rather than the album's.
+            ("Untagged", Some(2003), None),
         ]
     );
 }

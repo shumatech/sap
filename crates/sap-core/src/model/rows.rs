@@ -83,7 +83,7 @@ pub struct TrackRow {
     /// The album's year, shown with it under *All albums*; the track's when the album has none.
     pub album_year: Option<i32>,
     /// The track's own year, which can be older than the album's (a greatest-hits album, a
-    /// reissue); the album's when the track has none.
+    /// reissue). `None` when its tags have none: the album's isn't put in its place.
     pub year: Option<i32>,
     /// The genre.
     pub genre: Option<String>,

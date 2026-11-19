@@ -339,3 +339,38 @@ fn a_changed_album_artist_takes_the_highlight_to_the_album_under_its_new_artist(
     harness.keys("left a");
     assert_eq!(titles(&harness), [wall, wall].concat());
 }
+
+#[test]
+fn a_track_with_no_year_shows_none_in_the_list_as_in_its_dialog() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let mut tagged = library_track("The White Stripes", "Icky Thump", 1, "Icky Thump");
+    tagged.year = Some(2007);
+    harness.library().add(music, tagged);
+    harness.library().add(
+        music,
+        library_track(
+            "The White Stripes",
+            "Icky Thump",
+            2,
+            "You Don't Know What Love Is",
+        ),
+    );
+    harness.keys("right right");
+    let screen = harness.snapshot(100, 30);
+    let details: Vec<&str> = screen
+        .lines()
+        .filter(|line| line.contains("4:00 · "))
+        .collect();
+    let [first, second] = details[..] else {
+        panic!("{screen}");
+    };
+    assert!(first.contains("4:00 · 2007 · FLAC"), "{screen}");
+    assert!(
+        second.contains("4:00 · FLAC"),
+        "not the album's year\n{screen}"
+    );
+    harness.keys("down e");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Year          ▏ "), "{screen}");
+}

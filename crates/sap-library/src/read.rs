@@ -506,7 +506,7 @@ impl Fetched {
             artist,
             album: self.album_title,
             album_year: self.album_year.or(track.year),
-            year: track.year.or(self.album_year),
+            year: track.year,
             genre: track.genre,
             disc_no: track.disc_no,
             multi_disc: track.multi_disc,
