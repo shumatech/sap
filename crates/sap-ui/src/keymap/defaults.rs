@@ -461,6 +461,17 @@ pub(super) const DEFAULTS: &[Default] = &[
         "Pick an existing playlist",
     ),
     b(C::SavePlaylist, A::Back, &[k(Esc)], "Cancel"),
+    // §3.6a
+    b(C::TagForm, A::Submit, &[k(Enter)], "Save"),
+    b(C::TagForm, A::Back, &[k(Esc)], "Cancel"),
+    b(C::TagForm, A::Up, &[k(Up), shift(Tab)], "Previous field"),
+    b(C::TagForm, A::Down, &[k(Down), k(Tab)], "Next field"),
+    b(
+        C::TagForm,
+        A::RevertField,
+        &[ctrl('o')],
+        "Put the field back as it was",
+    ),
     // Only `y` confirms: a reflexive Enter can't delete anything.
     b(C::Confirm, A::Confirm, &[c('y')], "Confirm"),
     b(C::Confirm, A::Cancel, &[c('n'), k(Esc)], "Cancel"),

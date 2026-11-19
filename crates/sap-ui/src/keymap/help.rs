@@ -200,6 +200,13 @@ const SAVE_PLAYLIST: &[Spec] = &[
     item(&[Action::Back], "cancel", 7),
 ];
 
+const TAG_FORM: &[Spec] = &[
+    item(&[Action::Submit], "save", 9),
+    item(&[Action::Back], "cancel", 8),
+    item(&[Action::RevertField], "original", 7),
+    item(&[Action::Up, Action::Down], "move", 6),
+];
+
 const CONFIRM: &[Spec] = &[
     item(&[Action::Confirm], "confirm", 9),
     item(&[Action::Cancel], "cancel", 8),
@@ -249,6 +256,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::StopEditing => STOP_EDITING,
         KeyContext::SortMenu => SORT_MENU,
         KeyContext::Errors => ERRORS,
+        KeyContext::TagForm => TAG_FORM,
     }
 }
 
@@ -308,6 +316,7 @@ impl KeyContext {
             Self::UpdatePlaylist => "Update playlist",
             Self::StopEditing => "Stop editing",
             Self::Errors => "Errors",
+            Self::TagForm => "Editing tags",
         }
     }
 }

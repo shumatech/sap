@@ -192,6 +192,10 @@ named! {
         /// The setting back to its default.
         ResetSetting = "reset",
 
+        // Tag dialogs (§3.6a).
+        /// The field back to its original value.
+        RevertField = "revert_field",
+
         // File picker (§3.11).
         /// Into the highlighted directory.
         EnterDir = "enter_dir",
@@ -304,6 +308,8 @@ named! {
         StopEditing = "stop_editing",
         /// The errors reported this session.
         Errors = "errors",
+        /// A tag dialog's fields.
+        TagForm = "tag_form",
     }
 }
 
@@ -333,7 +339,8 @@ impl KeyContext {
             | Self::QuickFindInput
             | Self::Prompt
             | Self::HelpOverlay
-            | Self::SavePlaylist => Self::TextInput,
+            | Self::SavePlaylist
+            | Self::TagForm => Self::TextInput,
             Self::PathPrompt => Self::Prompt,
         })
     }

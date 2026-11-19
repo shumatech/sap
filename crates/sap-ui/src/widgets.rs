@@ -13,6 +13,7 @@ mod progress;
 mod quick_find;
 mod rich_list;
 mod tab_bar;
+mod tag_form;
 #[cfg(test)]
 mod tests;
 mod text_field;
@@ -26,4 +27,5 @@ pub use progress::{ProgressBar, ProgressStyle};
 pub use quick_find::{QuickFind, highlighted, put_found};
 pub use rich_list::{ListClick, ListRow, ListState, RichList, RowContext};
 pub use tab_bar::{Tab, TabBar, TabStatus};
+pub use tag_form::{FormAnswer, Original, Reach, TagForm};
 pub use text_field::{Edit, TextField, TextFieldWidget};
