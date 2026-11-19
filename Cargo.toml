@@ -86,10 +86,12 @@ sha2 = "0.11.1"
 tempfile = "3.27.0"
 
 [patch.crates-io]
-# Until upstream has it: seeks over cover art when `read_cover_art` is off, instead of reading it,
-# so scanning a network share doesn't transfer every cover (DESIGN.md §5.2, IMPLEMENTATION.md
-# step 14a′). Pinned to a commit on the `skip-cover-art` branch, which is based on 0.25.5.
-lofty = { git = "https://github.com/shumatech/lofty-rs", rev = "c56d2ef9a8c1ea681d2621540ef2349cb23f5c6d" }
+# Until upstream has them: seeks over cover art when `read_cover_art` is off, instead of reading
+# it, so scanning a network share doesn't transfer every cover (DESIGN.md §5.2, IMPLEMENTATION.md
+# step 14a′); and writes tags in place when they fit, refusing to move the audio with
+# `WriteOptions::shift_data(false)` (DESIGN.md §4.11, step 54a). Pinned to a commit on the
+# `in-place-writes` branch, which is based on `skip-cover-art` and 0.25.5.
+lofty = { git = "https://github.com/shumatech/lofty-rs", rev = "b918b9ae0374c33227453897a737fb81ba7840c1" }
 # Until a release has upstream's ec35008: the PipeWire host sets `node.rate`, so PipeWire runs the
 # device at the stream's rate instead of resampling (DESIGN.md §5.3, IMPLEMENTATION.md step 22c).
 # Pinned to a commit on the `pipewire-node-rate` branch, which is 0.18.2 plus that commit.
