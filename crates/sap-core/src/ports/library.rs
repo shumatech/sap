@@ -104,6 +104,30 @@ pub struct EditReach {
     pub writable: bool,
 }
 
+/// What renaming an artist would change (DESIGN.md §3.6a).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ArtistUsage {
+    /// The tracks with the name as a whole tag value (album artist, artist or credit), each
+    /// track's copies counted once. None for an artist no tag names: a made-up *Various
+    /// Artists*, or the artist of tracks without one.
+    pub tracks: usize,
+    /// Their files, copies included.
+    pub files: usize,
+    /// Whether every one of those files' sources can write tags.
+    pub writable: bool,
+}
+
+/// An artist the library has, found by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistNamed {
+    /// The artist.
+    pub id: ArtistId,
+    /// Its name, as the library shows it.
+    pub name: String,
+    /// The albums under it.
+    pub albums: usize,
+}
+
 /// Reads the library. Implemented by `sap-library` over a read-only database connection, and
 /// faked in tests. Every list comes back sorted for display.
 pub trait LibraryRead {
@@ -164,6 +188,22 @@ pub trait LibraryRead {
     ///
     /// The library can't be read.
     fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError>;
+
+    /// What renaming `artist` would change: the tracks naming it in a tag, and whether their
+    /// sources can write tags. Nothing for an artist the library doesn't have.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn artist_usage(&self, artist: ArtistId) -> Result<ArtistUsage, LibraryError>;
+
+    /// The artist called `name`, as the library groups names (case, spacing and typographic
+    /// quotes folded).
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn artist_named(&self, name: &str) -> Result<Option<ArtistNamed>, LibraryError>;
 
     /// Totals for an Artists entry, counting artists as `view` does.
     ///

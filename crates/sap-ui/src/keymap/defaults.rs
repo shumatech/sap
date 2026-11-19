@@ -186,6 +186,12 @@ pub(super) const DEFAULTS: &[Default] = &[
         "Edit the album's shared tags",
     ),
     b(
+        C::LibraryArtists,
+        A::EditTags,
+        &[c('e')],
+        "Rename the artist",
+    ),
+    b(
         C::Library,
         A::SaveFilter,
         &[c('w')],

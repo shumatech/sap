@@ -4,7 +4,8 @@
 //! Editing tags from the Library, through the app against a real library (DESIGN.md §3.6a).
 //! The library service is faked: the tests write the library as it would, and send its events.
 
-use sap_core::model::{SourceId, TagEdit, TagField, TrackId};
+use sap_core::model::{ArtistId, SourceId, TagEdit, TagField, TrackId};
+use sap_core::ports::LibraryRead as _;
 use sap_library::{Failed, LibraryCommand, TagsProgress, TagsReport, TrackEdits};
 
 use super::*;
@@ -373,4 +374,136 @@ fn a_track_with_no_year_shows_none_in_the_list_as_in_its_dialog() {
     harness.keys("down e");
     let screen = harness.snapshot(100, 30);
     assert!(screen.contains("Year          ▏ "), "{screen}");
+}
+
+/// The one artist rename sent: its artist and new name.
+fn rename_sent(harness: &mut AppHarness) -> (ArtistId, String) {
+    let commands = harness.library_commands();
+    let [LibraryCommand::WriteTags(edits)] = &commands[..] else {
+        panic!("{commands:?}");
+    };
+    let [TrackEdits::Rename { artist, name }] = &edits[..] else {
+        panic!("{edits:?}");
+    };
+    (*artist, name.clone())
+}
+
+#[test]
+fn renaming_an_artist_to_an_existing_name_merges_them_and_the_highlight_follows() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let lemonade = |number, title| library_track("Beyonce", "Lemonade", number, title);
+    harness
+        .library()
+        .add(music, library_track("ABBA", "Arrival", 1, "Dancing Queen"));
+    harness
+        .library()
+        .add(music, lemonade(1, "Pray You Catch Me"));
+    harness.library().add(music, lemonade(2, "Hold Up"));
+    harness
+        .library()
+        .add(music, library_track("Beyoncé", "4", 1, "Halo"));
+    let beyonce = harness
+        .library()
+        .reader()
+        .artist_named("Beyonce")
+        .unwrap()
+        .unwrap();
+
+    harness.keys("down e");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Rename artist"), "{screen}");
+    assert!(screen.contains("Changes 2 tracks."), "{screen}");
+    harness.keys("ctrl-u B e y o n c é");
+    let screen = harness.snapshot(100, 30);
+    assert!(
+        screen.contains("Changes 2 tracks. Beyoncé is already an artist with 1"),
+        "{screen}"
+    );
+    assert!(screen.contains("album, so the two merge."), "{screen}");
+    harness.keys("enter");
+    assert_eq!(
+        rename_sent(&mut harness),
+        (beyonce.id, "Beyoncé".to_owned())
+    );
+
+    for (number, title) in [(1, "Pray You Catch Me"), (2, "Hold Up")] {
+        let mut track = lemonade(number, title);
+        track.artist = Some("Beyoncé".to_owned());
+        track.artists = vec!["Beyoncé".to_owned()];
+        harness.library().add(music, track);
+    }
+    written(&mut harness, 2, Vec::new());
+    // Left behind, the cursor would fall to ABBA.
+    harness.keys("a");
+    assert_eq!(titles(&harness), ["Halo", "Pray You Catch Me", "Hold Up"]);
+}
+
+#[test]
+fn a_made_up_various_artists_cant_be_renamed_but_one_in_the_tags_can() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    harness.library().add_album(
+        music,
+        &[
+            library_track("Blur", "Now", 1, "Song 2"),
+            library_track("Oasis", "Now", 2, "Wonderwall"),
+        ],
+    );
+    // The album artists: Various Artists alone.
+    harness.keys("e");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Name ▏Various Artists"), "{screen}");
+    assert!(screen.contains("can't be renamed"), "{screen}");
+    harness.keys("enter");
+    assert_eq!(harness.library_commands(), []);
+
+    let mut tagged = library_track("Moby", "Hits", 1, "Porcelain");
+    tagged.album_artist = Some("Various Artists".to_owned());
+    harness.library().add(music, tagged);
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    harness.keys("e");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Changes 1 track."), "{screen}");
+}
+
+#[test]
+fn in_the_track_artist_view_a_credited_artist_is_renamed_and_followed() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let lucky = || {
+        let mut track = library_track(
+            "Daft Punk feat. Pharrell Williams",
+            "Random Access Memories",
+            8,
+            "Get Lucky",
+        );
+        track.album_artist = Some("Daft Punk".to_owned());
+        track.artists = vec!["Daft Punk".to_owned(), "Pharrell Williams".to_owned()];
+        track
+    };
+    harness.library().add(music, lucky());
+    harness.library().add(
+        music,
+        library_track("Daft Punk", "Homework", 7, "Around the World"),
+    );
+    // Track artists: Daft Punk, Pharrell Williams.
+    harness.keys("t down e");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Changes 1 track."), "{screen}");
+    harness.keys("ctrl-u P h a r r e l l enter");
+    let (_, name) = rename_sent(&mut harness);
+    assert_eq!(name, "Pharrell");
+
+    // The credit renamed; *Daft Punk feat. Pharrell Williams* is one value, left as it is.
+    let mut renamed = lucky();
+    renamed.artists[1] = "Pharrell".to_owned();
+    harness.library().add(music, renamed);
+    written(&mut harness, 1, Vec::new());
+    harness.keys("a");
+    assert_eq!(
+        titles(&harness),
+        ["Get Lucky"],
+        "on Pharrell, not Daft Punk"
+    );
 }

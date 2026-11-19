@@ -2391,3 +2391,115 @@ fn e_on_all_albums_does_nothing_and_an_album_with_a_read_only_track_isnt_edited(
         "Can't edit this album's tags: a source of its tracks can't write them"
     );
 }
+
+/// The view with Pink Floyd highlighted in the Artists pane.
+fn on_pink_floyd(world: &World) -> LibraryView {
+    let mut view = LibraryView::default();
+    select(&mut view, world, ("Pink Floyd", None, None));
+    view.focus = LibraryPane::Artists;
+    view
+}
+
+fn typed(view: &mut LibraryView, world: &World, text: &str) {
+    for c in text.chars() {
+        view.key(KeyChord::char(c), &world.ctx());
+    }
+}
+
+#[test]
+fn e_on_an_artist_renames_it_saying_what_changes_and_what_merges() {
+    let world = world();
+    let mut view = on_pink_floyd(&world);
+    assert_eq!(
+        act(&mut view, &world, &[Action::EditTags]),
+        Handled::Consumed
+    );
+    assert_eq!(view.tag_dialog(), Some("Rename artist"));
+    assert_eq!(view.context(), KeyContext::Prompt);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains("Name ▏Pink Floyd"), "{shown}");
+    assert!(shown.contains("Changes 11 tracks (12 files)."), "{shown}");
+    assert!(!shown.contains("merge"), "its own name\n{shown}");
+
+    act(&mut view, &world, &[Action::ClearLine]);
+    typed(&mut view, &world, "led zeppelin");
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    // Wrapped as the mockup is.
+    assert!(
+        shown.contains("Changes 11 tracks (12 files). Led Zeppelin is already an"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("artist with 2 albums, so the two merge."),
+        "{shown}"
+    );
+
+    // An empty name is refused; the name typed is sent, trimmed.
+    act(&mut view, &world, &[Action::ClearLine]);
+    act(&mut view, &world, &[Action::Submit]);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains("The name can't be empty"), "{shown}");
+    typed(&mut view, &world, " Pink Floyd (UK) ");
+    let artist = view.artists.selected().unwrap().id;
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::RenameArtist {
+            artist,
+            name: "Pink Floyd (UK)".to_owned(),
+        })
+    );
+    assert_eq!(view.tag_dialog(), None);
+}
+
+#[test]
+fn an_artist_no_tag_names_is_only_shown_and_all_artists_does_nothing() {
+    let mut world = world();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    view.artists.list.select(0, view.artists.len());
+    view.focus = LibraryPane::Artists;
+    assert_eq!(
+        act(&mut view, &world, &[Action::EditTags]),
+        Handled::Ignored,
+        "All artists"
+    );
+
+    let floyd = on_pink_floyd(&world).artists.selected().unwrap().id;
+    world.library.made_up.push(floyd);
+    let mut view = on_pink_floyd(&world);
+    act(&mut view, &world, &[Action::EditTags]);
+    typed(&mut view, &world, "x");
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(
+        shown.contains("Name ▏Pink Floyd "),
+        "typing does nothing\n{shown}"
+    );
+    assert!(
+        shown.contains("No tag holds this name, so it can't be renamed."),
+        "{shown}"
+    );
+    assert!(shown.contains("Esc close"), "{shown}");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Consumed,
+        "⏎ only closes"
+    );
+    assert_eq!(view.tag_dialog(), None);
+}
+
+#[test]
+fn an_artist_whose_tracks_cant_be_written_isnt_renamed() {
+    let mut world = world();
+    let view = on_wish(&world);
+    world
+        .library
+        .read_only
+        .push(view.tracks.selected().unwrap().id);
+    let mut view = on_pink_floyd(&world);
+    let Handled::Intent(Intent::Notify(message)) = act(&mut view, &world, &[Action::EditTags])
+    else {
+        panic!("no notice");
+    };
+    assert!(message.contains("can't write tags"), "{message}");
+    assert_eq!(view.tag_dialog(), None);
+}

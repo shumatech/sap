@@ -12,8 +12,8 @@ mod source;
 pub use art::{ArtError, ArtProvider};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use library::{
-    ArtistScope, ArtistView, Browse, EditReach, LibraryError, LibraryRead, Located, Totals,
-    TrackSet,
+    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, EditReach, LibraryError,
+    LibraryRead, Located, Totals, TrackSet,
 };
 pub use playlist::{PlaylistRead, PlaylistTracks, PreviewLine, SkippedLine};
 pub use source::{

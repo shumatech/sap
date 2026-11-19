@@ -305,6 +305,21 @@ fn put_written(
 /// artist and credited artist value equal to it by key becomes `name`. Credits get their own
 /// edit only when they differ from the artist's values (a separate `ARTISTS` tag); otherwise the
 /// Artist edit carries them. A track with no such value gets none.
+/// Whether one of `track`'s album artist, artist or credited artist values is the artist with
+/// `key`: whether renaming it would change the track.
+pub(crate) fn names(track: &Track, key: &str) -> bool {
+    let split = |text: &Option<String>| {
+        text.as_deref()
+            .map(|text| text.split("; ").map(str::to_owned).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    split(&track.album_artist)
+        .iter()
+        .chain(&split(&track.artist))
+        .chain(&track.artists)
+        .any(|value| normalize(value) == key)
+}
+
 pub(crate) fn rename(track: &Track, key: &str, name: &str) -> Vec<TagEdit> {
     let swap = |values: &[String]| -> Option<Vec<String>> {
         if !values.iter().any(|value| normalize(value) == key) {

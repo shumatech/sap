@@ -15,8 +15,8 @@ use sap_core::model::{
     TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, EditReach, LibraryError, LibraryRead, Located, PlaylistRead,
-    PlaylistTracks, Totals, TrackSet,
+    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, EditReach, LibraryError,
+    LibraryRead, Located, PlaylistRead, PlaylistTracks, Totals, TrackSet,
 };
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
@@ -65,6 +65,8 @@ pub(crate) struct FakeLibrary {
     pub(crate) sources: Vec<SourceRow>,
     /// Tracks whose source can't write tags.
     pub(crate) read_only: Vec<TrackId>,
+    /// Artists no tag names, as a made-up *Various Artists*.
+    pub(crate) made_up: Vec<ArtistId>,
 }
 
 /// The format of the mockups' tracks.
@@ -496,6 +498,49 @@ impl LibraryRead for FakeLibrary {
                     .iter()
                     .all(|track| !self.read_only.contains(&track.row.id)),
         })
+    }
+
+    /// Every track under the artist or crediting it names it, unless it's one of `made_up`.
+    fn artist_usage(&self, artist: ArtistId) -> Result<ArtistUsage, LibraryError> {
+        self.read()?;
+        if self.made_up.contains(&artist) {
+            return Ok(ArtistUsage::default());
+        }
+        let naming: Vec<&FakeTrack> = self
+            .tracks
+            .iter()
+            .filter(|track| {
+                self.album(track.album).artist == artist || track.artists.contains(&artist)
+            })
+            .collect();
+        Ok(ArtistUsage {
+            tracks: naming.len(),
+            files: naming
+                .iter()
+                .map(|track| 1 + usize::try_from(track.row.alternates).unwrap_or(0))
+                .sum(),
+            writable: naming
+                .iter()
+                .all(|track| !self.read_only.contains(&track.row.id)),
+        })
+    }
+
+    fn artist_named(&self, name: &str) -> Result<Option<ArtistNamed>, LibraryError> {
+        self.read()?;
+        let name = name.trim().to_lowercase();
+        Ok(self
+            .artists
+            .iter()
+            .find(|(_, other)| other.to_lowercase() == name)
+            .map(|&(id, ref name)| ArtistNamed {
+                id,
+                name: name.clone(),
+                albums: self
+                    .albums
+                    .iter()
+                    .filter(|album| album.artist == id)
+                    .count(),
+            }))
     }
 
     fn totals(

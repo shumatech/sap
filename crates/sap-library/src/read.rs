@@ -19,8 +19,8 @@ use sap_core::model::{
     PlaylistKind, ReplayGain, SourceId, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, EditReach, LibraryError, LibraryRead, Located, Totals,
-    TrackSet,
+    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, EditReach, LibraryError,
+    LibraryRead, Located, Totals, TrackSet,
 };
 use sap_core::text::{SortKey, without_article};
 
@@ -326,6 +326,15 @@ impl ReadConn {
                    WHERE id IN (SELECT value FROM json_each(?1)) AND copy_group IS NOT NULL)",
             )?
             .query_row([&ids], |row| row.get(0))?;
+        Ok(EditReach {
+            files: usize::try_from(files).unwrap_or(0),
+            writable: self.writable(tracks)?,
+        })
+    }
+
+    /// Whether every one of `tracks`' sources can write tags; `false` for none.
+    fn writable(&self, tracks: &[TrackId]) -> Result<bool, DbError> {
+        let ids = crate::write::id_list(tracks);
         let sources: Vec<(String, String)> = self
             .conn
             .prepare_cached(
@@ -335,15 +344,54 @@ impl ReadConn {
             )?
             .query_map([&ids], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        let writable = !sources.is_empty()
+        Ok(!sources.is_empty()
             && sources.iter().all(|(kind, location)| {
                 crate::sources::provider(kind, location)
                     .is_some_and(|provider| provider.info().capabilities.can_write_tags)
-            });
-        Ok(EditReach {
-            files: usize::try_from(files).unwrap_or(0),
-            writable,
+            }))
+    }
+
+    /// What renaming `artist` would change: its tracks whose tags name it.
+    fn usage(&self, artist: ArtistId) -> Result<ArtistUsage, DbError> {
+        let Some((key, tracks)) = crate::write::artist_tracks(&self.conn, artist)? else {
+            return Ok(ArtistUsage::default());
+        };
+        let naming: Vec<TrackId> = self
+            .fetch(&TrackSet::Tracks(tracks), &Browse::default())?
+            .into_iter()
+            .filter(|fetched| crate::edit::names(&fetched.track, &key))
+            .filter_map(|fetched| fetched.track.id)
+            .collect();
+        let tracks: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT count(DISTINCT coalesce(copy_group, id)) FROM tracks \
+                 WHERE id IN (SELECT value FROM json_each(?1))",
+            )?
+            .query_row([crate::write::id_list(&naming)], |row| row.get(0))?;
+        Ok(ArtistUsage {
+            tracks: usize::try_from(tracks).unwrap_or(0),
+            files: naming.len(),
+            writable: self.writable(&naming)?,
         })
+    }
+
+    /// The artist whose key is `name`'s.
+    fn named(&self, name: &str) -> Result<Option<ArtistNamed>, DbError> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT a.id, a.name, (SELECT count(*) FROM albums al WHERE al.artist_id = a.id) \
+                 FROM artists a WHERE a.key = ?1",
+            )?
+            .query_row([normalize(name)], |row| {
+                Ok(ArtistNamed {
+                    id: ArtistId(row.get(0)?),
+                    name: row.get(1)?,
+                    albums: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                })
+            })
+            .optional()?)
     }
 
     fn located(&self, track: TrackId) -> Result<Option<Located>, DbError> {
@@ -443,6 +491,14 @@ impl LibraryRead for ReadConn {
 
     fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError> {
         self.reach(tracks).map_err(LibraryError::new)
+    }
+
+    fn artist_usage(&self, artist: ArtistId) -> Result<ArtistUsage, LibraryError> {
+        self.usage(artist).map_err(LibraryError::new)
+    }
+
+    fn artist_named(&self, name: &str) -> Result<Option<ArtistNamed>, LibraryError> {
+        self.named(name).map_err(LibraryError::new)
     }
 
     fn totals(

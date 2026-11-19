@@ -2,49 +2,121 @@
 // SPDX-License-Identifier: MIT
 
 //! Editing tags from the Library (DESIGN.md §3.6a): `e` on a track opens *Edit track*, on an
-//! album *Edit album*, and saving sends the edits to the library service. Once the library has
-//! them, the highlight follows the track or album, to its new album and artist if the edit moved
-//! it.
+//! album *Edit album*, on an artist *Rename artist*, and saving sends the edits to the library
+//! service. Once the library has them, the highlight follows the track, album or artist, to
+//! where the edit moved it.
 
+use ratatui::Frame;
+use ratatui::layout::Rect;
 use sap_core::model::{TagField, Track, TrackId};
 use sap_core::ports::{ArtistScope, Browse, EditReach, LibraryError, TrackSet};
 use sap_core::text::count_noun;
 
-use super::{LibraryPane, LibraryView};
+use super::rename::{RenameAnswer, RenameDialog};
+use super::{LibraryPane, LibraryView, Reload};
 use crate::component::{Handled, ViewCtx};
 use crate::intent::Intent;
-use crate::keymap::Action;
+use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::views::tilde;
 use crate::widgets::{FormAnswer, Original, Reach, TagForm};
 
-/// An open tag dialog and the tracks it edits.
+/// An open tag dialog.
 #[derive(Debug)]
-pub(super) struct TagDialog {
-    pub(super) form: TagForm,
-    tracks: Vec<TrackId>,
-    /// The pane the highlight follows the tracks in.
-    pane: LibraryPane,
+pub(super) enum TagDialog {
+    /// *Edit track* or *Edit album*, and the tracks it edits.
+    Form {
+        form: TagForm,
+        tracks: Vec<TrackId>,
+        /// The pane the highlight follows the tracks in.
+        pane: LibraryPane,
+    },
+    /// *Rename artist*.
+    Rename(RenameDialog),
 }
 
-/// The track whose edits were saved, for the highlight to follow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl TagDialog {
+    fn title(&self) -> &str {
+        match self {
+            Self::Form { form, .. } => form.title(),
+            Self::Rename(dialog) => dialog.title(),
+        }
+    }
+
+    /// Where its keys are looked up.
+    pub(super) const fn context(&self) -> KeyContext {
+        match self {
+            Self::Form { form, .. } => form.context(),
+            Self::Rename(dialog) => dialog.context(),
+        }
+    }
+
+    /// A key no binding takes, typed into the focused field.
+    pub(super) fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) {
+        match self {
+            Self::Form { form, .. } => form.key(chord),
+            Self::Rename(dialog) => dialog.key(chord, ctx),
+        }
+    }
+
+    pub(super) fn render(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
+        match self {
+            Self::Form { form, .. } => form.render(frame, area, ctx),
+            Self::Rename(dialog) => dialog.render(frame, area, ctx),
+        }
+    }
+}
+
+/// What the highlight follows once saved edits are in the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Target {
+    /// The first track edited, with the pane to focus: the album's in the Albums pane, the
+    /// track's in the Tracks pane.
+    Track { track: TrackId, pane: LibraryPane },
+    /// The artist with this name now.
+    Artist(String),
+}
+
+/// The edits saved, for the highlight to follow.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Follow {
-    /// The first track edited.
-    track: TrackId,
-    /// The pane to focus: the album's in the Albums pane, the track's in the Tracks pane.
-    pane: LibraryPane,
+    to: Target,
     /// Whether the edits are written, so the library's next change has them.
     written: bool,
 }
 
 impl LibraryView {
-    /// `e`: *Edit track* in the Tracks pane, *Edit album* in the Albums pane.
+    /// `e`: *Edit track* in the Tracks pane, *Edit album* in the Albums pane, *Rename artist* in
+    /// the Artists pane.
     pub(super) fn edit_tags(&mut self, ctx: &ViewCtx<'_>) -> Handled {
         match self.focus {
             LibraryPane::Tracks => self.edit_track(ctx),
             LibraryPane::Albums => self.edit_album(ctx),
-            LibraryPane::Artists => Handled::Ignored,
+            LibraryPane::Artists => self.rename_artist(ctx),
         }
+    }
+
+    /// *Rename artist* for the highlighted artist; nothing on *All artists*. One whose tracks'
+    /// sources can't write tags gets a toast.
+    fn rename_artist(&mut self, ctx: &ViewCtx<'_>) -> Handled {
+        let Some(artist) = self.artists.selected() else {
+            return Handled::Ignored;
+        };
+        let usage = match ctx.library.artist_usage(artist.id) {
+            Ok(usage) => usage,
+            Err(error) => {
+                return Handled::Intent(Intent::Notify(format!(
+                    "Can't read this artist's tracks: {error}"
+                )));
+            }
+        };
+        if usage.tracks > 0 && !usage.writable {
+            return Handled::Intent(Intent::Notify(
+                "Can't rename this artist: a source of its tracks can't write tags".to_owned(),
+            ));
+        }
+        let dialog = RenameDialog::new(artist.id, &artist.name, usage, ctx);
+        self.tag_dialog = Some(TagDialog::Rename(dialog));
+        Handled::Consumed
     }
 
     /// *Edit track* for the highlighted track, unless its source can't write tags.
@@ -134,33 +206,43 @@ impl LibraryView {
                 files: reach.files,
             },
         );
-        self.tag_dialog = Some(TagDialog { form, tracks, pane });
+        self.tag_dialog = Some(TagDialog::Form { form, tracks, pane });
         Handled::Consumed
     }
 
     /// An action while the tag dialog is open: saving closes it and sends the edits.
-    pub(super) fn handle_tags(&mut self, action: Action) -> Handled {
-        let Some(dialog) = &mut self.tag_dialog else {
-            return Handled::Ignored;
+    pub(super) fn handle_tags(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        let (to, intent) = match &mut self.tag_dialog {
+            None => return Handled::Ignored,
+            Some(TagDialog::Form { form, tracks, pane }) => match form.handle(action) {
+                FormAnswer::Open => return Handled::Consumed,
+                FormAnswer::Cancelled => (None, None),
+                FormAnswer::Save(edits) => {
+                    let tracks = std::mem::take(tracks);
+                    let to = tracks
+                        .first()
+                        .map(|&track| Target::Track { track, pane: *pane });
+                    (to, Some(Intent::EditTags { tracks, edits }))
+                }
+            },
+            Some(TagDialog::Rename(dialog)) => match dialog.handle(action, ctx) {
+                RenameAnswer::Open => return Handled::Consumed,
+                RenameAnswer::Cancelled => (None, None),
+                RenameAnswer::Rename(name) => {
+                    let artist = dialog.artist;
+                    (
+                        Some(Target::Artist(name.clone())),
+                        Some(Intent::RenameArtist { artist, name }),
+                    )
+                }
+            },
         };
-        match dialog.form.handle(action) {
-            FormAnswer::Open => Handled::Consumed,
-            FormAnswer::Cancelled => {
-                self.tag_dialog = None;
-                Handled::Consumed
-            }
-            FormAnswer::Save(edits) => {
-                let tracks = std::mem::take(&mut dialog.tracks);
-                let pane = dialog.pane;
-                self.tag_dialog = None;
-                self.follow = tracks.first().map(|&track| Follow {
-                    track,
-                    pane,
-                    written: false,
-                });
-                Handled::Intent(Intent::EditTags { tracks, edits })
-            }
-        }
+        self.tag_dialog = None;
+        let Some(intent) = intent else {
+            return Handled::Consumed;
+        };
+        self.follow = to.map(|to| Follow { to, written: false });
+        Handled::Intent(intent)
     }
 
     /// The edits are written to `written` files: the library's next change has them, and the
@@ -172,18 +254,36 @@ impl LibraryView {
         }
     }
 
-    /// The track to reveal now that the library changed, if its edits are written, and the
-    /// pane to focus.
-    pub(super) fn followed(&mut self) -> Option<(TrackId, LibraryPane)> {
-        let follow = self.follow.filter(|follow| follow.written)?;
-        self.follow = None;
-        Some((follow.track, follow.pane))
+    /// Now that the library changed, has the next refresh select what the written edits
+    /// changed: the track, album or artist, where the library has it now.
+    pub(super) fn follow_edits(&mut self, ctx: &ViewCtx<'_>) {
+        if !self.follow.as_ref().is_some_and(|follow| follow.written) {
+            return;
+        }
+        let Some(follow) = self.follow.take() else {
+            return;
+        };
+        match follow.to {
+            Target::Track { track, pane } => {
+                if self.aim_at(track, ctx) {
+                    self.focus = pane;
+                }
+            }
+            Target::Artist(name) => {
+                if let Ok(Some(artist)) = ctx.library.artist_named(&name) {
+                    self.artists.close_find();
+                    self.artists.reload = Some(Reload::Reveal(artist.id));
+                    self.moved_in(LibraryPane::Artists);
+                    self.focus = LibraryPane::Artists;
+                }
+            }
+        }
     }
 
     /// The tag dialog's title, while it's open.
     #[must_use]
     pub fn tag_dialog(&self) -> Option<&str> {
-        self.tag_dialog.as_ref().map(|dialog| dialog.form.title())
+        self.tag_dialog.as_ref().map(TagDialog::title)
     }
 }
 

@@ -862,3 +862,78 @@ fn edit_reach_counts_copies_and_asks_the_sources() {
     assert!(!reach(&[library.wish_mp3]).writable);
     assert!(!reach(&[library.dogs, library.wish_mp3]).writable);
 }
+
+#[test]
+fn artist_usage_counts_whole_values_and_artist_named_folds_names() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let one = |path: &str, artist: &str, album: &str| {
+        track(path).artist(artist).album(album).title(album)
+    };
+    // As album artist, as artist (another spelling), and as one of two credits.
+    fixture.add(
+        music,
+        one("/music/1.flac", "Kelly Rowland", "Destiny").album_artist("Beyoncé"),
+    );
+    fixture.add(music, one("/music/2.flac", "BEYONCÉ", "Lemonade"));
+    fixture.add(
+        music,
+        one(
+            "/music/3.flac",
+            "Beyoncé feat. Jay-Z",
+            "Dangerously in Love",
+        )
+        .with(|track| track.artists = vec!["Beyoncé".to_owned(), "Jay-Z".to_owned()]),
+    );
+    // Inside a longer credit only: not hers.
+    fixture.add(music, one("/music/4.flac", "Beyoncé & Shakira", "B'Day"));
+    // A compilation, its *Various Artists* made up.
+    fixture.add_album(
+        music,
+        &[
+            one("/music/now/1.flac", "Blur", "Now").into(),
+            one("/music/now/2.flac", "Oasis", "Now").into(),
+        ],
+    );
+    let reader = fixture.reader();
+
+    let beyonce = reader.artist_named("  beyoncé ").unwrap().unwrap();
+    assert_eq!(beyonce.albums, 2, "Destiny and Lemonade");
+    assert_eq!(
+        reader.artist_usage(beyonce.id).unwrap(),
+        ArtistUsage {
+            tracks: 3,
+            files: 3,
+            writable: true
+        }
+    );
+    // Two of them copies of one track: three files, two tracks.
+    fixture
+        .db()
+        .conn()
+        .execute(
+            "UPDATE tracks SET copy_group = 7 WHERE locator IN ('/music/1.flac', '/music/2.flac')",
+            [],
+        )
+        .unwrap();
+    let usage = reader.artist_usage(beyonce.id).unwrap();
+    assert_eq!((usage.tracks, usage.files), (2, 3));
+
+    let various = reader.artist_named("Various Artists").unwrap().unwrap();
+    assert_eq!(
+        reader.artist_usage(various.id).unwrap(),
+        ArtistUsage::default()
+    );
+    // Once a tag says *Various Artists*, that track can be renamed.
+    fixture.add(
+        music,
+        one("/music/5.flac", "Moby", "Hits").album_artist("Various Artists"),
+    );
+    assert_eq!(reader.artist_usage(various.id).unwrap().tracks, 1);
+
+    assert_eq!(reader.artist_named("Shakira").unwrap(), None);
+    assert_eq!(
+        reader.artist_usage(ArtistId(9999)).unwrap(),
+        ArtistUsage::default()
+    );
+}

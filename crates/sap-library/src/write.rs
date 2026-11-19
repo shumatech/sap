@@ -542,22 +542,7 @@ impl WriteConn<'_> {
         &self,
         artist: ArtistId,
     ) -> Result<Option<(String, Vec<TrackId>)>, DbError> {
-        let key: Option<String> = self
-            .tx
-            .prepare_cached("SELECT key FROM artists WHERE id = ?1")?
-            .query_row([artist.0], |row| row.get(0))
-            .optional()?;
-        let Some(key) = key else {
-            return Ok(None);
-        };
-        let mut statement = self.tx.prepare_cached(
-            "SELECT t.id FROM tracks t JOIN albums al ON al.id = t.album_id \
-               WHERE al.artist_id = ?1 \
-             UNION SELECT track_id FROM track_artists WHERE artist_id = ?1 \
-             ORDER BY 1",
-        )?;
-        let rows = statement.query_map([artist.0], |row| row.get(0).map(TrackId))?;
-        Ok(Some((key, rows.collect::<Result<_, _>>()?)))
+        artist_tracks(&self.tx, artist)
     }
 
     /// Where each of `tracks` is: its source, directory and locator, in id order.
@@ -867,4 +852,27 @@ pub(crate) struct Place {
 pub(crate) fn id_list(tracks: &[TrackId]) -> String {
     let ids: Vec<String> = tracks.iter().map(|id| id.0.to_string()).collect();
     format!("[{}]", ids.join(","))
+}
+
+/// `artist`'s key and its tracks, copies included: those on albums under it, and those crediting
+/// it. `None` when there's no such artist.
+pub(crate) fn artist_tracks(
+    conn: &rusqlite::Connection,
+    artist: ArtistId,
+) -> Result<Option<(String, Vec<TrackId>)>, DbError> {
+    let key: Option<String> = conn
+        .prepare_cached("SELECT key FROM artists WHERE id = ?1")?
+        .query_row([artist.0], |row| row.get(0))
+        .optional()?;
+    let Some(key) = key else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare_cached(
+        "SELECT t.id FROM tracks t JOIN albums al ON al.id = t.album_id \
+           WHERE al.artist_id = ?1 \
+         UNION SELECT track_id FROM track_artists WHERE artist_id = ?1 \
+         ORDER BY 1",
+    )?;
+    let rows = statement.query_map([artist.0], |row| row.get(0).map(TrackId))?;
+    Ok(Some((key, rows.collect::<Result<_, _>>()?)))
 }

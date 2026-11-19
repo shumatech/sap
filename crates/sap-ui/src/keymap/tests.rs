@@ -613,7 +613,7 @@ fn help_bars_show_the_bound_keys() {
     assert_eq!(
         bar(&keymap, KeyContext::LibraryArtists, short),
         "⏎ play  a append  A prepend  i play next  Tab filter  / find  t artists  w save  \
-         c reveal  v view  ? help"
+         e edit  c reveal  v view  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),
@@ -635,13 +635,13 @@ fn help_bars_show_the_bound_keys() {
          i play next  s sort  w save  c reveal  ? help"
     );
     // Every item has its keys by default, but `t artists` outside the artists pane and `e edit`
-    // outside the albums and tracks panes.
+    // outside the panes.
     for &context in KeyContext::ALL {
         let artists = matches!(
             context,
             KeyContext::Library | KeyContext::LibraryAlbums | KeyContext::LibraryTracks
         );
-        let edit = matches!(context, KeyContext::Library | KeyContext::LibraryArtists);
+        let edit = context == KeyContext::Library;
         assert_eq!(
             keymap.help_bar(context, short).len(),
             specs_len(context) - usize::from(artists) - usize::from(edit),

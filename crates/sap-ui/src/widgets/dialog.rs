@@ -19,7 +19,7 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use sap_core::text::{ellipsize_end, width};
+use sap_core::text::{ellipsize_end, width, wrap};
 
 use super::overlay::{OverlayFrame, centered};
 use super::text_field::{Edit, TextField};
@@ -101,7 +101,8 @@ impl ConfirmDialog {
     }
 }
 
-/// A one-line prompt (`Prompt` context): `⏎` accepts the text, `Esc` cancels.
+/// A one-line prompt (`Prompt` context): `⏎` accepts the text, `Esc` cancels. Its hint wraps
+/// over as many lines as it needs.
 #[derive(Debug, Clone)]
 pub struct PromptDialog {
     title: String,
@@ -111,6 +112,8 @@ pub struct PromptDialog {
     field: TextField,
     /// Why the text wasn't taken, shown in the hint's place until it's edited.
     error: Option<String>,
+    /// Whether the text is only shown: nothing edits it, and `⏎` closes as `Esc` does.
+    read_only: bool,
 }
 
 impl PromptDialog {
@@ -131,7 +134,21 @@ impl PromptDialog {
             verb: verb.into(),
             field: TextField::with_value(value),
             error: None,
+            read_only: false,
         }
+    }
+
+    /// The prompt with its text only shown, for something that can't be changed: its hint says
+    /// why.
+    #[must_use]
+    pub const fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    /// Replaces the hint under the field, as what's typed changes what it says.
+    pub fn set_hint(&mut self, hint: impl Into<String>) {
+        self.hint = hint.into();
     }
 
     /// Says why the text wasn't taken, in the hint's place, until it's edited.
@@ -160,8 +177,10 @@ impl PromptDialog {
     /// What `action` answers; the text-field actions edit.
     pub fn handle(&mut self, action: Action) -> Answer {
         match action {
+            Action::Submit if self.read_only => Answer::No,
             Action::Submit => Answer::Yes(self.field.value().to_owned()),
             Action::Back | Action::Cancel => Answer::No,
+            _ if self.read_only => Answer::Open,
             _ => {
                 if self.field.apply(action) == Edit::Changed {
                     self.error = None;
@@ -173,7 +192,7 @@ impl PromptDialog {
 
     /// A key typed into the field.
     pub fn key(&mut self, chord: KeyChord) {
-        if self.field.handle(chord) == Edit::Changed {
+        if !self.read_only && self.field.handle(chord) == Edit::Changed {
             self.error = None;
         }
     }
@@ -181,23 +200,29 @@ impl PromptDialog {
     /// Draws it centered over `area`, with the terminal cursor in the field.
     pub fn render(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let theme = ctx.theme;
-        let keys = format!(
-            "{} {}      {} cancel",
-            key_in(ctx, KeyContext::Prompt, Action::Submit),
-            self.verb,
-            key_in(ctx, KeyContext::Prompt, Action::Back),
-        );
+        let back = key_in(ctx, KeyContext::Prompt, Action::Back);
+        let keys = if self.read_only {
+            format!("{back} close")
+        } else {
+            format!(
+                "{} {}      {back} cancel",
+                key_in(ctx, KeyContext::Prompt, Action::Submit),
+                self.verb,
+            )
+        };
         let label = format!("{} ▏", self.label);
-        let rows = vec![
+        let (hint, hint_style) = match &self.error {
+            Some(error) => (error, theme.style(StyleKey::TextError)),
+            None => (&self.hint, theme.style(StyleKey::TextDim)),
+        };
+        let room = usize::from(MIN_INNER_WIDTH) - 2 * MARGIN;
+        let mut rows = vec![
             (String::new(), Style::new()),
             // The field is drawn over this row.
             (label.clone(), theme.style(StyleKey::FilterPromptFocused)),
-            match &self.error {
-                Some(error) => (error.clone(), theme.style(StyleKey::TextError)),
-                None => (self.hint.clone(), theme.style(StyleKey::TextDim)),
-            },
-            (String::new(), Style::new()),
         ];
+        rows.extend(wrap(hint, room).into_iter().map(|line| (line, hint_style)));
+        rows.push((String::new(), Style::new()));
         let inner = render_box(frame, area, ctx, &self.title, &rows, &keys);
         if inner.height < 2 {
             return;
@@ -209,6 +234,17 @@ impl PromptDialog {
             width: inner.right().saturating_sub(x).saturating_sub(1),
             height: 1,
         };
+        if self.read_only {
+            let room = usize::from(field.width);
+            frame.buffer_mut().set_stringn(
+                field.x,
+                field.y,
+                ellipsize_end(self.field.value(), room),
+                room,
+                theme.style(StyleKey::TextDim),
+            );
+            return;
+        }
         frame.render_widget(self.field.widget(theme, ""), field);
         if !field.is_empty() {
             frame.set_cursor_position(self.field.cursor_position(field));

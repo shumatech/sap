@@ -358,6 +358,7 @@ impl IntentExecutor {
             | Intent::ReorderSources(_)
             | Intent::RememberFilter(_)
             | Intent::EditTags { .. }
+            | Intent::RenameArtist { .. }
             | Intent::Enqueue { .. }
             | Intent::Play { .. } => {
                 self.library_intent(intent, library, state);
@@ -646,6 +647,10 @@ impl IntentExecutor {
                     })
                     .collect();
                 self.library.send(LibraryCommand::WriteTags(edits));
+            }
+            Intent::RenameArtist { artist, name } => {
+                let rename = TrackEdits::Rename { artist, name };
+                self.library.send(LibraryCommand::WriteTags(vec![rename]));
             }
             Intent::AddSource { path, merge } => self.library.send(LibraryCommand::AddSource {
                 spec: SourceSpec::Folder(path),

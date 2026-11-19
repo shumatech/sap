@@ -30,6 +30,7 @@
 //! artists*) brings all its tracks, an album (or *All albums*) its tracks, a track itself. `c`
 //! reveals the playing track.
 
+mod rename;
 mod rows;
 mod tags;
 #[cfg(test)]
@@ -816,12 +817,8 @@ impl LibraryView {
             self.artists.stale();
             self.albums.stale();
             self.tracks.stale();
-            // A track or album whose tags were edited is selected where the library has it now.
-            if let Some((track, pane)) = self.followed()
-                && self.aim_at(track, ctx)
-            {
-                self.focus = pane;
-            }
+            // What tags were edited is selected where the library has it now.
+            self.follow_edits(ctx);
         }
         let library = ctx.library;
         if let Some(reload) = self.artists.reload.take() {
@@ -1242,7 +1239,7 @@ impl Component for LibraryView {
             return dialog.context();
         }
         if let Some(dialog) = &self.tag_dialog {
-            return dialog.form.context();
+            return dialog.context();
         }
         if self.filtering {
             return KeyContext::Filter;
@@ -1267,7 +1264,7 @@ impl Component for LibraryView {
             return self.handle_save(action, ctx);
         }
         if self.tag_dialog.is_some() {
-            return self.handle_tags(action);
+            return self.handle_tags(action, ctx);
         }
         if self.filtering {
             return self.handle_filter(action, ctx);
@@ -1335,7 +1332,7 @@ impl Component for LibraryView {
             return Handled::Consumed;
         }
         if let Some(dialog) = &mut self.tag_dialog {
-            dialog.form.key(chord);
+            dialog.key(chord, ctx);
             return Handled::Consumed;
         }
         if self.filtering {
@@ -1459,7 +1456,7 @@ impl Component for LibraryView {
             dialog.render(frame, area, ctx);
         }
         if let Some(dialog) = &self.tag_dialog {
-            dialog.form.render(frame, area, ctx);
+            dialog.render(frame, area, ctx);
         }
         if let (Some(stopping), Some(line)) = (&self.stopping, &self.editing) {
             render_stopping(frame, area, line, stopping.next.as_ref(), ctx);
