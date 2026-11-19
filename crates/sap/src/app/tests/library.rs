@@ -193,3 +193,57 @@ fn a_command_run_from_the_help_overlay_acts_on_the_pane_under_it() {
     let screen = harness.snapshot(100, 24);
     assert!(!screen.contains("Keys · Artists"), "closed: {screen}");
 }
+
+#[test]
+fn queued_tracks_show_the_tags_the_library_has_after_it_changes() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let pigs = library_track("Pink Floyd", "Animals", 1, "Pigs on the Wing");
+    harness.library().add(music, pigs.clone());
+    let dogs = harness
+        .library()
+        .add(music, library_track("Pink Floyd", "Animals", 2, "Dogs"));
+    harness.keys("enter");
+    harness.queue(vec![track("Limelight", 259)]);
+    harness.keys("2 down");
+    // A rescan finds Pigs retitled and Dogs gone.
+    let mut retitled = pigs;
+    retitled.title = Some("Pigs on the Wing (Part One)".to_owned());
+    harness.library().add(music, retitled);
+    let write = harness.library().write();
+    write.remove_tracks(&[dogs]).unwrap();
+    write.commit().unwrap();
+    assert_eq!(titles(&harness)[0], "Pigs on the Wing", "not until told");
+
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    assert_eq!(
+        titles(&harness),
+        ["Pigs on the Wing (Part One)", "Dogs", "Limelight"],
+        "Dogs and the file outside the library keep their tags"
+    );
+    let state = harness.app().state();
+    let heard = state
+        .playing
+        .as_ref()
+        .and_then(|entry| entry.track.title.as_deref());
+    assert_eq!(heard, Some("Pigs on the Wing (Part One)"));
+    assert_eq!(state.queue.current_index(), Some(0));
+    assert_eq!(
+        state.queue.selection().map(|selection| selection.cursor),
+        Some(1)
+    );
+    let screen = harness.snapshot(100, 30);
+    // The player's first line is the one under the Queue pane's bottom border.
+    let player = screen
+        .lines()
+        .skip_while(|line| !line.contains('┗'))
+        .nth(1)
+        .unwrap();
+    assert!(
+        player.contains("Pigs on the Wing (Part One)"),
+        "the player shows the new title\n{screen}"
+    );
+    // The refresh isn't an edit: undo takes back the add before it.
+    harness.keys("u");
+    assert_eq!(titles(&harness), ["Pigs on the Wing (Part One)", "Dogs"]);
+}

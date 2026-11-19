@@ -17,14 +17,14 @@ mod sort;
 #[cfg(test)]
 mod proptests;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
 pub use selection::Selection;
 pub use sort::{SortKey, SortSpec};
 
-use crate::model::Track;
+use crate::model::{Track, TrackId};
 
 /// How many edits can be undone (DESIGN.md §3.7).
 pub const UNDO_LEVELS: usize = 50;
@@ -251,6 +251,41 @@ impl PlayQueue {
         if let Some(index) = self.index_of(id) {
             self.entries[index].available = available;
         }
+    }
+
+    /// Every library track the queue holds, in its entries and in its undo history, each once.
+    #[must_use]
+    pub fn track_ids(&self) -> Vec<TrackId> {
+        let held = self.undo.iter().flat_map(|snapshot| &snapshot.entries);
+        let ids: BTreeSet<TrackId> = self
+            .entries
+            .iter()
+            .chain(held)
+            .filter_map(|entry| entry.track.id)
+            .collect();
+        ids.into_iter().collect()
+    }
+
+    /// Swaps in the library's newer reading of its tracks, by id: in every entry, and in the undo
+    /// history so an undo brings back the new tags too. A track that's the same, or that `tracks`
+    /// doesn't have, stays as it was. Not an edit: nothing moves, and it isn't undone. Returns
+    /// whether anything changed.
+    pub fn refresh(&mut self, tracks: &HashMap<TrackId, Arc<Track>>) -> bool {
+        let held = self
+            .undo
+            .iter_mut()
+            .flat_map(|snapshot| &mut snapshot.entries);
+        let mut changed = false;
+        for entry in self.entries.iter_mut().chain(held) {
+            let Some(newer) = entry.track.id.and_then(|id| tracks.get(&id)) else {
+                continue;
+            };
+            if !Arc::ptr_eq(&entry.track, newer) && *entry.track != **newer {
+                entry.track = Arc::clone(newer);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// The cursor and block selection, or `None` when the queue is empty.
@@ -1002,6 +1037,76 @@ mod tests {
         assert_eq!(queue.current_index(), Some(0));
         assert!(queue.set_current(None));
         assert_eq!(queue.current(), None);
+    }
+
+    /// Library track `id`, named `name`, with this title.
+    fn library_track(id: i64, name: &str, title: &str) -> Arc<Track> {
+        let mut track = (*track(name)).clone();
+        track.id = Some(TrackId(id));
+        track.title = Some(title.to_owned());
+        Arc::new(track)
+    }
+
+    /// A queue of library tracks 1, 2, … named and titled `names`.
+    fn library_queue(names: &str) -> PlayQueue {
+        let tracks = (1..)
+            .zip(names.split_whitespace())
+            .map(|(id, name)| library_track(id, name, name))
+            .collect();
+        let mut queue = PlayQueue::new();
+        queue.apply(QueueOp::Append(tracks));
+        queue
+    }
+
+    /// Library track `id` of `library_queue`, with a new title.
+    fn retitled(id: i64, name: &str, title: &str) -> (TrackId, Arc<Track>) {
+        (TrackId(id), library_track(id, name, title))
+    }
+
+    #[test]
+    fn refreshed_tracks_change_in_place() {
+        let mut queue = library_queue("a b c");
+        queue.set_current(Some(id(&queue, 1)));
+        queue.set_cursor(2);
+        let ids: Vec<EntryId> = queue.entries().iter().map(|entry| entry.id).collect();
+        let newer = HashMap::from([retitled(2, "b", "B"), retitled(3, "c", "c")]);
+        assert!(queue.refresh(&newer));
+        assert_eq!(titles(&queue), "a B c");
+        let after: Vec<EntryId> = queue.entries().iter().map(|entry| entry.id).collect();
+        assert_eq!(after, ids);
+        assert_eq!(queue.current_index(), Some(1));
+        assert_eq!(queue.selection(), Some(Selection::at(2)));
+        // The same tags again change nothing.
+        let same = HashMap::from([retitled(2, "b", "B")]);
+        assert!(!queue.refresh(&same));
+    }
+
+    #[test]
+    fn a_refresh_isnt_undone_and_reaches_the_undo_history() {
+        let mut queue = library_queue("a b");
+        queue.set_cursor(0);
+        queue.apply(QueueOp::RemoveSelected);
+        // Track 1 is only in the undo history now.
+        assert_eq!(queue.track_ids(), vec![TrackId(1), TrackId(2)]);
+        let newer = HashMap::from([retitled(1, "a", "A"), retitled(2, "b", "B")]);
+        assert!(queue.refresh(&newer));
+        assert_eq!(titles(&queue), "B");
+        assert!(queue.undo());
+        assert_eq!(titles(&queue), "A B");
+        // The refresh wasn't an edit of its own: that undo was the removal's, and the append's
+        // is next.
+        assert!(queue.undo());
+        assert_eq!(titles(&queue), "");
+    }
+
+    #[test]
+    fn files_outside_the_library_arent_refreshed() {
+        let mut queue = queue("a");
+        assert_eq!(queue.track_ids(), []);
+        let mut stray = (*queue.entries()[0].track).clone();
+        stray.title = Some("A".to_owned());
+        assert!(!queue.refresh(&HashMap::from([(TrackId(1), Arc::new(stray))])));
+        assert_eq!(titles(&queue), "a");
     }
 
     #[test]

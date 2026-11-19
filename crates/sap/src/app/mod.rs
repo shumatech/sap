@@ -19,6 +19,7 @@ mod settings_editor;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -27,8 +28,8 @@ use std::time::Duration;
 use ratatui::Frame;
 use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
-use sap_core::model::Track;
-use sap_core::ports::{Clock, LibraryRead};
+use sap_core::model::{Track, TrackId};
+use sap_core::ports::{Browse, Clock, LibraryRead, TrackSet};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_library::scanner::ScanError;
@@ -476,6 +477,7 @@ impl App {
             AppEvent::Resize(size) => self.resize(size),
             AppEvent::Library(LibraryEvent::Changed) => {
                 self.state.library_version += 1;
+                self.refresh_queue();
                 Vec::new()
             }
             AppEvent::Library(event) => self.follow_library(event),
@@ -594,6 +596,43 @@ impl App {
             LibraryEvent::Changed => {}
         }
         Vec::new()
+    }
+
+    /// Reads the queue's library tracks again, and the one being heard, so they show the tags the
+    /// library has now: after a rescan, or a tag edit (DESIGN.md §4.11). Every copy is read, since
+    /// the queue can hold a hidden one. A track the library no longer has keeps what it had.
+    fn refresh_queue(&mut self) {
+        let state = &mut self.state;
+        let mut ids = state.queue.track_ids();
+        let heard = state.playing.as_ref().and_then(|entry| entry.track.id);
+        if let Some(id) = heard.filter(|id| !ids.contains(id)) {
+            ids.push(id);
+        }
+        if ids.is_empty() {
+            return;
+        }
+        let browse = Browse {
+            all_copies: true,
+            ..Browse::default()
+        };
+        let tracks = match self.library.tracks(&TrackSet::Tracks(ids), &browse) {
+            Ok(tracks) => tracks,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read the queue's tracks again");
+                return;
+            }
+        };
+        let tracks: HashMap<TrackId, Arc<Track>> = tracks
+            .into_iter()
+            .filter_map(|track| track.id.map(|id| (id, Arc::new(track))))
+            .collect();
+        state.queue.refresh(&tracks);
+        if let Some(entry) = &mut state.playing
+            && let Some(newer) = entry.track.id.and_then(|id| tracks.get(&id))
+            && *entry.track != **newer
+        {
+            entry.track = Arc::clone(newer);
+        }
     }
 
     /// Writes the playlists' held line changes once the Playlists view is done with them

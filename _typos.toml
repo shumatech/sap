@@ -22,5 +22,7 @@ trak = "trak"
 # ID3v2 frame names (TPE1 = track artist, TPE2 = album artist).
 TPE1 = "TPE1"
 TPE2 = "TPE2"
+# The ID3v2 disc number frame.
+TPOS = "TPOS"
 # symphonia's `TimeBase` field for the numerator.
 numer = "numer"
