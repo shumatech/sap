@@ -3,7 +3,7 @@
 
 //! [`Scanner`]: reading a source's items into the library.
 
-mod plan;
+pub(crate) mod plan;
 
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
@@ -446,19 +446,34 @@ fn write_directory(
             None => return Err(ScanError::Cancelled),
         }
     }
-    let (tracks, tokens): (Vec<Track>, Vec<ChangeToken>) = tracks.into_values().unzip();
-    let albums = album::resolve(&tracks);
-    for ((track, token), album) in tracks.iter().zip(tokens).zip(&albums) {
-        write.put_track(source, track, token, album)?;
-    }
+    put_directory(write, source, tracks)?;
     write.remove_tracks(&work.removed)?;
     write.forget_directory_art(source, directory)?;
     report.removed += work.removed.len();
     Ok(())
 }
 
+/// Writes one directory's tracks, keyed by locator, with their album artists, albums and years
+/// resolved over all of them (DESIGN.md §3.6, §4.7): what a scan and a tag edit both do.
+///
+/// # Errors
+///
+/// SQLite fails, or a path isn't UTF-8.
+pub(crate) fn put_directory(
+    write: &crate::WriteConn<'_>,
+    source: SourceId,
+    tracks: BTreeMap<String, (Track, ChangeToken)>,
+) -> Result<(), DbError> {
+    let (tracks, tokens): (Vec<Track>, Vec<ChangeToken>) = tracks.into_values().unzip();
+    let albums = album::resolve(&tracks);
+    for ((track, token), album) in tracks.iter().zip(tokens).zip(&albums) {
+        write.put_track(source, track, token, album)?;
+    }
+    Ok(())
+}
+
 /// An error and its sources, joined with `: `.
-fn chain(error: &dyn Error) -> String {
+pub(crate) fn chain(error: &dyn Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {

@@ -15,6 +15,10 @@ use crate::model::{Locator, Track};
 
 /// What the UI may offer for a source's tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate yes-or-no a source offers"
+)]
 pub struct Capabilities {
     /// Streams can seek.
     pub seekable: bool,
@@ -22,6 +26,8 @@ pub struct Capabilities {
     pub known_durations: bool,
     /// Tracks stay playable without a network.
     pub offline_ok: bool,
+    /// Tags can be written back (DESIGN.md §4.11). The UI offers editing only where they can.
+    pub can_write_tags: bool,
 }
 
 /// What a source is.
@@ -256,6 +262,7 @@ mod tests {
                     seekable: true,
                     known_durations: true,
                     offline_ok: true,
+                    can_write_tags: true,
                 },
             }
         }

@@ -593,7 +593,10 @@ impl App {
                     new,
                 },
             ),
-            LibraryEvent::Changed => {}
+            // Shown once the Library edits tags (step 53f).
+            LibraryEvent::TagsProgress(_)
+            | LibraryEvent::TagsWritten(_)
+            | LibraryEvent::Changed => {}
         }
         Vec::new()
     }

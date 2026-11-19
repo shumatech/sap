@@ -10,7 +10,9 @@ use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
-use sap_core::model::{Locator, PlaylistId, PlaylistKind, SourceId, SourceStatus, Track, TrackId};
+use sap_core::model::{
+    ArtistId, Locator, PlaylistId, PlaylistKind, SourceId, SourceStatus, Track, TrackId,
+};
 use sap_core::ports::ChangeToken;
 use sap_core::text::fold;
 
@@ -514,6 +516,71 @@ impl WriteConn<'_> {
         Ok(tracks)
     }
 
+    /// `tracks` and every other copy of each (DESIGN.md §3.10), in id order.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub(crate) fn with_copies(&self, tracks: &[TrackId]) -> Result<Vec<TrackId>, DbError> {
+        let mut statement = self.tx.prepare_cached(
+            "SELECT id FROM tracks WHERE id IN (SELECT value FROM json_each(?1)) \
+             OR copy_group IN (SELECT copy_group FROM tracks \
+               WHERE id IN (SELECT value FROM json_each(?1)) AND copy_group IS NOT NULL) \
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map([id_list(tracks)], |row| row.get(0).map(TrackId))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// An artist's key (its normalized name) and every track that might carry its name: those on
+    /// albums under it, and those crediting it. `None` when there's no such artist.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub(crate) fn artist_tracks(
+        &self,
+        artist: ArtistId,
+    ) -> Result<Option<(String, Vec<TrackId>)>, DbError> {
+        let key: Option<String> = self
+            .tx
+            .prepare_cached("SELECT key FROM artists WHERE id = ?1")?
+            .query_row([artist.0], |row| row.get(0))
+            .optional()?;
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        let mut statement = self.tx.prepare_cached(
+            "SELECT t.id FROM tracks t JOIN albums al ON al.id = t.album_id \
+               WHERE al.artist_id = ?1 \
+             UNION SELECT track_id FROM track_artists WHERE artist_id = ?1 \
+             ORDER BY 1",
+        )?;
+        let rows = statement.query_map([artist.0], |row| row.get(0).map(TrackId))?;
+        Ok(Some((key, rows.collect::<Result<_, _>>()?)))
+    }
+
+    /// Where each of `tracks` is: its source, directory and locator, in id order.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub(crate) fn places(&self, tracks: &[TrackId]) -> Result<Vec<Place>, DbError> {
+        let mut statement = self.tx.prepare_cached(
+            "SELECT id, source_id, directory, locator FROM tracks \
+             WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+        )?;
+        let rows = statement.query_map([id_list(tracks)], |row| {
+            Ok(Place {
+                track: TrackId(row.get(0)?),
+                source: SourceId(row.get(1)?),
+                directory: row.get(2)?,
+                locator: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Deletes tracks, with their credits.
     ///
     /// # Errors
@@ -782,3 +849,22 @@ fn upsert_track_sql() -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Where a track is, for writing its tags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// The track.
+    pub track: TrackId,
+    /// Its source.
+    pub source: SourceId,
+    /// Its directory, as stored.
+    pub directory: String,
+    /// Its locator, as stored.
+    pub locator: String,
+}
+
+/// Track ids as a JSON array, for `json_each`.
+fn id_list(tracks: &[TrackId]) -> String {
+    let ids: Vec<String> = tracks.iter().map(|id| id.0.to_string()).collect();
+    format!("[{}]", ids.join(","))
+}

@@ -59,6 +59,7 @@ impl SourceProvider for FolderSource {
                 seekable: true,
                 known_durations: true,
                 offline_ok: true,
+                can_write_tags: true,
             },
         }
     }

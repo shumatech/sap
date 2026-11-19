@@ -12,6 +12,8 @@ use tempfile::TempDir;
 use super::*;
 use crate::sources::FolderSource;
 
+mod tags;
+
 /// How long any one event may take.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -185,7 +187,7 @@ fn describe(event: &LibraryEvent) -> String {
         LibraryEvent::AddRefused { reason, .. } => format!("refused: {reason}"),
         LibraryEvent::SourceRemoved(source) => format!("removed {}", source.0),
         LibraryEvent::ScanStarted { source, mode } => format!("started {} {mode:?}", source.0),
-        LibraryEvent::ScanProgress { .. } => "progress".to_owned(),
+        LibraryEvent::ScanProgress { .. } | LibraryEvent::TagsProgress(_) => "progress".to_owned(),
         LibraryEvent::ScanFinished {
             source,
             result: Ok(report),
@@ -203,6 +205,17 @@ fn describe(event: &LibraryEvent) -> String {
             format!("playlists {ids:?} ({new} new)")
         }
         LibraryEvent::Failed { error } => format!("failed: {error}"),
+        LibraryEvent::TagsWritten(report) => {
+            let failed: Vec<String> = report
+                .failed
+                .iter()
+                .map(|failed| {
+                    let name = failed.location.rsplit('/').next().unwrap_or_default();
+                    format!("{name}: {}", failed.error)
+                })
+                .collect();
+            format!("wrote {} failed {failed:?}", report.written)
+        }
     }
 }
 

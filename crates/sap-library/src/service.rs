@@ -4,11 +4,13 @@
 //! [`LibraryService`]: the thread that changes the library (DESIGN.md §4.3). Commands go in
 //! through a [`LibraryHandle`]; what happens comes back as [`LibraryEvent`]s.
 //!
-//! The service thread carries out source commands on its own connection, and runs scans one at a
-//! time on a scan thread with another. Scans are queued, so a source command doesn't wait for a
-//! scan to finish: their transactions take turns (each waits up to the busy timeout).
+//! The service thread carries out source commands on its own connection, and runs jobs (scans and
+//! tag writes) one at a time on a job thread with another. Jobs are queued, so a source command
+//! doesn't wait for a scan to finish: their transactions take turns (each waits up to the busy
+//! timeout). A tag write never runs beside a scan, which could write back an older reading of a
+//! file it just edited.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -21,6 +23,7 @@ use sap_core::model::{PlaylistId, SourceId, SourceRow};
 use sap_core::ports::{CancelToken, LibraryRead as _, SourceError, SourceProvider};
 
 use crate::db::{DbError, LibraryDb, columns};
+use crate::edit::{self, TagsProgress, TagsReport, TrackEdits};
 use crate::playlists::playlist_files;
 use crate::read::ReadConn;
 use crate::scanner::{ScanError, ScanMode, ScanProgress, ScanReport, Scanner};
@@ -74,8 +77,12 @@ pub enum LibraryCommand {
     },
     /// Takes a playlist off the list. Its file stays.
     RemovePlaylist(PlaylistId),
-    /// Cancels the running scan and those queued. [`LibraryHandle::cancel`] also stops the
-    /// running scan at once rather than when the command is reached.
+    /// Writes tag edits to their files and updates the library (DESIGN.md §4.11), after the
+    /// jobs queued before it. [`LibraryEvent::TagsProgress`] and [`LibraryEvent::TagsWritten`]
+    /// say how it goes.
+    WriteTags(Vec<TrackEdits>),
+    /// Cancels the running scan and those queued, but not a tag write. [`LibraryHandle::cancel`]
+    /// also stops the running scan at once rather than when the command is reached.
     Cancel,
 }
 
@@ -154,6 +161,11 @@ pub enum LibraryEvent {
         /// What it did, or why it stopped.
         result: Result<ScanReport, ScanError>,
     },
+    /// How a tag write is going.
+    TagsProgress(TagsProgress),
+    /// A tag write ended: what was written, and what wasn't and why. A
+    /// [`LibraryEvent::Changed`] follows when anything was.
+    TagsWritten(TagsReport),
     /// The library changed: views query it again.
     Changed,
     /// The playlists found at `from` are listed, after the [`LibraryEvent::Changed`] that lists
@@ -209,8 +221,8 @@ impl fmt::Debug for ServiceOptions {
 /// What the service thread receives.
 enum Message {
     Command(LibraryCommand),
-    /// The scan with this number ended.
-    ScanDone(u64),
+    /// The job with this number ended.
+    JobDone(u64),
     Shutdown,
 }
 
@@ -314,7 +326,7 @@ impl LibraryService {
             running_token: Arc::clone(&handle.running),
             queue: VecDeque::new(),
             running: None,
-            scans: 0,
+            jobs: 0,
         };
         let thread = thread::Builder::new()
             .name("sap-library".to_owned())
@@ -352,10 +364,20 @@ impl Drop for LibraryService {
     }
 }
 
-/// A scan in progress.
+/// What the job thread does next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Job {
+    /// Scan a source.
+    Scan(SourceId, ScanMode),
+    /// Write tag edits.
+    Tags(Vec<TrackEdits>),
+}
+
+/// A job in progress.
 struct Running {
     number: u64,
-    source: SourceId,
+    /// The source a scan is of; `None` for a tag write.
+    source: Option<SourceId>,
     cancel: CancelToken,
     thread: JoinHandle<()>,
 }
@@ -367,12 +389,14 @@ struct Worker {
     path: PathBuf,
     options: ServiceOptions,
     sink: EventSink,
-    /// For scan threads to say they're done.
+    /// For job threads to say they're done.
     sender: Sender<Message>,
+    /// The running scan's token: a tag write's isn't here, so cancelling doesn't stop it.
     running_token: Arc<Mutex<Option<CancelToken>>>,
-    queue: VecDeque<(SourceId, ScanMode)>,
+    queue: VecDeque<Job>,
     running: Option<Running>,
-    scans: u64,
+    /// Jobs started, which numbers them.
+    jobs: u64,
 }
 
 impl Worker {
@@ -380,23 +404,23 @@ impl Worker {
         while let Ok(message) = receiver.recv() {
             match message {
                 Message::Command(command) => self.command(command),
-                Message::ScanDone(number) => {
+                Message::JobDone(number) => {
                     if self
                         .running
                         .as_ref()
-                        .is_some_and(|scan| scan.number == number)
+                        .is_some_and(|job| job.number == number)
                     {
-                        self.finish_scan();
+                        self.finish_job();
                     }
                 }
                 Message::Shutdown => break,
             }
-            self.start_next_scan();
+            self.start_next_job();
         }
         self.queue.clear();
-        if let Some(scan) = &self.running {
-            scan.cancel.cancel();
-            self.finish_scan();
+        if let Some(job) = &self.running {
+            job.cancel.cancel();
+            self.finish_job();
         }
     }
 
@@ -475,10 +499,17 @@ impl Worker {
                     Err(error) => self.fail("remove the playlist", &error),
                 }
             }
+            LibraryCommand::WriteTags(edits) => {
+                if !edits.is_empty() {
+                    self.queue.push_back(Job::Tags(edits));
+                }
+            }
             LibraryCommand::Cancel => {
-                self.queue.clear();
-                if let Some(scan) = &self.running {
-                    scan.cancel.cancel();
+                self.queue.retain(|job| matches!(job, Job::Tags(_)));
+                if let Some(job) = &self.running
+                    && job.source.is_some()
+                {
+                    job.cancel.cancel();
                 }
             }
         }
@@ -580,43 +611,103 @@ impl Worker {
 
     /// Queues a scan, unless the same one is already queued.
     fn queue_scan(&mut self, source: SourceId, mode: ScanMode) {
-        if !self.queue.contains(&(source, mode)) {
-            self.queue.push_back((source, mode));
+        let job = Job::Scan(source, mode);
+        if !self.queue.contains(&job) {
+            self.queue.push_back(job);
         }
     }
 
     /// Unqueues `source`'s scans, and cancels and waits for its running one.
     fn drop_scans(&mut self, source: SourceId) {
-        self.queue.retain(|&(queued, _)| queued != source);
-        if let Some(scan) = &self.running
-            && scan.source == source
+        self.queue
+            .retain(|job| !matches!(job, Job::Scan(queued, _) if *queued == source));
+        if let Some(job) = &self.running
+            && job.source == Some(source)
         {
-            scan.cancel.cancel();
-            self.finish_scan();
+            job.cancel.cancel();
+            self.finish_job();
         }
     }
 
-    /// Waits for the running scan's thread.
-    fn finish_scan(&mut self) {
+    /// Waits for the running job's thread.
+    fn finish_job(&mut self) {
         *self
             .running_token
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
-        if let Some(scan) = self.running.take()
-            && scan.thread.join().is_err()
+        if let Some(job) = self.running.take()
+            && job.thread.join().is_err()
         {
-            tracing::error!("a scan panicked");
+            tracing::error!("a library job panicked");
         }
     }
 
-    /// Starts the next queued scan if none is running.
-    fn start_next_scan(&mut self) {
+    /// Starts the next queued job if none is running.
+    fn start_next_job(&mut self) {
         if self.running.is_some() {
             return;
         }
-        let Some((source, mode)) = self.queue.pop_front() else {
-            return;
+        match self.queue.pop_front() {
+            None => {}
+            Some(Job::Scan(source, mode)) => self.start_scan(source, mode),
+            Some(Job::Tags(edits)) => self.start_tags(edits),
+        }
+    }
+
+    /// Starts a tag write on the job thread.
+    fn start_tags(&mut self, edits: Vec<TrackEdits>) {
+        let sources = match self.sources() {
+            Ok(sources) => sources,
+            Err(error) => {
+                self.fail("list the sources", &error);
+                return self.start_next_job();
+            }
         };
+        let write = WriteJob {
+            path: self.path.clone(),
+            edits,
+            sources: sources
+                .into_iter()
+                .map(|row| (row.id, (row.kind, row.location)))
+                .collect(),
+            providers: Arc::clone(&self.options.providers),
+            sink: Arc::clone(&self.sink),
+        };
+        let cancel = CancelToken::new();
+        let token = cancel.clone();
+        self.spawn_job(None, cancel, "sap-tags", move || write.run(&token));
+    }
+
+    /// Runs `job` on a job thread, which says when it's done.
+    fn spawn_job(
+        &mut self,
+        source: Option<SourceId>,
+        cancel: CancelToken,
+        name: &str,
+        job: impl FnOnce() + Send + 'static,
+    ) {
+        self.jobs += 1;
+        let number = self.jobs;
+        let sender = self.sender.clone();
+        let spawned = thread::Builder::new().name(name.to_owned()).spawn(move || {
+            job();
+            let _ = sender.send(Message::JobDone(number));
+        });
+        match spawned {
+            Ok(thread) => {
+                self.running = Some(Running {
+                    number,
+                    source,
+                    cancel,
+                    thread,
+                });
+            }
+            Err(error) => self.fail("start a library job", &error),
+        }
+    }
+
+    /// Starts a scan on the job thread.
+    fn start_scan(&mut self, source: SourceId, mode: ScanMode) {
         let row = match self.sources() {
             Ok(sources) => sources.into_iter().find(|row| row.id == source),
             Err(error) => {
@@ -626,10 +717,8 @@ impl Worker {
         };
         let Some(row) = row else {
             // Removed since it was queued.
-            return self.start_next_scan();
+            return self.start_next_job();
         };
-        self.scans += 1;
-        let number = self.scans;
         let cancel = CancelToken::new();
         *self
             .running_token
@@ -646,24 +735,7 @@ impl Worker {
             options: self.options.clone(),
             sink: Arc::clone(&self.sink),
         };
-        let sender = self.sender.clone();
-        let spawned = thread::Builder::new()
-            .name("sap-scan".to_owned())
-            .spawn(move || {
-                scan.run();
-                let _ = sender.send(Message::ScanDone(number));
-            });
-        match spawned {
-            Ok(thread) => {
-                self.running = Some(Running {
-                    number,
-                    source,
-                    cancel,
-                    thread,
-                });
-            }
-            Err(error) => self.fail("start a scan", &error),
-        }
+        self.spawn_job(Some(source), cancel, "sap-scan", move || scan.run());
     }
 }
 
@@ -692,6 +764,49 @@ enum AddError {
     Db(#[from] DbError),
     #[error("{0}")]
     Read(String),
+}
+
+/// One tag write, on the job thread with its own connection.
+struct WriteJob {
+    path: PathBuf,
+    edits: Vec<TrackEdits>,
+    /// Each source's kind and location, for its provider.
+    sources: HashMap<SourceId, (String, String)>,
+    providers: ProviderFactory,
+    sink: EventSink,
+}
+
+impl WriteJob {
+    fn run(self, cancel: &CancelToken) {
+        let writable = |source: SourceId| {
+            let (kind, location) = self.sources.get(&source)?;
+            let provider = (self.providers)(kind, location)?;
+            provider
+                .info()
+                .capabilities
+                .can_write_tags
+                .then_some(provider)
+        };
+        let mut progress = |progress| (self.sink)(LibraryEvent::TagsProgress(progress));
+        let result = LibraryDb::open(&self.path).and_then(|mut db| {
+            edit::write_tags(&mut db, &self.edits, &writable, cancel, &mut progress)
+        });
+        match result {
+            Ok(report) => {
+                let written = report.written > 0;
+                (self.sink)(LibraryEvent::TagsWritten(report));
+                if written {
+                    (self.sink)(LibraryEvent::Changed);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "couldn't write the tags");
+                (self.sink)(LibraryEvent::Failed {
+                    error: format!("can't write the tags: {error}"),
+                });
+            }
+        }
+    }
 }
 
 /// One scan, on its own thread and connection.
