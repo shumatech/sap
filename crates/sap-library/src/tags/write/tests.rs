@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::os::unix::fs::PermissionsExt as _;
 
 use lofty::file::TaggedFileExt as _;
+use lofty::id3::v1::GENRES;
 use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, PrivateFrame};
 use lofty::ogg::OggPictureStorage as _;
-use lofty::tag::{Accessor as _, ItemValue, TagItem};
+use lofty::tag::{Accessor as _, ItemValue, TagExt as _, TagItem};
 use sap_core::model::Track;
 use tempfile::TempDir;
 
@@ -100,13 +101,9 @@ fn every_field_is_written_in_every_format() {
 #[test]
 fn every_field_is_removed_in_every_format() {
     let dir = tempfile::tempdir().unwrap();
-    // `same-song.aiff`'s text chunks and `same-song.wav`'s RIFF INFO would still fill some in
-    // (step 53c).
-    let secondary = ["audio/same-song.aiff", "audio/same-song.wav"];
-    for fixture in FORMATS
-        .iter()
-        .filter(|fixture| !secondary.contains(fixture))
-    {
+    // `same-song.aiff`'s text chunk and `same-song.wav`'s RIFF INFO go too, or the reader would
+    // fall back to them.
+    for fixture in FORMATS {
         let path = copy(&dir, fixture);
         let mut expected = read(&path);
         let fields = every_field().into_iter().map(|edit| edit.field);
@@ -671,4 +668,258 @@ fn a_number_that_isnt_one_is_refused() {
         "{result:?}"
     );
     assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+/// A copy of `fixture` with `change` made to it through lofty, as another tagger would.
+fn tagged(
+    dir: &TempDir,
+    fixture: &str,
+    change: impl FnOnce(&mut lofty::file::TaggedFile),
+) -> PathBuf {
+    let path = copy(dir, fixture);
+    let mut file = lofty::read_from_path(&path).unwrap();
+    change(&mut file);
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+    path
+}
+
+#[test]
+fn a_year_is_written_and_removed_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in FORMATS {
+        let path = copy(&dir, fixture);
+        write(&path, &[TagEdit::set(TagField::Year, ["1999"])]);
+        assert_eq!(read(&path).year, Some(1999), "{fixture}");
+        write(&path, &[TagEdit::remove(TagField::Year)]);
+        assert_eq!(read(&path).year, None, "{fixture}");
+    }
+    for fixture in ["audio/no-tags.mp3", "audio/no-tags.flac"] {
+        let path = copy(&dir, fixture);
+        write(&path, &[TagEdit::set(TagField::Year, ["1977"])]);
+        assert_eq!(
+            read(&path).year,
+            Some(1977),
+            "{fixture}: a new recording date"
+        );
+    }
+    let path = copy(&dir, "audio/same-song.flac");
+    let result = TagWriter::new().write(&path, &[TagEdit::set(TagField::Year, ["10000"])]);
+    assert!(
+        matches!(result, Err(TagWriteError::NotANumber { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_full_date_keeps_its_day_unless_its_year_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let date = |path: &Path| -> Vec<String> {
+        let audio = FlacFile::read_from(&mut File::open(path).unwrap(), as_written()).unwrap();
+        audio
+            .vorbis_comments()
+            .unwrap()
+            .items()
+            .filter(|(key, _)| key.eq_ignore_ascii_case("DATE"))
+            .map(|(_, value)| value.to_owned())
+            .collect()
+    };
+    // `date=2001-08-27`.
+    let path = copy(&dir, "audio/unicode.flac");
+    write(&path, &[TagEdit::set(TagField::Year, ["2001"])]);
+    assert_eq!(date(&path), ["2001-08-27"]);
+    write(&path, &[TagEdit::set(TagField::Year, ["1999"])]);
+    assert_eq!(date(&path), ["1999"]);
+}
+
+#[test]
+fn every_date_the_file_has_gets_the_year() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in [
+        "audio/same-song.flac",
+        "audio/same-song-320.mp3",
+        "audio/same-song-aac.m4a",
+    ] {
+        // An original release date before the recording date, which the reader takes first.
+        let path = tagged(&dir, fixture, |file| {
+            let tag = file.primary_tag_mut().unwrap();
+            assert!(tag.insert_text(ItemKey::OriginalReleaseDate, "1970".to_owned()));
+        });
+        assert_eq!(read(&path).year, Some(1970), "{fixture}");
+        write(&path, &[TagEdit::set(TagField::Year, ["1999"])]);
+        let file = lofty::read_from_path(&path).unwrap();
+        let tag = file.primary_tag().unwrap();
+        for key in [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate] {
+            let value = tag.get_string(key).unwrap_or_default();
+            assert!(value.starts_with("1999"), "{fixture}: {key:?} is {value:?}");
+        }
+        assert_eq!(read(&path).year, Some(1999), "{fixture}");
+    }
+}
+
+/// The ID3v2 tag of a WAV file as the writer reads it, 2.3 frames as they are.
+fn id3v2_as_written(path: &Path) -> Id3v2Tag {
+    WavFile::read_from(&mut File::open(path).unwrap(), as_written())
+        .unwrap()
+        .remove_id3v2()
+        .unwrap()
+}
+
+#[test]
+fn an_id3v2_3_year_stays_a_2_3_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/id3-chunk.wav");
+    let ids = |path: &Path| -> Vec<String> {
+        id3v2_as_written(path)
+            .iter()
+            .map(|frame| frame.id_str().to_owned())
+            .collect()
+    };
+    assert!(ids(&path).contains(&"TYER".to_owned()), "{:?}", ids(&path));
+    write(&path, &[TagEdit::set(TagField::Year, ["1999"])]);
+    let after = ids(&path);
+    assert!(
+        after.contains(&"TYER".to_owned()) && !after.contains(&"TDRC".to_owned()),
+        "{after:?}"
+    );
+    assert_eq!(id3v2(&path).original_version(), Id3v2Version::V3);
+    assert_eq!(read(&path).year, Some(1999));
+
+    // A full 2.3 date is `TYER` and `TDAT` (day and month): the day stays with its year only.
+    let file = lofty::read_from_path(&path).unwrap();
+    let mut tag = file.primary_tag().unwrap().clone();
+    tag.insert_text(ItemKey::RecordingDate, "1977-01-23".to_owned());
+    tag.save_to_path(&path, WriteOptions::new().use_id3v23(true))
+        .unwrap();
+    assert!(ids(&path).contains(&"TDAT".to_owned()), "{:?}", ids(&path));
+    write(&path, &[TagEdit::set(TagField::Year, ["1977"])]);
+    assert!(ids(&path).contains(&"TDAT".to_owned()), "{:?}", ids(&path));
+    write(&path, &[TagEdit::set(TagField::Year, ["1999"])]);
+    let after = ids(&path);
+    assert!(
+        after.contains(&"TYER".to_owned()) && !after.contains(&"TDAT".to_owned()),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn an_id3v1_tag_beside_id3v2_gets_the_fields_it_holds() {
+    use lofty::id3::v1::Id3v1Tag;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song-128.mp3");
+    let id3v1 = |path: &Path| {
+        MpegFile::read_from(&mut File::open(path).unwrap(), as_written())
+            .unwrap()
+            .remove_id3v1()
+            .unwrap()
+    };
+    let mut audio = MpegFile::read_from(&mut File::open(&path).unwrap(), as_written()).unwrap();
+    audio.set_id3v1(Id3v1Tag {
+        title: Some("Old Title".to_owned()),
+        year: Some(1980),
+        genre: Some(17),
+        track_number: Some(1),
+        ..Id3v1Tag::default()
+    });
+    audio.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    write(
+        &path,
+        &[
+            TagEdit::set(TagField::Title, ["New Title"]),
+            TagEdit::set(TagField::Album, ["New Album"]),
+            TagEdit::set(TagField::Year, ["1999"]),
+            TagEdit::set(TagField::Genre, ["Jazz"]),
+            TagEdit::set(TagField::TrackNumber, ["4"]),
+        ],
+    );
+    let tag = id3v1(&path);
+    assert_eq!(tag.title.as_deref(), Some("New Title"));
+    assert_eq!(tag.album, None, "ID3v1 gets no field it didn't hold");
+    assert_eq!(tag.year, Some(1999));
+    assert_eq!(
+        tag.genre.map(|genre| GENRES[usize::from(genre)]),
+        Some("Jazz")
+    );
+    assert_eq!(tag.track_number, Some(4));
+
+    // Removed from both, so the reader can't fall back to ID3v1's.
+    write(
+        &path,
+        &[
+            TagEdit::remove(TagField::Title),
+            TagEdit::remove(TagField::Genre),
+        ],
+    );
+    let track = read(&path);
+    assert_eq!((track.title, track.genre), (None, None));
+    let tag = id3v1(&path);
+    assert_eq!((tag.title, tag.genre), (None, None));
+}
+
+#[test]
+fn riff_info_and_aiff_text_chunks_get_the_fields_they_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    // RIFF INFO only: the edit goes to a new ID3v2 tag and to INFO.
+    let wav = copy(&dir, "audio/same-song.wav");
+    write(
+        &wav,
+        &[
+            TagEdit::set(TagField::Title, ["New Title"]),
+            TagEdit::set(TagField::TrackTotal, ["9"]),
+            TagEdit::set(TagField::AlbumArtist, ["New Album Artist"]),
+        ],
+    );
+    let audio = WavFile::read_from(&mut File::open(&wav).unwrap(), as_written()).unwrap();
+    let info = audio.riff_info().unwrap();
+    assert_eq!(info.get("INAM"), Some("New Title"));
+    assert_eq!(info.get("IPRT"), Some("1"), "the pair in INFO's own keys");
+    assert_eq!(info.get("IFRM"), Some("9"));
+    let title = audio
+        .id3v2()
+        .and_then(|tag| tag.get_text(&FrameId::Valid(Cow::Borrowed("TIT2"))));
+    assert_eq!(title, Some("New Title"));
+    let track = read(&wav);
+    assert_eq!((track.track_no, track.track_total), (Some(1), Some(9)));
+    assert_eq!(track.album_artist.as_deref(), Some("New Album Artist"));
+
+    let aiff = copy(&dir, "audio/same-song.aiff");
+    write(&aiff, &[TagEdit::set(TagField::Title, ["New Title"])]);
+    let audio = AiffFile::read_from(&mut File::open(&aiff).unwrap(), as_written()).unwrap();
+    let name = audio
+        .text_chunks()
+        .and_then(|chunks| chunks.name.as_deref());
+    assert_eq!(name, Some("New Title"));
+    write(&aiff, &[TagEdit::remove(TagField::Title)]);
+    assert_eq!(read(&aiff).title, None);
+}
+
+#[test]
+fn an_ape_tag_beside_id3v2_gets_the_fields_it_holds() {
+    use lofty::ape::{ApeItem, ApeTag};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song-128.mp3");
+    let mut audio = MpegFile::read_from(&mut File::open(&path).unwrap(), as_written()).unwrap();
+    let mut ape = ApeTag::default();
+    for (key, value) in [("Title", "Old Title"), ("Track", "1/3")] {
+        ape.insert(ApeItem::new(key.to_owned(), ItemValue::Text(value.to_owned())).unwrap());
+    }
+    audio.set_ape(ape);
+    audio.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    write(
+        &path,
+        &[
+            TagEdit::set(TagField::Title, ["New Title"]),
+            TagEdit::set(TagField::TrackTotal, ["5"]),
+            TagEdit::set(TagField::Album, ["New Album"]),
+        ],
+    );
+    let audio = MpegFile::read_from(&mut File::open(&path).unwrap(), as_written()).unwrap();
+    let ape = audio.ape().unwrap();
+    let text = |key| ape.get(key).and_then(|item| item.value().text());
+    assert_eq!(text("Title"), Some("New Title"));
+    assert_eq!(text("Track"), Some("1/5"), "APE keeps both in one item");
+    assert_eq!(text("Album"), None);
 }

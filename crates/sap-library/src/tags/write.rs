@@ -37,7 +37,7 @@ use lofty::probe::Probe;
 use lofty::tag::ItemKey;
 use sap_core::model::{TagChange, TagEdit, TagField};
 
-use self::native::{NativeTag, Pair};
+use self::native::{NativeTag, Numbers, Pair};
 
 mod native;
 
@@ -183,47 +183,77 @@ fn edit_file(path: &Path, file: &mut File, edits: &[TagEdit]) -> Result<(), TagW
         .parsing_mode(ParsingMode::Strict)
         .implicit_conversions(false);
     let mut reader = BufReader::new(&mut *file);
+    // The main tag gets the edits, created if the file has none; the tags beside it get those of
+    // their fields they already hold.
+    macro_rules! others {
+        ($audio:ident, $($other:ident),*) => {
+            $(if let Some(tag) = $audio.$other() {
+                edit(path, tag, edits, Tag::Other)?;
+            })*
+        };
+    }
+    // What the tags beside the main one hold of each pair, for the half of a pair the main tag
+    // lacks: the reader falls back to them, so an edited total keeps the number they give.
+    macro_rules! beside {
+        ($audio:ident $(, $other:ident)*) => {{
+            #[allow(unused_mut)]
+            let mut beside = Beside::default();
+            $(if let Some(tag) = $audio.$other() {
+                beside.add(&*tag);
+            })*
+            beside
+        }};
+    }
     macro_rules! id3v2_file {
-        ($kind:ty) => {{
+        ($kind:ty $(, $other:ident)*) => {{
             let mut audio = <$kind>::read_from(&mut reader, options).map_err(parse_error)?;
-            let tag = audio.remove_id3v2().unwrap_or_default();
+            let beside = beside!(audio $(, $other)*);
+            let mut tag = audio.remove_id3v2().unwrap_or_default();
             let version = tag.original_version();
             if version == Id3v2Version::V2 {
                 return Err(TagWriteError::Unsupported {
                     path: path.to_owned(),
                 });
             }
-            audio.set_id3v2(edited(path, tag, edits)?);
+            edit(path, &mut tag, edits, Tag::Main(beside))?;
+            audio.set_id3v2(tag);
+            others!(audio $(, $other)*);
             (Box::new(audio) as Box<dyn Save>, id3v2_options(version))
         }};
     }
+    macro_rules! vorbis_file {
+        ($kind:ty) => {{
+            let mut audio = <$kind>::read_from(&mut reader, options).map_err(parse_error)?;
+            edit(
+                path,
+                audio.vorbis_comments_mut(),
+                edits,
+                Tag::Main(Beside::default()),
+            )?;
+            (Box::new(audio) as Box<dyn Save>, WriteOptions::default())
+        }};
+    }
     let (audio, write_options): (Box<dyn Save>, WriteOptions) = match file_type {
-        Some(FileType::Mpeg) => id3v2_file!(MpegFile),
-        Some(FileType::Aac) => id3v2_file!(AacFile),
-        Some(FileType::Wav) => id3v2_file!(WavFile),
-        Some(FileType::Aiff) => id3v2_file!(AiffFile),
+        Some(FileType::Mpeg) => id3v2_file!(MpegFile, id3v1_mut, ape_mut),
+        Some(FileType::Aac) => id3v2_file!(AacFile, id3v1_mut),
+        Some(FileType::Wav) => id3v2_file!(WavFile, riff_info_mut),
+        Some(FileType::Aiff) => id3v2_file!(AiffFile, text_chunks_mut),
         Some(FileType::Flac) => {
             let mut audio = FlacFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let tag = audio.remove_vorbis_comments().unwrap_or_default();
-            audio.set_vorbis_comments(edited(path, tag, edits)?);
+            let beside = beside!(audio, id3v2_mut);
+            let mut tag = audio.remove_vorbis_comments().unwrap_or_default();
+            edit(path, &mut tag, edits, Tag::Main(beside))?;
+            audio.set_vorbis_comments(tag);
+            others!(audio, id3v2_mut);
             (Box::new(audio), WriteOptions::default())
         }
-        Some(FileType::Opus) => {
-            let mut audio = OpusFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let tag = audio.remove_vorbis_comments();
-            audio.set_vorbis_comments(edited(path, tag, edits)?);
-            (Box::new(audio), WriteOptions::default())
-        }
-        Some(FileType::Vorbis) => {
-            let mut audio = VorbisFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let tag = audio.remove_vorbis_comments();
-            audio.set_vorbis_comments(edited(path, tag, edits)?);
-            (Box::new(audio), WriteOptions::default())
-        }
+        Some(FileType::Opus) => vorbis_file!(OpusFile),
+        Some(FileType::Vorbis) => vorbis_file!(VorbisFile),
         Some(FileType::Mp4) => {
             let mut audio = Mp4File::read_from(&mut reader, options).map_err(parse_error)?;
-            let tag = audio.remove_ilst().unwrap_or_default();
-            audio.set_ilst(edited(path, tag, edits)?);
+            let mut tag = audio.remove_ilst().unwrap_or_default();
+            edit(path, &mut tag, edits, Tag::Main(Beside::default()))?;
+            audio.set_ilst(tag);
             (Box::new(audio), WriteOptions::default())
         }
         _ => {
@@ -259,9 +289,50 @@ fn id3v2_options(version: Id3v2Version) -> WriteOptions {
     WriteOptions::new().use_id3v23(version == Id3v2Version::V3)
 }
 
-/// `tag` with `edits` applied.
-fn edited<T: NativeTag>(path: &Path, mut tag: T, edits: &[TagEdit]) -> Result<T, TagWriteError> {
-    apply(&mut tag, edits).map_err(|error| match error {
+/// Which tag of a file is being edited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tag {
+    /// The main one: it gets every edit. With what the tags beside it hold of each pair.
+    Main(Beside),
+    /// One beside it (ID3v1, APE, RIFF INFO, AIFF text chunks, a FLAC file's ID3v2): it gets
+    /// the edits of fields it already holds, so a player that reads only it sees them too.
+    Other,
+}
+
+/// The numbers the tags beside the main one hold, each half from the first that has it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Beside {
+    track: Numbers,
+    disc: Numbers,
+}
+
+impl Beside {
+    fn add(&mut self, tag: &dyn NativeTag) {
+        for (pair, held) in [(Pair::Track, &mut self.track), (Pair::Disc, &mut self.disc)] {
+            let (number, total) = tag.numbers(pair);
+            held.0 = held.0.or(number);
+            held.1 = held.1.or(total);
+        }
+    }
+
+    /// The pair's numbers, which are then gone.
+    fn take(&mut self, pair: Pair) -> Numbers {
+        let held = match pair {
+            Pair::Track => &mut self.track,
+            Pair::Disc => &mut self.disc,
+        };
+        std::mem::take(held)
+    }
+}
+
+/// Applies `edits` to `tag`.
+fn edit<T: NativeTag>(
+    path: &Path,
+    tag: &mut T,
+    edits: &[TagEdit],
+    which: Tag,
+) -> Result<(), TagWriteError> {
+    apply(tag, edits, which).map_err(|error| match error {
         Refused::NoField(field) => TagWriteError::NoField {
             path: path.to_owned(),
             field,
@@ -271,8 +342,7 @@ fn edited<T: NativeTag>(path: &Path, mut tag: T, edits: &[TagEdit]) -> Result<T,
             field,
             value,
         },
-    })?;
-    Ok(tag)
+    })
 }
 
 /// Why an edit couldn't be made.
@@ -284,8 +354,10 @@ enum Refused {
 /// Applies `edits` to a file's tag. An Artist edit also changes a credited-artists tag
 /// (`ARTISTS`) that held the same values as the old artist, unless the edits change it
 /// themselves (DESIGN.md §4.11, *Credited artists*). A number or total is written with its
-/// partner, as the format keeps them, and only when one of the two is edited.
-fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit]) -> Result<(), Refused> {
+/// partner, as the format keeps them, and only when one of the two is edited. Another tag than
+/// the main one only gets the edits of fields it holds.
+fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit], mut which: Tag) -> Result<(), Refused> {
+    let main = matches!(which, Tag::Main(_));
     let credits = tag.values(ItemKey::TrackArtists);
     let in_step = !credits.is_empty()
         && credits == tag.values(ItemKey::TrackArtist)
@@ -299,15 +371,23 @@ fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit]) -> Result<(), Refused> {
                 .collect(),
             TagChange::Remove => Vec::new(),
         };
+        if edit.field == TagField::Year {
+            set_year(tag, number(edit.field, &values, MAX_YEAR)?, which);
+            continue;
+        }
         if let Some((pair, is_total)) = numbers_of(edit.field) {
-            let value = match values.first() {
-                None => None,
-                Some(value) => Some(
-                    super::normalize::number_of(value)
-                        .ok_or_else(|| Refused::NotANumber(edit.field, value.clone()))?,
-                ),
-            };
+            let value = number(edit.field, &values, u32::MAX)?;
             let (mut number, mut total) = tag.numbers(pair);
+            match &mut which {
+                // Once, for the pair's first edit: then the main tag holds both halves.
+                Tag::Main(beside) => {
+                    let (held_number, held_total) = beside.take(pair);
+                    number = number.or(held_number);
+                    total = total.or(held_total);
+                }
+                Tag::Other if number.is_none() && total.is_none() => continue,
+                Tag::Other => {}
+            }
             if is_total {
                 total = value;
             } else {
@@ -316,7 +396,11 @@ fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit]) -> Result<(), Refused> {
             tag.set_numbers(pair, (number, total));
             continue;
         }
-        if !tag.replace(key(edit.field), &values) {
+        let key = key(edit.field);
+        if !main && tag.values(key).is_empty() {
+            continue;
+        }
+        if !tag.replace(key, &values) && main {
             return Err(Refused::NoField(edit.field));
         }
         if edit.field == TagField::Artist && in_step {
@@ -324,6 +408,65 @@ fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit]) -> Result<(), Refused> {
         }
     }
     Ok(())
+}
+
+/// The latest year a Year field takes.
+const MAX_YEAR: u32 = 9999;
+
+/// A number field's value: none, or a whole number from 1 to `max`.
+fn number(field: TagField, values: &[String], max: u32) -> Result<Option<u32>, Refused> {
+    let Some(value) = values.first() else {
+        return Ok(None);
+    };
+    super::normalize::number_of(value)
+        .filter(|&number| number <= max)
+        .map(Some)
+        .ok_or_else(|| Refused::NotANumber(field, value.clone()))
+}
+
+/// The dates the reader takes the year from, in its order (DESIGN.md §4.11, *Year*).
+const DATES: [ItemKey; 4] = [
+    ItemKey::OriginalReleaseDate,
+    ItemKey::RecordingDate,
+    ItemKey::Year,
+    ItemKey::ReleaseDate,
+];
+
+/// Writes `year` to every date the tag has: one already of that year stays as it is (a full date
+/// keeps its month and day), another becomes just the year. A main tag with no date gets the
+/// recording date. No year removes every date.
+fn set_year<T: NativeTag>(tag: &mut T, year: Option<u32>, which: Tag) {
+    let mut held = false;
+    for key in DATES {
+        let old = tag.values(key);
+        if old.is_empty() {
+            continue;
+        }
+        held = true;
+        let new: Vec<String> = match year {
+            None => Vec::new(),
+            Some(year) => old
+                .iter()
+                .map(|value| {
+                    let same = super::normalize::year_of(value)
+                        .is_some_and(|old| u32::try_from(old).ok() == Some(year));
+                    if same {
+                        value.clone()
+                    } else {
+                        year.to_string()
+                    }
+                })
+                .collect(),
+        };
+        if new != old {
+            tag.replace(key, &new);
+        }
+    }
+    if let (false, Tag::Main(_), Some(year)) = (held, which, year)
+        && !tag.replace(ItemKey::RecordingDate, &[year.to_string()])
+    {
+        tag.replace(ItemKey::Year, &[year.to_string()]);
+    }
 }
 
 /// The pair a number field is in, and whether it's the total.
@@ -346,6 +489,7 @@ const fn key(field: TagField) -> ItemKey {
         TagField::AlbumArtist => ItemKey::AlbumArtist,
         TagField::Album => ItemKey::AlbumTitle,
         TagField::Genre => ItemKey::Genre,
+        TagField::Year => ItemKey::RecordingDate,
         TagField::TrackNumber => ItemKey::TrackNumber,
         TagField::TrackTotal => ItemKey::TrackTotal,
         TagField::DiscNumber => ItemKey::DiscNumber,

@@ -20,6 +20,8 @@ pub enum TagField {
     Album,
     /// The genre.
     Genre,
+    /// The (original) release year, as the reader takes it from the dates.
+    Year,
     /// The track number on its disc.
     TrackNumber,
     /// The number of tracks on the disc.
@@ -31,12 +33,12 @@ pub enum TagField {
 }
 
 impl TagField {
-    /// Whether the field is a number: one value, a whole number from 1.
+    /// Whether the field is a number: one value, a whole number from 1 (up to 9999 for a year).
     #[must_use]
     pub const fn is_number(self) -> bool {
         matches!(
             self,
-            Self::TrackNumber | Self::TrackTotal | Self::DiscNumber | Self::DiscTotal
+            Self::Year | Self::TrackNumber | Self::TrackTotal | Self::DiscNumber | Self::DiscTotal
         )
     }
 
@@ -50,6 +52,7 @@ impl TagField {
             Self::AlbumArtist => "Album artist",
             Self::Album => "Album",
             Self::Genre => "Genre",
+            Self::Year => "Year",
             Self::TrackNumber => "Track number",
             Self::TrackTotal => "Track total",
             Self::DiscNumber => "Disc number",
