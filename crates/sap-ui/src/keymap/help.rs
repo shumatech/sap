@@ -70,6 +70,7 @@ const LIBRARY: &[Spec] = &[
     // The artists pane only.
     item(&[Action::ToggleArtists], "artists", 3),
     item(&[Action::SaveFilter], "save", 3),
+    item(&[Action::EditTags], "edit", 2),
     item(&[Action::Reveal], "reveal", 1),
     item(&[Action::CycleView], "view", 2),
     HELP,

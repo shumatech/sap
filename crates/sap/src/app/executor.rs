@@ -16,7 +16,7 @@ use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead, PreviewLine, Skip
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
 use sap_library::scanner::ScanMode;
-use sap_library::{LibraryCommand, SourceSpec};
+use sap_library::{LibraryCommand, SourceSpec, TrackEdits};
 use sap_ui::component::ViewCommand;
 use sap_ui::intent::{
     Intent, LibraryTracks, LineEdit, ManagerMode, PickerPurpose, QueueEdit, QueueSelect, QueueSort,
@@ -357,6 +357,7 @@ impl IntentExecutor {
             | Intent::RenameSource(..)
             | Intent::ReorderSources(_)
             | Intent::RememberFilter(_)
+            | Intent::EditTags { .. }
             | Intent::Enqueue { .. }
             | Intent::Play { .. } => {
                 self.library_intent(intent, library, state);
@@ -636,6 +637,16 @@ impl IntentExecutor {
                 self.library.send(LibraryCommand::Rescan { source, mode });
             }
             Intent::CancelScan => self.library.send(LibraryCommand::Cancel),
+            Intent::EditTags { tracks, edits } => {
+                let edits = tracks
+                    .into_iter()
+                    .map(|track| TrackEdits::Track {
+                        track,
+                        edits: edits.clone(),
+                    })
+                    .collect();
+                self.library.send(LibraryCommand::WriteTags(edits));
+            }
             Intent::AddSource { path, merge } => self.library.send(LibraryCommand::AddSource {
                 spec: SourceSpec::Folder(path),
                 merge,

@@ -137,6 +137,8 @@ named! {
         SwitchFocus = "switch_focus",
         /// Album artists ↔ track artists.
         ToggleArtists = "toggle_artists",
+        /// Edit the highlighted entry's tags (§3.6a).
+        EditTags = "edit_tags",
 
         // Queue (§3.7) and Sources (§3.9).
         /// Extend the selection up.

@@ -864,7 +864,7 @@ pub(crate) struct Place {
 }
 
 /// Track ids as a JSON array, for `json_each`.
-fn id_list(tracks: &[TrackId]) -> String {
+pub(crate) fn id_list(tracks: &[TrackId]) -> String {
     let ids: Vec<String> = tracks.iter().map(|id| id.0.to_string()).collect();
     format!("[{}]", ids.join(","))
 }

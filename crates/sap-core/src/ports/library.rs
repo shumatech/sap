@@ -95,6 +95,15 @@ pub struct Located {
     pub artists: Vec<ArtistId>,
 }
 
+/// What editing tracks' tags would write (DESIGN.md §3.6a).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditReach {
+    /// The files: the tracks and their other copies.
+    pub files: usize,
+    /// Whether every track's source can write tags.
+    pub writable: bool,
+}
+
 /// Reads the library. Implemented by `sap-library` over a read-only database connection, and
 /// faked in tests. Every list comes back sorted for display.
 pub trait LibraryRead {
@@ -147,6 +156,14 @@ pub trait LibraryRead {
     ///
     /// The library can't be read.
     fn filter_history(&self) -> Result<Vec<String>, LibraryError>;
+
+    /// What editing `tracks`' tags would write: their files with their copies, and whether
+    /// their sources can write tags. Tracks the library doesn't have count for nothing.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError>;
 
     /// Totals for an Artists entry, counting artists as `view` does.
     ///

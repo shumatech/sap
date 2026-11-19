@@ -24,7 +24,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget as _;
 use sap_core::model::{TagEdit, TagField};
-use sap_core::text::{count_noun, ellipsize_end, width};
+use sap_core::text::{count_noun, ellipsize_end, ellipsize_middle, width};
 
 use super::dialog::{Answer, ConfirmDialog};
 use super::overlay::{OverlayFrame, centered};
@@ -434,7 +434,8 @@ impl TagForm {
         let mut lines = inner.y..inner.bottom();
         let buf = frame.buffer_mut();
         if let Some(y) = lines.next() {
-            let heading = ellipsize_end(&self.heading, room);
+            // A path keeps its file name.
+            let heading = ellipsize_middle(&self.heading, room);
             buf.set_string(inner.x + 1, y, heading, theme.style(StyleKey::Text));
         }
         lines.next();

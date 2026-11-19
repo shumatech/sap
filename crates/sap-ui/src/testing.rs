@@ -15,7 +15,7 @@ use sap_core::model::{
     TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, PlaylistRead,
+    ArtistScope, ArtistView, Browse, EditReach, LibraryError, LibraryRead, Located, PlaylistRead,
     PlaylistTracks, Totals, TrackSet,
 };
 use sap_core::queue::{PlayQueue, QueueOp};
@@ -23,7 +23,7 @@ use sap_core::status::{PlayState, PlayerStatus};
 
 use ratatui::layout::Position;
 
-use crate::component::{Scan, UiState, ViewCtx};
+use crate::component::{Scan, TagWrite, UiState, ViewCtx};
 use crate::keymap::Keymap;
 use crate::theme::{Icons, Theme};
 use crate::toast::Toasts;
@@ -63,6 +63,8 @@ pub(crate) struct FakeLibrary {
     pub(crate) history: Vec<String>,
     /// The sources, in priority order.
     pub(crate) sources: Vec<SourceRow>,
+    /// Tracks whose source can't write tags.
+    pub(crate) read_only: Vec<TrackId>,
 }
 
 /// The format of the mockups' tracks.
@@ -442,8 +444,15 @@ impl LibraryRead for FakeLibrary {
                     ),
                     album_artist: Some(self.name(album.artist).to_owned()),
                     album: Some(row.album.clone()),
+                    artists: track
+                        .artists
+                        .iter()
+                        .map(|&id| self.name(id).to_owned())
+                        .collect(),
+                    genre: row.genre.clone(),
                     year: row.year,
                     track_no: row.track_no,
+                    disc_no: row.disc_no,
                     duration: row.duration,
                     ..Track::untagged(Locator::File(path.into()), row.audio.clone())
                 }
@@ -467,6 +476,26 @@ impl LibraryRead for FakeLibrary {
                 album: track.album,
                 artists: track.artists.clone(),
             }))
+    }
+
+    /// A track's copies are its row's alternates.
+    fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError> {
+        self.read()?;
+        let found: Vec<&FakeTrack> = self
+            .tracks
+            .iter()
+            .filter(|track| tracks.contains(&track.row.id))
+            .collect();
+        Ok(EditReach {
+            files: found
+                .iter()
+                .map(|track| 1 + usize::try_from(track.row.alternates).unwrap_or(0))
+                .sum(),
+            writable: !found.is_empty()
+                && found
+                    .iter()
+                    .all(|track| !self.read_only.contains(&track.row.id)),
+        })
     }
 
     fn totals(
@@ -612,6 +641,8 @@ pub(crate) struct World {
     pub(crate) wall: SystemTime,
     /// The scans under way.
     pub(crate) scans: Vec<Scan>,
+    /// Tag edits being written.
+    pub(crate) tag_write: Option<TagWrite>,
     /// The toast showing, and the errors so far.
     pub(crate) toasts: Toasts,
     /// What Settings shows.
@@ -634,6 +665,7 @@ impl World {
             now: Instant::now(),
             wall: SystemTime::UNIX_EPOCH + Duration::from_hours(500_000),
             scans: Vec::new(),
+            tag_write: None,
             toasts: Toasts::default(),
             settings: Vec::new(),
         }
@@ -705,6 +737,7 @@ impl World {
             now: self.now,
             wall: self.wall,
             scans: &self.scans,
+            tag_write: self.tag_write,
             toasts: &self.toasts,
             settings: &self.settings,
         }

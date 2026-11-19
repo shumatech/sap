@@ -56,6 +56,15 @@ impl Scan {
     }
 }
 
+/// Tag edits being written, as the app follows them from the library service's events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TagWrite {
+    /// Files done, written or not.
+    pub done: usize,
+    /// Files to write.
+    pub total: usize,
+}
+
 /// Something the screen tells a view to do, outside of keys.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewCommand {
@@ -103,6 +112,12 @@ pub enum ViewCommand {
     },
     /// Sources: the library service added this source. The cursor goes to it.
     SourceAdded(SourceId),
+    /// The Library: tag edits were written to `written` files (none: they all failed), and the
+    /// library has them, or soon will.
+    TagsWritten {
+        /// How many.
+        written: usize,
+    },
     /// Playlists: the library listed the playlists found at `from` (a file, or a folder and its
     /// subfolders). The cursor goes to the first.
     PlaylistsAdded {
@@ -176,6 +191,8 @@ pub struct ViewCtx<'a> {
     pub wall: SystemTime,
     /// The scans under way.
     pub scans: &'a [Scan],
+    /// Tag edits being written.
+    pub tag_write: Option<TagWrite>,
     /// The toast showing (as of `now`), and the errors so far.
     pub toasts: &'a Toasts,
     /// The settings Settings mode shows, from the running config.

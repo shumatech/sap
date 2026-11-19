@@ -30,6 +30,8 @@ pub struct Icons {
     pub repeat: &'static str,
     /// A source is being scanned.
     pub scanning: &'static str,
+    /// Tags are being written (DESIGN.md §3.6a).
+    pub writing: &'static str,
     /// The gutter mark of the selected row in the focused pane, and of marked rows.
     pub selected: &'static str,
     /// The selected row in an unfocused pane.
@@ -56,6 +58,7 @@ impl Icons {
         stopped: "■",
         repeat: "⇄",
         scanning: "↻",
+        writing: "✎",
         selected: "▌",
         selected_blur: "▸",
         missing: "!",
@@ -73,6 +76,7 @@ impl Icons {
         stopped: "[]",
         repeat: "@",
         scanning: "*",
+        writing: "~",
         selected: "|",
         selected_blur: ">",
         missing: "!",
@@ -83,7 +87,7 @@ impl Icons {
         value_arrows: ("<", ">"),
     };
 
-    /// The Nerd Font set: Font Awesome play, pause, stop and refresh, and arrows each way for
+    /// The Nerd Font set: Font Awesome play, pause, stop, refresh and pencil, and arrows each way for
     /// repeat, as the Unicode set's `⇄`, with the Unicode row marks.
     pub const NERD: Self = Self {
         playing: "\u{f04b}",
@@ -91,6 +95,7 @@ impl Icons {
         stopped: "\u{f04d}",
         repeat: "\u{f0b6}",
         scanning: "\u{f021}",
+        writing: "\u{f040}",
         ..Self::UNICODE
     };
 

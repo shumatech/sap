@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sap_core::model::{PlaylistId, SourceId, TrackId};
+use sap_core::model::{PlaylistId, SourceId, TagEdit, TrackId};
 use sap_core::ports::{Browse, PreviewLine, TrackSet};
 use sap_core::queue::{EntryId, Move, RepeatMode, SortKey};
 
@@ -361,6 +361,13 @@ pub enum Intent {
         filter: String,
         /// Where it goes.
         to: SaveTo,
+    },
+    /// Write tag edits to library tracks, and to their other copies (DESIGN.md §3.6a).
+    EditTags {
+        /// The tracks.
+        tracks: Vec<TrackId>,
+        /// The edits, the same for each.
+        edits: Vec<TagEdit>,
     },
     /// Say this in a toast: why a key did nothing.
     Notify(String),

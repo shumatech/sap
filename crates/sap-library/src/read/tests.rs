@@ -821,3 +821,43 @@ fn filter_history_newest_first() {
     write.commit().unwrap();
     assert_eq!(library.reader.filter_history().unwrap(), ["floyd", "rush"]);
 }
+
+#[test]
+fn edit_reach_counts_copies_and_asks_the_sources() {
+    let library = Library::new();
+    let conn = library.fixture.db().conn();
+    conn.execute(
+        "UPDATE tracks SET copy_group = 7 WHERE id IN (?1, ?2)",
+        [library.wish.0, library.wish_mp3.0],
+    )
+    .unwrap();
+    let reach = |tracks: &[TrackId]| library.reader.edit_reach(tracks).unwrap();
+    let both = EditReach {
+        files: 2,
+        writable: true,
+    };
+    assert_eq!(
+        reach(&[library.dogs]),
+        EditReach {
+            files: 1,
+            writable: true
+        }
+    );
+    assert_eq!(reach(&[library.wish]), both, "with its copy");
+    assert_eq!(reach(&[library.wish, library.wish_mp3]), both, "each once");
+    assert_eq!(
+        reach(&[library.dogs, library.shine_on, library.wish]).files,
+        4
+    );
+    assert_eq!(reach(&[TrackId(9999)]), EditReach::default(), "not there");
+
+    // A kind this sap doesn't know (a newer one's) can't be written.
+    conn.execute(
+        "UPDATE sources SET kind = 'cloud' WHERE location = '/nas'",
+        [],
+    )
+    .unwrap();
+    assert!(reach(&[library.wish]).writable, "its own source writes");
+    assert!(!reach(&[library.wish_mp3]).writable);
+    assert!(!reach(&[library.dogs, library.wish_mp3]).writable);
+}

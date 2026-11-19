@@ -19,7 +19,8 @@ use sap_core::model::{
     PlaylistKind, ReplayGain, SourceId, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistScope, ArtistView, Browse, LibraryError, LibraryRead, Located, Totals, TrackSet,
+    ArtistScope, ArtistView, Browse, EditReach, LibraryError, LibraryRead, Located, Totals,
+    TrackSet,
 };
 use sap_core::text::{SortKey, without_article};
 
@@ -314,6 +315,37 @@ impl ReadConn {
             .collect::<Result<_, _>>()?)
     }
 
+    /// The tracks' files with their copies, and whether each track's source kind writes tags.
+    fn reach(&self, tracks: &[TrackId]) -> Result<EditReach, DbError> {
+        let ids = crate::write::id_list(tracks);
+        let files: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT count(*) FROM tracks WHERE id IN (SELECT value FROM json_each(?1)) \
+                 OR copy_group IN (SELECT copy_group FROM tracks \
+                   WHERE id IN (SELECT value FROM json_each(?1)) AND copy_group IS NOT NULL)",
+            )?
+            .query_row([&ids], |row| row.get(0))?;
+        let sources: Vec<(String, String)> = self
+            .conn
+            .prepare_cached(
+                "SELECT DISTINCT s.kind, s.location FROM tracks t \
+                 JOIN sources s ON s.id = t.source_id \
+                 WHERE t.id IN (SELECT value FROM json_each(?1))",
+            )?
+            .query_map([&ids], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let writable = !sources.is_empty()
+            && sources.iter().all(|(kind, location)| {
+                crate::sources::provider(kind, location)
+                    .is_some_and(|provider| provider.info().capabilities.can_write_tags)
+            });
+        Ok(EditReach {
+            files: usize::try_from(files).unwrap_or(0),
+            writable,
+        })
+    }
+
     fn located(&self, track: TrackId) -> Result<Option<Located>, DbError> {
         let found = self
             .conn
@@ -407,6 +439,10 @@ impl LibraryRead for ReadConn {
 
     fn filter_history(&self) -> Result<Vec<String>, LibraryError> {
         self.history().map_err(LibraryError::new)
+    }
+
+    fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError> {
+        self.reach(tracks).map_err(LibraryError::new)
     }
 
     fn totals(

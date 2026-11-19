@@ -10,6 +10,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
+use sap_core::model::{TagEdit, TagField};
 use sap_core::ports::LibraryRead;
 use sap_core::queue::QueueOp;
 use sap_core::status::PlayerStatus;
@@ -2277,4 +2278,82 @@ fn deleting_a_line_renumbers_the_one_being_edited_or_ends_its_editing() {
         "album=\"dark side\"",
         "its filter stays"
     );
+}
+
+/// The Library on Pink Floyd's *Wish You Were Here*, its title track (which has a second copy)
+/// highlighted in the Tracks pane.
+fn on_wish(world: &World) -> LibraryView {
+    let mut view = LibraryView::default().with_home(PathBuf::from("/music"));
+    select(
+        &mut view,
+        world,
+        (
+            "Pink Floyd",
+            Some("Wish You Were Here"),
+            Some("Wish You Were Here"),
+        ),
+    );
+    view.focus = LibraryPane::Tracks;
+    view
+}
+
+#[test]
+fn e_on_a_track_opens_edit_track_and_saving_sends_the_edits() {
+    let world = world();
+    let mut view = on_wish(&world);
+    assert_eq!(
+        act(&mut view, &world, &[Action::EditTags]),
+        Handled::Consumed
+    );
+    assert_eq!(view.tag_dialog(), Some("Edit track"));
+    assert_eq!(view.context(), KeyContext::TagForm);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    for expected in [
+        "~/Pink Floyd/Wish You Were Here/Wish You Were Here.flac",
+        "Title         ▏Wish You Were Here",
+        "Genre         ▏Progressive Rock",
+        "No changes",
+    ] {
+        assert!(shown.contains(expected), "{expected}\n{shown}");
+    }
+    assert!(
+        !shown.contains("Artists       ▏"),
+        "credits as Artist: no row\n{shown}"
+    );
+
+    for c in " (Live)".chars() {
+        view.key(KeyChord::char(c), &world.ctx());
+    }
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(
+        shown.contains("1 change · writes 2 files (1 copy)"),
+        "{shown}"
+    );
+    let id = view.tracks.selected().unwrap().id;
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::EditTags {
+            tracks: vec![id],
+            edits: vec![TagEdit::set(TagField::Title, ["Wish You Were Here (Live)"])],
+        })
+    );
+    assert_eq!(view.tag_dialog(), None);
+    assert_eq!(view.context(), KeyContext::LibraryTracks);
+}
+
+#[test]
+fn a_track_whose_source_cant_write_tags_isnt_edited() {
+    let mut world = world();
+    let view = on_wish(&world);
+    world
+        .library
+        .read_only
+        .push(view.tracks.selected().unwrap().id);
+    let mut view = on_wish(&world);
+    let Handled::Intent(Intent::Notify(message)) = act(&mut view, &world, &[Action::EditTags])
+    else {
+        panic!("no notice");
+    };
+    assert!(message.contains("can't write"), "{message}");
+    assert_eq!(view.tag_dialog(), None);
 }

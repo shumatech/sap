@@ -174,6 +174,12 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(C::Library, A::CycleView, &[c('v')], "Cycle the entry style"),
     b(C::Library, A::Reveal, &[c('c')], "Reveal the playing track"),
     b(
+        C::LibraryTracks,
+        A::EditTags,
+        &[c('e')],
+        "Edit the track's tags",
+    ),
+    b(
         C::Library,
         A::SaveFilter,
         &[c('w')],

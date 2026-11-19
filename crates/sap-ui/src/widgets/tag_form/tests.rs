@@ -280,3 +280,11 @@ fn the_footer_counts_changes_and_files() {
     typed(&mut form, "!");
     assert_eq!(form.footer(), "1 change · writes 2 files (1 copy)");
 }
+
+#[test]
+fn a_long_heading_keeps_its_end() {
+    let out = draw(&track_form(), 40, 18);
+    let heading = out.lines().nth(1).unwrap();
+    assert!(heading.contains('…'), "{heading}");
+    assert!(heading.contains("02 Dogs.flac"), "{heading}");
+}

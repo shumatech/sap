@@ -52,14 +52,25 @@ impl Toasts {
     /// Shows `text` as an error, replacing what's showing, and keeps it for the error view.
     pub fn error(&mut self, text: impl Into<String>) {
         let text = text.into();
+        self.log(text.clone());
+        self.show(text, true);
+    }
+
+    /// Keeps `text` for the error view without showing it: one of several errors a toast sums
+    /// up ([`Toasts::alert`]).
+    pub fn log(&mut self, text: impl Into<String>) {
         if self.errors.len() == ERRORS_KEPT {
             self.errors.remove(0);
         }
         self.errors.push(LoggedError {
-            text: text.clone(),
+            text: text.into(),
             at: None,
         });
-        self.show(text, true);
+    }
+
+    /// Shows `text` as an error without keeping it: a summary of errors kept one by one.
+    pub fn alert(&mut self, text: impl Into<String>) {
+        self.show(text.into(), true);
     }
 
     /// The errors so far, newest first.

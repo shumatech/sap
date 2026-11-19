@@ -31,9 +31,11 @@
 //! reveals the playing track.
 
 mod rows;
+mod tags;
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ratatui::Frame;
@@ -49,6 +51,7 @@ use sap_core::text::{count_noun, fmt_count, width};
 
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
+use self::tags::{Follow, TagDialog};
 use super::save_dialog::{SaveAnswer, SaveDialog, Saving};
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::graphics::ArtPainter;
@@ -462,6 +465,12 @@ pub struct LibraryView {
     editing: Option<LineEdit>,
     /// The question before the editing stops with the line changed.
     stopping: Option<Stopping>,
+    /// The tag dialog (`e`), while it's open.
+    tag_dialog: Option<TagDialog>,
+    /// The track whose tag edits were saved, for the highlight to follow.
+    follow: Option<Follow>,
+    /// The home directory, shown as `~`.
+    home: PathBuf,
 }
 
 impl LibraryView {
@@ -493,7 +502,17 @@ impl LibraryView {
             save: None,
             editing: None,
             stopping: None,
+            tag_dialog: None,
+            follow: None,
+            home: PathBuf::new(),
         }
+    }
+
+    /// With `home` shown as `~` (the tag dialog's file).
+    #[must_use]
+    pub fn with_home(mut self, home: PathBuf) -> Self {
+        self.home = home;
+        self
     }
 
     /// The focused pane.
@@ -606,8 +625,16 @@ impl LibraryView {
         let Some(track) = playing_track(ctx) else {
             return;
         };
+        if self.aim_at(track, ctx) {
+            self.refresh(LibraryPane::Tracks, ctx);
+        }
+    }
+
+    /// Has the next refresh select `track`, its album and artist, with the Tracks pane focused.
+    /// `false` when the library doesn't have it.
+    fn aim_at(&mut self, track: TrackId, ctx: &ViewCtx<'_>) -> bool {
         let Ok(Some(located)) = ctx.library.locate(track) else {
-            return;
+            return false;
         };
         self.artists.close_find();
         self.albums.close_find();
@@ -628,7 +655,7 @@ impl LibraryView {
         self.albums.reload = Some(Reload::Reveal(located.album));
         self.tracks.reload = Some(Reload::Reveal(track));
         self.focus = LibraryPane::Tracks;
-        self.refresh(LibraryPane::Tracks, ctx);
+        true
     }
 
     /// The library holds nothing (rather than nothing that passes the filter, or no track
@@ -789,6 +816,10 @@ impl LibraryView {
             self.artists.stale();
             self.albums.stale();
             self.tracks.stale();
+            // A track whose tags were edited is selected where the library has it now.
+            if let Some(track) = self.followed() {
+                self.aim_at(track, ctx);
+            }
         }
         let library = ctx.library;
         if let Some(reload) = self.artists.reload.take() {
@@ -1208,6 +1239,9 @@ impl Component for LibraryView {
         if let Some(dialog) = &self.save {
             return dialog.context();
         }
+        if let Some(dialog) = &self.tag_dialog {
+            return dialog.form.context();
+        }
         if self.filtering {
             return KeyContext::Filter;
         }
@@ -1229,6 +1263,9 @@ impl Component for LibraryView {
         }
         if self.save.is_some() {
             return self.handle_save(action, ctx);
+        }
+        if self.tag_dialog.is_some() {
+            return self.handle_tags(action);
         }
         if self.filtering {
             return self.handle_filter(action, ctx);
@@ -1253,6 +1290,9 @@ impl Component for LibraryView {
         }
         // Nothing to play from an unreadable library.
         let readable = self.error().is_none();
+        if action == Action::EditTags && readable {
+            return self.edit_tags(ctx);
+        }
         let intent = match action {
             Action::Activate if readable => self.play(),
             Action::Append if readable => self.enqueue(Where::End),
@@ -1290,6 +1330,10 @@ impl Component for LibraryView {
         }
         if let Some(dialog) = &mut self.save {
             dialog.key(chord);
+            return Handled::Consumed;
+        }
+        if let Some(dialog) = &mut self.tag_dialog {
+            dialog.form.key(chord);
             return Handled::Consumed;
         }
         if self.filtering {
@@ -1341,6 +1385,7 @@ impl Component for LibraryView {
             | ViewCommand::SourceAdded(_)
             | ViewCommand::ShowLine { .. }
             | ViewCommand::PlaylistsAdded { .. } => {}
+            ViewCommand::TagsWritten { written } => self.tags_written(written),
         }
     }
 
@@ -1352,7 +1397,7 @@ impl Component for LibraryView {
 
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
         // The dialogs take none of it.
-        if self.save.is_some() || self.stopping.is_some() {
+        if self.save.is_some() || self.stopping.is_some() || self.tag_dialog.is_some() {
             return Handled::Consumed;
         }
         let at = mouse.at;
@@ -1410,6 +1455,9 @@ impl Component for LibraryView {
         self.render_view(frame, area, ctx);
         if let Some(dialog) = &mut self.save {
             dialog.render(frame, area, ctx);
+        }
+        if let Some(dialog) = &self.tag_dialog {
+            dialog.form.render(frame, area, ctx);
         }
         if let (Some(stopping), Some(line)) = (&self.stopping, &self.editing) {
             render_stopping(frame, area, line, stopping.next.as_ref(), ctx);

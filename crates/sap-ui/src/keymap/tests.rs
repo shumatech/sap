@@ -634,15 +634,20 @@ fn help_bars_show_the_bound_keys() {
         "Enter play  d remove  C clear  u undo  Ctrl-Up Ctrl-Down select  Alt-Up Alt-Down move  \
          i play next  s sort  w save  c reveal  ? help"
     );
-    // Every item has its keys by default, but `t artists` outside the artists pane.
+    // Every item has its keys by default, but `t artists` outside the artists pane and `e edit`
+    // outside the tracks pane.
     for &context in KeyContext::ALL {
         let artists = matches!(
             context,
             KeyContext::Library | KeyContext::LibraryAlbums | KeyContext::LibraryTracks
         );
+        let edit = matches!(
+            context,
+            KeyContext::Library | KeyContext::LibraryArtists | KeyContext::LibraryAlbums
+        );
         assert_eq!(
             keymap.help_bar(context, short).len(),
-            specs_len(context) - usize::from(artists),
+            specs_len(context) - usize::from(artists) - usize::from(edit),
             "{context:?}"
         );
     }

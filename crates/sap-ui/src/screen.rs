@@ -689,8 +689,8 @@ fn seek_to(bar: Rect, at: Position, ctx: &ViewCtx<'_>) -> Option<Intent> {
     Some(Intent::Transport(Transport::SeekTo(to)))
 }
 
-/// The tab bar: the modes (or the picker's breadcrumb), then a toast, else the scan under way,
-/// else the shown view's `status`. Returns where each mode's tab is.
+/// The tab bar: the modes (or the picker's breadcrumb), then a toast, else a tag write or the scan
+/// under way, else the shown view's `status`. Returns where each mode's tab is.
 fn render_tabs(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -717,11 +717,19 @@ fn render_tabs(
         .collect();
     let scan = ctx.scans.first();
     let label = scan.map(|scan| tilde(Path::new(&scan.name), home));
+    let writing = ctx.tag_write.map(|write| {
+        format!(
+            "{} Writing tags {}/{}",
+            ctx.icons.writing, write.done, write.total
+        )
+    });
     let status = match (ctx.toasts.current(ctx.now), scan, &label, status) {
         (Some(toast), ..) => TabStatus::Toast {
             text: &toast.text,
             error: toast.error,
         },
+        // A tag write waits for scans, so it's the one under way.
+        (None, ..) if writing.is_some() => TabStatus::Text(writing.as_deref().unwrap_or_default()),
         (None, Some(scan), Some(label), _) => TabStatus::Scan {
             label,
             ratio: scan.ratio(),

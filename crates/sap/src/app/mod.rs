@@ -20,7 +20,7 @@ mod settings_editor;
 mod tests;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -32,12 +32,14 @@ use sap_core::model::{Track, TrackId};
 use sap_core::ports::{Browse, Clock, LibraryRead, TrackSet};
 use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
+use sap_core::text::count_noun;
+use sap_library::TagsReport;
 use sap_library::scanner::ScanError;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
-use sap_ui::component::{Scan, UiState, ViewCommand, ViewCtx};
+use sap_ui::component::{Scan, TagWrite, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
 use sap_ui::intent::{Intent, ManagerMode, QueueSort};
-use sap_ui::keymap::{KeyChord, Keymap};
+use sap_ui::keymap::{Action, KeyChord, KeyContext, Keymap};
 use sap_ui::mouse::Mouse;
 
 pub use self::settings_editor::DeviceList;
@@ -189,6 +191,8 @@ pub struct AppState {
     pub playlists_version: u64,
     /// The scans under way, from the library service's events.
     pub scans: Vec<Scan>,
+    /// Tag edits being written, from the library service's events.
+    pub tag_write: Option<TagWrite>,
     /// The toast showing.
     pub toasts: Toasts,
     /// What the executor has for the views, such as a line saved: given to the screen once
@@ -229,6 +233,7 @@ macro_rules! view_ctx {
             now: $app.clock.now(),
             wall: $app.clock.wall(),
             scans: &$app.state.scans,
+            tag_write: $app.state.tag_write,
             toasts: &$app.state.toasts,
             settings: &$app.settings,
         }
@@ -265,6 +270,8 @@ pub struct App {
     artwork_shown: Option<sap_ui::graphics::Artwork>,
     /// Where Settings reads the output devices from; none in tests that don't give one.
     devices: Option<Box<dyn DeviceList>>,
+    /// The home directory, which messages show as `~`.
+    home: PathBuf,
 }
 
 impl App {
@@ -302,6 +309,7 @@ impl App {
             tilde(&config_file, &places.home)
         };
         let themes_label = tilde(&themes_dir, &places.home);
+        let home = places.home.clone();
         let mut app = Self {
             state: AppState {
                 status,
@@ -312,7 +320,10 @@ impl App {
             },
             screen: {
                 let mut screen = Screen::new();
-                screen.set_view(ManagerMode::Library, Box::new(LibraryView::new(library)));
+                screen.set_view(
+                    ManagerMode::Library,
+                    Box::new(LibraryView::new(library).with_home(places.home.clone())),
+                );
                 screen.set_view(
                     ManagerMode::Playlists,
                     Box::new(PlaylistsView::new(places.home.clone())),
@@ -355,6 +366,7 @@ impl App {
                 },
             ),
             config_file,
+            home,
             config_label,
             artwork_shown: None,
             devices: None,
@@ -593,12 +605,59 @@ impl App {
                     new,
                 },
             ),
-            // Shown once the Library edits tags (step 53f).
-            LibraryEvent::TagsProgress(_)
-            | LibraryEvent::TagsWritten(_)
-            | LibraryEvent::Changed => {}
+            LibraryEvent::TagsProgress(progress) => {
+                self.state.tag_write = Some(TagWrite {
+                    done: progress.done,
+                    total: progress.total,
+                });
+            }
+            LibraryEvent::TagsWritten(report) => self.tags_written(&report),
+            // Taken before this.
+            LibraryEvent::Changed => {}
         }
         Vec::new()
+    }
+
+    /// Tag edits were written: a toast says how many files, each failure goes to the error view,
+    /// and the Library is told, so its highlight follows the edited track (DESIGN.md §3.6a).
+    fn tags_written(&mut self, report: &TagsReport) {
+        self.state.tag_write = None;
+        let failed = report.failed.len();
+        let total = report.written + failed;
+        let files = |n: usize| count_noun(u64::try_from(n).unwrap_or(u64::MAX), "file", "files");
+        let toasts = &mut self.state.toasts;
+        if failed == 0 {
+            toasts.info(format!("Wrote {}", files(report.written)));
+        } else {
+            for failure in &report.failed {
+                let path = tilde(Path::new(&failure.location), &self.home);
+                toasts.log(format!(
+                    "Couldn't write the tags of {path}: {}",
+                    failure.error
+                ));
+            }
+            let key = self
+                .keymap
+                .binding(KeyContext::Global, Action::ShowErrors)
+                .and_then(|binding| binding.keys.iter().find(|keys| keys.len() == 1))
+                .map(|keys| format!(" (press {})", keys[0].label(self.state.ui.keys)))
+                .unwrap_or_default();
+            toasts.alert(if report.written == 0 {
+                format!("Couldn't write {}{key}", files(failed))
+            } else {
+                format!(
+                    "Wrote {} of {}; {failed} failed{key}",
+                    report.written,
+                    files(total)
+                )
+            });
+        }
+        self.screen.command(
+            ManagerMode::Library,
+            ViewCommand::TagsWritten {
+                written: report.written,
+            },
+        );
     }
 
     /// Reads the queue's library tracks again, and the one being heard, so they show the tags the
