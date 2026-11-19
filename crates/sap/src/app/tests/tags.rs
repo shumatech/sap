@@ -180,3 +180,162 @@ fn the_artists_row_shows_only_for_a_track_whose_credits_differ() {
     };
     assert_eq!(edits, &[TagEdit::set(TagField::Artists, ["Thomas"])]);
 }
+
+/// *The Wall*, two tracks from each disc: one genre, a track total per disc.
+fn the_wall() -> Vec<Track> {
+    [
+        (1, 1, "In the Flesh?"),
+        (1, 2, "The Thin Ice"),
+        (2, 1, "Hey You"),
+        (2, 2, "Is There Anybody Out There?"),
+    ]
+    .into_iter()
+    .map(|(disc, number, title)| {
+        let mut track = library_track("Pink Floyd", "The Wall", number, title);
+        track.locator = Locator::File(
+            format!("/music/Pink Floyd/The Wall/{disc}-{number:02} {title}.flac").into(),
+        );
+        track.disc_no = Some(disc);
+        track.track_total = Some(if disc == 1 { 13 } else { 13 - 1 });
+        track.genre = Some("Rock".to_owned());
+        track.year = Some(1979);
+        track
+    })
+    .collect()
+}
+
+/// The app with *The Wall* in the library, and its tracks.
+fn on_the_wall() -> (AppHarness, SourceId, Vec<TrackId>) {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let tracks = the_wall()
+        .into_iter()
+        .map(|track| harness.library().add(music, track))
+        .collect();
+    (harness, music, tracks)
+}
+
+/// The edits the one `WriteTags` sent, by track.
+fn edits_sent(harness: &mut AppHarness) -> Vec<(TrackId, Vec<TagEdit>)> {
+    let writes: Vec<Vec<TrackEdits>> = harness
+        .library_commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            LibraryCommand::WriteTags(edits) => Some(edits),
+            _ => None,
+        })
+        .collect();
+    let [edits] = &writes[..] else {
+        panic!("{} writes", writes.len());
+    };
+    edits
+        .iter()
+        .map(|edits| match edits {
+            TrackEdits::Track { track, edits } => (*track, edits.clone()),
+            TrackEdits::Rename { .. } => panic!("a rename"),
+        })
+        .collect()
+}
+
+#[test]
+fn e_on_an_album_shows_the_tags_its_tracks_share() {
+    let (mut harness, music, _) = animals();
+    let mut pigs = library_track("Pink Floyd", "Animals", 1, "Pigs on the Wing");
+    pigs.genre = Some("Progressive Rock".to_owned());
+    harness.library().add(music, pigs);
+    for track in the_wall() {
+        harness.library().add(music, track);
+    }
+    // *The Wall*, with a year, comes first.
+    harness.keys("right down e");
+    let screen = harness.snapshot(100, 30);
+    assert!(
+        screen.contains("Animals · Pink Floyd · 2 tracks"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("Genre         ▏multiple values"),
+        "{screen}"
+    );
+    harness.keys("esc up e");
+    let screen = harness.snapshot(100, 30);
+    for shown in [
+        "Edit album",
+        "The Wall · Pink Floyd · 4 tracks",
+        "Album         ▏The Wall",
+        "Year          ▏1979",
+        "Genre         ▏Rock",
+        "Track total   ▏multiple values",
+    ] {
+        assert!(screen.contains(shown), "{shown}\n{screen}");
+    }
+}
+
+#[test]
+fn an_album_edit_sends_each_changed_field_to_every_track() {
+    let (mut harness, _, tracks) = on_the_wall();
+    // Year emptied, the track total typed over `multiple values`, the genre left alone.
+    harness.keys("right e down down ctrl-u down down 1 3");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("2 changes · writes 4 tracks"), "{screen}");
+    harness.keys("enter");
+    let edits = vec![
+        TagEdit::remove(TagField::Year),
+        TagEdit::set(TagField::TrackTotal, ["13"]),
+    ];
+    let expected: Vec<_> = tracks.iter().map(|&track| (track, edits.clone())).collect();
+    assert_eq!(edits_sent(&mut harness), expected);
+
+    // `multiple values` typed in then emptied removes the tag from every track.
+    let (mut harness, _, tracks) = on_the_wall();
+    harness.keys("right e down down down down x ctrl-u enter");
+    let edits = vec![TagEdit::remove(TagField::TrackTotal)];
+    let expected: Vec<_> = tracks.iter().map(|&track| (track, edits.clone())).collect();
+    assert_eq!(edits_sent(&mut harness), expected);
+}
+
+#[test]
+fn under_a_filter_every_track_of_the_album_is_edited() {
+    let (mut harness, _, tracks) = on_the_wall();
+    harness.keys("tab d i s c = 2 enter right");
+    let screen = harness.snapshot(100, 30);
+    assert!(!screen.contains("In the Flesh?"), "filtered\n{screen}");
+    harness.keys("e");
+    let screen = harness.snapshot(100, 30);
+    assert!(
+        screen.contains("The Wall · Pink Floyd · 4 tracks"),
+        "{screen}"
+    );
+    harness.keys("down P i n k space F l o y d enter");
+    let edited: Vec<TrackId> = edits_sent(&mut harness)
+        .into_iter()
+        .map(|(track, _)| track)
+        .collect();
+    assert_eq!(edited, tracks);
+}
+
+#[test]
+fn a_changed_album_artist_takes_the_highlight_to_the_album_under_its_new_artist() {
+    let (mut harness, music, _) = animals();
+    for track in the_wall() {
+        harness.library().add(music, track);
+    }
+    harness.keys("right e down R o g e r space W a t e r s enter");
+    for mut track in the_wall() {
+        track.album_artist = Some("Roger Waters".to_owned());
+        harness.library().add(music, track);
+    }
+    written(&mut harness, 4, Vec::new());
+    // The Albums pane keeps the focus: `a` adds the album.
+    harness.keys("a");
+    let wall = [
+        "In the Flesh?",
+        "The Thin Ice",
+        "Hey You",
+        "Is There Anybody Out There?",
+    ];
+    assert_eq!(titles(&harness), wall);
+    // And the artist is Roger Waters, whose tracks are the album's.
+    harness.keys("left a");
+    assert_eq!(titles(&harness), [wall, wall].concat());
+}

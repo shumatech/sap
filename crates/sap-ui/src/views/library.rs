@@ -816,9 +816,11 @@ impl LibraryView {
             self.artists.stale();
             self.albums.stale();
             self.tracks.stale();
-            // A track whose tags were edited is selected where the library has it now.
-            if let Some(track) = self.followed() {
-                self.aim_at(track, ctx);
+            // A track or album whose tags were edited is selected where the library has it now.
+            if let Some((track, pane)) = self.followed()
+                && self.aim_at(track, ctx)
+            {
+                self.focus = pane;
             }
         }
         let library = ctx.library;

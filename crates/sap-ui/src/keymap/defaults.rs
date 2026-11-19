@@ -180,6 +180,12 @@ pub(super) const DEFAULTS: &[Default] = &[
         "Edit the track's tags",
     ),
     b(
+        C::LibraryAlbums,
+        A::EditTags,
+        &[c('e')],
+        "Edit the album's shared tags",
+    ),
+    b(
         C::Library,
         A::SaveFilter,
         &[c('w')],

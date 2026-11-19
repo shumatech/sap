@@ -226,14 +226,20 @@ fn help_text(context: KeyContext, width: u16) -> String {
 fn the_help_bar_drops_the_least_important_items_first() {
     let library = KeyContext::LibraryAlbums;
     assert_eq!(
+        help_text(library, 104),
+        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  e edit  c reveal  \
+         v view  ? help"
+    );
+    // `c reveal` (1) goes first, then `v view` and `e edit` (2, the later first), `w save` (3),
+    // and `/ find` (4).
+    assert_eq!(
         help_text(library, 96),
-        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  c reveal  v view  \
+        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  e edit  v view  \
          ? help"
     );
-    // `c reveal` (1) goes first, then `v view` (2), `w save` (3), and `/ find` (4).
     assert_eq!(
         help_text(library, 88),
-        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  v view  ? help"
+        " ⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  e edit  ? help"
     );
     assert_eq!(
         help_text(library, 80),

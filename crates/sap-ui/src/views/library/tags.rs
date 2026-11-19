@@ -1,12 +1,14 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! Editing tags from the Library (DESIGN.md §3.6a): `e` on a track opens *Edit track*, and
-//! saving sends the edits to the library service. Once the library has them, the highlight
-//! follows the track, to its new album and artist if the edit moved it.
+//! Editing tags from the Library (DESIGN.md §3.6a): `e` on a track opens *Edit track*, on an
+//! album *Edit album*, and saving sends the edits to the library service. Once the library has
+//! them, the highlight follows the track or album, to its new album and artist if the edit moved
+//! it.
 
 use sap_core::model::{TagField, Track, TrackId};
-use sap_core::ports::TrackSet;
+use sap_core::ports::{ArtistScope, Browse, EditReach, LibraryError, TrackSet};
+use sap_core::text::count_noun;
 
 use super::{LibraryPane, LibraryView};
 use crate::component::{Handled, ViewCtx};
@@ -20,62 +22,119 @@ use crate::widgets::{FormAnswer, Original, Reach, TagForm};
 pub(super) struct TagDialog {
     pub(super) form: TagForm,
     tracks: Vec<TrackId>,
+    /// The pane the highlight follows the tracks in.
+    pane: LibraryPane,
 }
 
 /// The track whose edits were saved, for the highlight to follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Follow {
+    /// The first track edited.
     track: TrackId,
+    /// The pane to focus: the album's in the Albums pane, the track's in the Tracks pane.
+    pane: LibraryPane,
     /// Whether the edits are written, so the library's next change has them.
     written: bool,
 }
 
 impl LibraryView {
-    /// `e` in the Tracks pane: *Edit track* for the highlighted track, unless its source can't
-    /// write tags.
+    /// `e`: *Edit track* in the Tracks pane, *Edit album* in the Albums pane.
     pub(super) fn edit_tags(&mut self, ctx: &ViewCtx<'_>) -> Handled {
-        if self.focus != LibraryPane::Tracks {
-            return Handled::Ignored;
+        match self.focus {
+            LibraryPane::Tracks => self.edit_track(ctx),
+            LibraryPane::Albums => self.edit_album(ctx),
+            LibraryPane::Artists => Handled::Ignored,
         }
+    }
+
+    /// *Edit track* for the highlighted track, unless its source can't write tags.
+    fn edit_track(&mut self, ctx: &ViewCtx<'_>) -> Handled {
         let Some(id) = self.tracks.selected().map(|row| row.id) else {
             return Handled::Consumed;
         };
-        let read = ctx
-            .library
-            .tracks(&TrackSet::Tracks(vec![id]), &self.browse)
-            .map(|tracks| tracks.into_iter().next());
-        let reach = ctx.library.edit_reach(&[id]);
-        let (track, reach) = match (read, reach) {
-            (Ok(Some(track)), Ok(reach)) => (track, reach),
-            (Err(error), _) | (_, Err(error)) => {
-                return Handled::Intent(Intent::Notify(format!(
-                    "Can't read the track's tags: {error}"
-                )));
+        let (tracks, reach) = match editable(&TrackSet::Tracks(vec![id]), ctx) {
+            Ok(Some(read)) => read,
+            Ok(None) => return Handled::Consumed,
+            Err(why) => {
+                return Handled::Intent(Intent::Notify(why.message("this track's", "its source")));
             }
-            (Ok(None), _) => return Handled::Consumed,
         };
-        if !reach.writable {
-            return Handled::Intent(Intent::Notify(
-                "Can't edit this track's tags: its source can't write them".to_owned(),
-            ));
-        }
+        let track = &tracks[0];
         let heading = track
             .locator
             .as_path()
             .map_or_else(|| track.locator.to_string(), |path| tilde(path, &self.home));
-        let form = TagForm::new(
+        let fields = track_fields(track);
+        self.open_dialog(
             "Edit track",
             heading,
-            track_fields(&track),
+            fields,
+            &tracks,
+            reach,
+            LibraryPane::Tracks,
+        )
+    }
+
+    /// *Edit album* for the highlighted album: all of its tracks, whatever the filter shows.
+    /// Nothing on *All albums*.
+    fn edit_album(&mut self, ctx: &ViewCtx<'_>) -> Handled {
+        let Some(album) = self.albums.selected() else {
+            return Handled::Ignored;
+        };
+        let set = TrackSet::Album {
+            album: album.id,
+            artist: ArtistScope::All,
+        };
+        let (tracks, reach) = match editable(&set, ctx) {
+            Ok(Some(read)) => read,
+            Ok(None) => return Handled::Consumed,
+            Err(why) => {
+                let message = why.message("this album's", "a source of its tracks");
+                return Handled::Intent(Intent::Notify(message));
+            }
+        };
+        let count = u64::try_from(tracks.len()).unwrap_or(u64::MAX);
+        let heading = [
+            album.title.as_str(),
+            album.artist.as_str(),
+            &count_noun(count, "track", "tracks"),
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let fields = album_fields(&tracks);
+        self.open_dialog(
+            "Edit album",
+            heading,
+            fields,
+            &tracks,
+            reach,
+            LibraryPane::Albums,
+        )
+    }
+
+    /// Opens a tag dialog over `tracks`, the highlight to follow them in `pane` once saved.
+    fn open_dialog(
+        &mut self,
+        title: &'static str,
+        heading: String,
+        fields: Vec<(TagField, Original)>,
+        tracks: &[Track],
+        reach: EditReach,
+        pane: LibraryPane,
+    ) -> Handled {
+        let tracks: Vec<TrackId> = tracks.iter().filter_map(|track| track.id).collect();
+        let form = TagForm::new(
+            title,
+            heading,
+            fields,
             Reach {
-                tracks: 1,
+                tracks: tracks.len(),
                 files: reach.files,
             },
         );
-        self.tag_dialog = Some(TagDialog {
-            form,
-            tracks: vec![id],
-        });
+        self.tag_dialog = Some(TagDialog { form, tracks, pane });
         Handled::Consumed
     }
 
@@ -92,9 +151,11 @@ impl LibraryView {
             }
             FormAnswer::Save(edits) => {
                 let tracks = std::mem::take(&mut dialog.tracks);
+                let pane = dialog.pane;
                 self.tag_dialog = None;
                 self.follow = tracks.first().map(|&track| Follow {
                     track,
+                    pane,
                     written: false,
                 });
                 Handled::Intent(Intent::EditTags { tracks, edits })
@@ -111,11 +172,12 @@ impl LibraryView {
         }
     }
 
-    /// The track to reveal now that the library changed, if its edits are written.
-    pub(super) fn followed(&mut self) -> Option<TrackId> {
+    /// The track to reveal now that the library changed, if its edits are written, and the
+    /// pane to focus.
+    pub(super) fn followed(&mut self) -> Option<(TrackId, LibraryPane)> {
         let follow = self.follow.filter(|follow| follow.written)?;
         self.follow = None;
-        Some(follow.track)
+        Some((follow.track, follow.pane))
     }
 
     /// The tag dialog's title, while it's open.
@@ -123,6 +185,45 @@ impl LibraryView {
     pub fn tag_dialog(&self) -> Option<&str> {
         self.tag_dialog.as_ref().map(|dialog| dialog.form.title())
     }
+}
+
+/// Why tracks can't be edited.
+enum NotEditable {
+    /// The library couldn't be read.
+    Unread(LibraryError),
+    /// A track's source can't write tags.
+    ReadOnly,
+}
+
+impl NotEditable {
+    /// The toast, for `whose` (*this track's*) tags, from `sources` (*its source*).
+    fn message(&self, whose: &str, sources: &str) -> String {
+        match self {
+            Self::Unread(error) => format!("Can't read {whose} tags: {error}"),
+            Self::ReadOnly => format!("Can't edit {whose} tags: {sources} can't write them"),
+        }
+    }
+}
+
+/// `set`'s tracks, read without the filter, and what editing them reaches. `None` when there are
+/// none.
+fn editable(
+    set: &TrackSet,
+    ctx: &ViewCtx<'_>,
+) -> Result<Option<(Vec<Track>, EditReach)>, NotEditable> {
+    let tracks = ctx
+        .library
+        .tracks(set, &Browse::default())
+        .map_err(NotEditable::Unread)?;
+    if tracks.is_empty() {
+        return Ok(None);
+    }
+    let ids: Vec<TrackId> = tracks.iter().filter_map(|track| track.id).collect();
+    let reach = ctx.library.edit_reach(&ids).map_err(NotEditable::Unread)?;
+    if !reach.writable {
+        return Err(NotEditable::ReadOnly);
+    }
+    Ok(Some((tracks, reach)))
 }
 
 /// *Edit track*'s fields (DESIGN.md §3.6a): Artists only when the credits differ from Artist.
@@ -156,4 +257,39 @@ fn track_fields(track: &Track) -> Vec<(TagField, Original)> {
         (TagField::Genre, text(&track.genre)),
     ]);
     fields
+}
+
+/// *Edit album*'s fields (DESIGN.md §3.6a): each the tracks' common value, or `multiple values`.
+fn album_fields(tracks: &[Track]) -> Vec<(TagField, Original)> {
+    let common = |value: &dyn Fn(&Track) -> String| {
+        let mut values = tracks.iter().map(value);
+        let first = values.next().unwrap_or_default();
+        if values.all(|other| other == first) {
+            Original::Value(first)
+        } else {
+            Original::Multiple
+        }
+    };
+    let text = |value: &Option<String>| value.clone().unwrap_or_default();
+    let number = |value: Option<u32>| value.map(|n| n.to_string()).unwrap_or_default();
+    vec![
+        (TagField::Album, common(&|track| text(&track.album))),
+        (
+            TagField::AlbumArtist,
+            common(&|track| text(&track.album_artist)),
+        ),
+        (
+            TagField::Year,
+            common(&|track| track.year.map(|year| year.to_string()).unwrap_or_default()),
+        ),
+        (TagField::Genre, common(&|track| text(&track.genre))),
+        (
+            TagField::TrackTotal,
+            common(&|track| number(track.track_total)),
+        ),
+        (
+            TagField::DiscTotal,
+            common(&|track| number(track.disc_total)),
+        ),
+    ]
 }

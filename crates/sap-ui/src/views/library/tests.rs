@@ -2357,3 +2357,37 @@ fn a_track_whose_source_cant_write_tags_isnt_edited() {
     assert!(message.contains("can't write"), "{message}");
     assert_eq!(view.tag_dialog(), None);
 }
+
+#[test]
+fn e_on_all_albums_does_nothing_and_an_album_with_a_read_only_track_isnt_edited() {
+    let mut world = world();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    view.focus = LibraryPane::Albums;
+    assert_eq!(
+        act(&mut view, &world, &[Action::EditTags]),
+        Handled::Ignored
+    );
+    assert_eq!(view.tag_dialog(), None);
+
+    select(&mut view, &world, ("Pink Floyd", Some("Animals"), None));
+    assert_eq!(
+        act(&mut view, &world, &[Action::EditTags]),
+        Handled::Consumed
+    );
+    assert_eq!(view.tag_dialog(), Some("Edit album"));
+
+    let track = view.tracks.rows().last().unwrap().id;
+    world.library.read_only.push(track);
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", Some("Animals"), None));
+    view.focus = LibraryPane::Albums;
+    let Handled::Intent(Intent::Notify(message)) = act(&mut view, &world, &[Action::EditTags])
+    else {
+        panic!("no notice");
+    };
+    assert_eq!(
+        message,
+        "Can't edit this album's tags: a source of its tracks can't write them"
+    );
+}
