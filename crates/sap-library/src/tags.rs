@@ -5,6 +5,7 @@
 
 mod mpeg;
 mod normalize;
+mod write;
 
 use std::fs::File;
 use std::io::{self, BufReader, Seek as _};
@@ -26,6 +27,7 @@ use sap_core::model::{
 };
 
 use normalize::{clean, joined};
+pub use write::{TagWriteError, TagWriter};
 
 /// The read buffer. lofty seeks between many small atoms and frames, and each seek refills the
 /// buffer, so a small one reads far less from a network mount: over sshfs, 1 KB transfers about

@@ -1,0 +1,674 @@
+// Copyright (c) 2026 Scott Shumate
+// SPDX-License-Identifier: MIT
+
+use std::borrow::Cow;
+use std::os::unix::fs::PermissionsExt as _;
+
+use lofty::file::TaggedFileExt as _;
+use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, PrivateFrame};
+use lofty::ogg::OggPictureStorage as _;
+use lofty::tag::{Accessor as _, ItemValue, TagItem};
+use sap_core::model::Track;
+use tempfile::TempDir;
+
+use super::*;
+use crate::tags::TagReader;
+
+/// The formats sap plays, each a fixture with every field tagged. `id3-chunk.wav` is a WAV with
+/// an ID3v2.3 chunk; `same-song.wav` has RIFF INFO only, so its edits make a new ID3v2 tag.
+const FORMATS: [&str; 9] = [
+    "audio/same-song.flac",
+    "audio/same-song.opus",
+    "audio/same-song.ogg",
+    "audio/same-song-aac.m4a",
+    "audio/same-song-alac.m4a",
+    "audio/same-song-320.mp3",
+    "audio/same-song.aiff",
+    "audio/id3-chunk.wav",
+    "audio/same-song.wav",
+];
+
+/// A copy of `fixture` in `dir`.
+fn copy(dir: &TempDir, fixture: &str) -> PathBuf {
+    let path = dir.path().join(fixture.rsplit('/').next().unwrap());
+    fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+    path
+}
+
+fn read(path: &Path) -> Track {
+    TagReader::new()
+        .read(path)
+        .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+}
+
+/// `after` as read, checked against `expected`. Opus's bitrate is worked out from the file's
+/// size, which a bigger tag changes by a kbps or so.
+fn assert_read(path: &Path, mut expected: Track, fixture: &str) {
+    let after = read(path);
+    if expected.audio.codec == sap_core::model::Codec::Opus {
+        let (was, now) = (expected.audio.bitrate_kbps, after.audio.bitrate_kbps);
+        assert!(
+            was.zip(now)
+                .is_some_and(|(was, now)| was.abs_diff(now) <= 2),
+            "{fixture}"
+        );
+        expected.audio.bitrate_kbps = now;
+    }
+    assert_eq!(after, expected, "{fixture}");
+}
+
+fn write(path: &Path, edits: &[TagEdit]) {
+    TagWriter::new()
+        .write(path, edits)
+        .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+}
+
+/// Every field set, the artist and genre to two values each.
+fn every_field() -> Vec<TagEdit> {
+    vec![
+        TagEdit::set(TagField::Title, ["Edited Title"]),
+        TagEdit::set(TagField::Artist, ["First", "Second"]),
+        TagEdit::set(TagField::AlbumArtist, ["Edited Album Artist"]),
+        TagEdit::set(TagField::Album, ["Edited Album"]),
+        TagEdit::set(TagField::Genre, ["Rock", "Blues"]),
+        TagEdit::set(TagField::TrackNumber, ["7"]),
+        TagEdit::set(TagField::TrackTotal, ["9"]),
+        TagEdit::set(TagField::DiscNumber, ["2"]),
+        TagEdit::set(TagField::DiscTotal, ["3"]),
+    ]
+}
+
+#[test]
+fn every_field_is_written_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in FORMATS {
+        let path = copy(&dir, fixture);
+        let mut expected = read(&path);
+        write(&path, &every_field());
+        expected.title = Some("Edited Title".to_owned());
+        expected.artist = Some("First; Second".to_owned());
+        expected.artists = vec!["First".to_owned(), "Second".to_owned()];
+        expected.album_artist = Some("Edited Album Artist".to_owned());
+        expected.album = Some("Edited Album".to_owned());
+        expected.genre = Some("Rock; Blues".to_owned());
+        (expected.track_no, expected.track_total) = (Some(7), Some(9));
+        (expected.disc_no, expected.disc_total) = (Some(2), Some(3));
+        assert_read(&path, expected, fixture);
+    }
+}
+
+#[test]
+fn every_field_is_removed_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    // `same-song.aiff`'s text chunks and `same-song.wav`'s RIFF INFO would still fill some in
+    // (step 53c).
+    let secondary = ["audio/same-song.aiff", "audio/same-song.wav"];
+    for fixture in FORMATS
+        .iter()
+        .filter(|fixture| !secondary.contains(fixture))
+    {
+        let path = copy(&dir, fixture);
+        let mut expected = read(&path);
+        let fields = every_field().into_iter().map(|edit| edit.field);
+        write(&path, &fields.map(TagEdit::remove).collect::<Vec<_>>());
+        expected.title = None;
+        expected.artist = None;
+        expected.artists = Vec::new();
+        expected.album_artist = None;
+        expected.album = None;
+        expected.genre = None;
+        (expected.track_no, expected.track_total) = (None, None);
+        (expected.disc_no, expected.disc_total) = (None, None);
+        assert_read(&path, expected, fixture);
+    }
+}
+
+#[test]
+fn a_number_and_its_total_are_removed_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in &FORMATS[..8] {
+        let path = copy(&dir, fixture);
+        write(
+            &path,
+            &[
+                TagEdit::set(TagField::TrackNumber, ["4"]),
+                TagEdit::set(TagField::TrackTotal, ["5"]),
+                TagEdit::set(TagField::DiscNumber, ["2"]),
+                TagEdit::set(TagField::DiscTotal, ["3"]),
+            ],
+        );
+        write(
+            &path,
+            &[
+                TagEdit::remove(TagField::TrackNumber),
+                TagEdit::remove(TagField::DiscTotal),
+            ],
+        );
+        let track = read(&path);
+        assert_eq!(
+            (track.track_no, track.track_total),
+            (None, Some(5)),
+            "{fixture}"
+        );
+        assert_eq!(
+            (track.disc_no, track.disc_total),
+            (Some(2), None),
+            "{fixture}"
+        );
+    }
+}
+
+#[test]
+fn a_file_without_tags_gets_them() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in ["audio/no-tags.mp3", "audio/no-tags.flac"] {
+        let path = copy(&dir, fixture);
+        write(&path, &[TagEdit::set(TagField::Title, ["New"])]);
+        assert_eq!(read(&path).title.as_deref(), Some("New"), "{fixture}");
+    }
+}
+
+#[test]
+fn comments_composers_pictures_and_unknown_frames_survive() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in [
+        "audio/same-song-320.mp3",
+        "audio/same-song.flac",
+        "audio/same-song-aac.m4a",
+        "audio/same-song.opus",
+    ] {
+        let path = copy(&dir, fixture);
+        let mut file = lofty::read_from_path(&path).unwrap();
+        let tag = file.primary_tag_mut().unwrap();
+        tag.set_comment("A comment".to_owned());
+        assert!(tag.insert_text(ItemKey::Composer, "A composer".to_owned()));
+        let pictures = tag.pictures().to_vec();
+        // Every one but the Opus file has a cover.
+        assert_eq!(
+            pictures.is_empty(),
+            fixture == "audio/same-song.opus",
+            "{fixture}"
+        );
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+
+        write(&path, &[TagEdit::set(TagField::Title, ["Edited"])]);
+        let file = lofty::read_from_path(&path).unwrap();
+        let tag = file.primary_tag().unwrap();
+        assert_eq!(tag.title().as_deref(), Some("Edited"), "{fixture}");
+        assert_eq!(tag.comment().as_deref(), Some("A comment"), "{fixture}");
+        assert_eq!(
+            tag.get_string(ItemKey::Composer),
+            Some("A composer"),
+            "{fixture}"
+        );
+        assert_eq!(tag.pictures(), pictures.as_slice(), "{fixture}");
+    }
+
+    // A frame lofty's generic tag has no key for.
+    let path = copy(&dir, "audio/same-song-128.mp3");
+    let private = || {
+        Frame::Private(PrivateFrame::new(
+            "sap.example",
+            Cow::Borrowed(&b"\x00\x01\x02"[..]),
+        ))
+    };
+    let mut audio =
+        MpegFile::read_from(&mut File::open(&path).unwrap(), ParseOptions::new()).unwrap();
+    let mut tag = audio.remove_id3v2().unwrap_or_default();
+    tag.insert(private());
+    audio.set_id3v2(tag);
+    audio.save_to_path(&path, WriteOptions::default()).unwrap();
+    write(&path, &[TagEdit::set(TagField::Title, ["Edited"])]);
+    let tag = id3v2(&path);
+    assert_eq!(
+        tag.get(&FrameId::Valid(Cow::Borrowed("PRIV"))),
+        Some(&private())
+    );
+}
+
+/// The ID3v2 tag of an MP3 or WAV file.
+fn id3v2(path: &Path) -> Id3v2Tag {
+    let mut file = File::open(path).unwrap();
+    let tag = if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+    {
+        WavFile::read_from(&mut file, ParseOptions::new())
+            .unwrap()
+            .remove_id3v2()
+    } else {
+        MpegFile::read_from(&mut file, ParseOptions::new())
+            .unwrap()
+            .remove_id3v2()
+    };
+    tag.unwrap()
+}
+
+#[test]
+fn an_id3v2_tag_keeps_its_version() {
+    let dir = tempfile::tempdir().unwrap();
+    // A 2.3 chunk, as most taggers write one in a WAV.
+    let wav = copy(&dir, "audio/id3-chunk.wav");
+    assert_eq!(id3v2(&wav).original_version(), Id3v2Version::V3);
+    write(&wav, &[TagEdit::set(TagField::Title, ["Edited"])]);
+    assert_eq!(id3v2(&wav).original_version(), Id3v2Version::V3);
+    assert_eq!(read(&wav).title.as_deref(), Some("Edited"));
+
+    // An MP3 saved as 2.3, and one left at 2.4.
+    let mp3 = copy(&dir, "audio/same-song-320.mp3");
+    let file = lofty::read_from_path(&mp3).unwrap();
+    file.save_to_path(&mp3, WriteOptions::new().use_id3v23(true))
+        .unwrap();
+    let modern = copy(&dir, "audio/same-song-128.mp3");
+    for (path, version) in [(mp3, Id3v2Version::V3), (modern, Id3v2Version::V4)] {
+        assert_eq!(id3v2(&path).original_version(), version);
+        write(&path, &every_field());
+        assert_eq!(id3v2(&path).original_version(), version);
+        let track = read(&path);
+        assert_eq!(track.title.as_deref(), Some("Edited Title"));
+        assert_eq!((track.track_no, track.track_total), (Some(7), Some(9)));
+    }
+}
+
+#[test]
+fn credits_in_step_with_the_artist_follow_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let credit = |path: &Path, artists: &[&str]| {
+        let mut file = lofty::read_from_path(path).unwrap();
+        let tag = file.primary_tag_mut().unwrap();
+        tag.remove_key(ItemKey::TrackArtists);
+        for artist in artists {
+            tag.push(TagItem::new(
+                ItemKey::TrackArtists,
+                ItemValue::Text((*artist).to_owned()),
+            ));
+        }
+        file.save_to_path(path, WriteOptions::default()).unwrap();
+    };
+    // `multi-value.flac` has two ARTIST values; credit the same two.
+    let same = copy(&dir, "audio/multi-value.flac");
+    let artists = read(&same).artists;
+    credit(
+        &same,
+        &artists.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    write(&same, &[TagEdit::set(TagField::Artist, ["Solo"])]);
+    let track = read(&same);
+    assert_eq!(track.artist.as_deref(), Some("Solo"));
+    assert_eq!(track.artists, ["Solo"]);
+
+    // Credits of their own stay.
+    let apart = copy(&dir, "audio/same-song.flac");
+    credit(&apart, &["Fixture Artist", "Guest"]);
+    write(&apart, &[TagEdit::set(TagField::Artist, ["Renamed"])]);
+    let track = read(&apart);
+    assert_eq!(track.artist.as_deref(), Some("Renamed"));
+    assert_eq!(track.artists, ["Fixture Artist", "Guest"]);
+
+    // And can be edited.
+    write(
+        &apart,
+        &[TagEdit::set(TagField::Artists, ["Renamed", "Guest"])],
+    );
+    assert_eq!(read(&apart).artists, ["Renamed", "Guest"]);
+}
+
+#[test]
+fn a_failed_write_leaves_the_file_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song.flac");
+    let bytes = fs::read(&path).unwrap();
+    let edits = [TagEdit::set(TagField::Title, ["Edited"])];
+    let set_mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let listing = || {
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // A read-only file: its copy is read-only too.
+    set_mode(&path, 0o444);
+    let error = TagWriter::new().write(&path, &edits).unwrap_err();
+    assert!(
+        matches!(&error, TagWriteError::Io { path: at, .. } if at == &path),
+        "{error:?}"
+    );
+    set_mode(&path, 0o644);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(listing(), ["same-song.flac"], "no copy left behind");
+
+    // A read-only directory: no copy can be made.
+    set_mode(dir.path(), 0o555);
+    let result = TagWriter::new().write(&path, &edits);
+    set_mode(dir.path(), 0o755);
+    assert!(
+        matches!(result, Err(TagWriteError::Io { .. })),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(listing(), ["same-song.flac"]);
+
+    // Not audio.
+    let text = dir.path().join("notes.flac");
+    fs::write(&text, "not audio").unwrap();
+    let result = TagWriter::new().write(&text, &edits);
+    assert!(
+        matches!(result, Err(TagWriteError::Unsupported { .. })),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&text).unwrap(), b"not audio");
+    assert_eq!(listing(), ["notes.flac", "same-song.flac"]);
+}
+
+#[test]
+fn no_edits_write_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song.flac");
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    write(&path, &[]);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
+}
+
+#[test]
+fn the_copy_keeps_the_files_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song.flac");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    write(&path, &[TagEdit::set(TagField::Title, ["Edited"])]);
+    let mode = fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+}
+
+/// How the writer reads a file: as written, strictly.
+fn as_written() -> ParseOptions {
+    ParseOptions::new()
+        .parsing_mode(ParsingMode::Strict)
+        .implicit_conversions(false)
+}
+
+/// Every item of every tag in a file, one string each: ID3v2 frames and MP4 atoms sorted (their
+/// order means nothing), Vorbis comments in order, other tags whole.
+fn items(path: &Path) -> Vec<String> {
+    let mut file = File::open(path).unwrap();
+    let file_type = Probe::new(BufReader::new(&mut file))
+        .guess_file_type()
+        .unwrap()
+        .file_type();
+    file.rewind().unwrap();
+    let mut reader = BufReader::new(file);
+    let options = as_written();
+    let id3v2 = |tag: Option<&Id3v2Tag>| -> Vec<String> {
+        let mut frames: Vec<String> = tag
+            .into_iter()
+            .flat_map(|tag| tag.iter())
+            .map(|frame| format!("{frame:?}"))
+            .collect();
+        frames.sort();
+        frames.extend(tag.map(|tag| format!("version {:?}", tag.original_version())));
+        frames
+    };
+    let vorbis = |tag: &lofty::ogg::tag::VorbisComments| -> Vec<String> {
+        let mut items = vec![format!("vendor {:?}", tag.vendor())];
+        items.extend(tag.items().map(|item| format!("{item:?}")));
+        items.extend(tag.pictures().iter().map(|picture| format!("{picture:?}")));
+        items
+    };
+    match file_type {
+        Some(FileType::Mpeg) => {
+            let audio = MpegFile::read_from(&mut reader, options).unwrap();
+            let mut items = id3v2(audio.id3v2());
+            items.push(format!("{:?} {:?}", audio.id3v1(), audio.ape()));
+            items
+        }
+        Some(FileType::Wav) => {
+            let audio = WavFile::read_from(&mut reader, options).unwrap();
+            let mut items = id3v2(audio.id3v2());
+            items.push(format!("{:?}", audio.riff_info()));
+            items
+        }
+        Some(FileType::Aiff) => {
+            let audio = AiffFile::read_from(&mut reader, options).unwrap();
+            let mut items = id3v2(audio.id3v2());
+            items.push(format!("{:?}", audio.text_chunks()));
+            items
+        }
+        Some(FileType::Flac) => {
+            let audio = FlacFile::read_from(&mut reader, options).unwrap();
+            let mut items = id3v2(audio.id3v2());
+            items.extend(audio.vorbis_comments().map(vorbis).unwrap_or_default());
+            items.extend(
+                audio
+                    .pictures()
+                    .iter()
+                    .map(|picture| format!("{picture:?}")),
+            );
+            items
+        }
+        Some(FileType::Opus) => vorbis(
+            OpusFile::read_from(&mut reader, options)
+                .unwrap()
+                .vorbis_comments(),
+        ),
+        Some(FileType::Vorbis) => vorbis(
+            VorbisFile::read_from(&mut reader, options)
+                .unwrap()
+                .vorbis_comments(),
+        ),
+        Some(FileType::Mp4) => {
+            let audio = Mp4File::read_from(&mut reader, options).unwrap();
+            let mut atoms: Vec<String> = audio
+                .ilst()
+                .into_iter()
+                .flat_map(IntoIterator::into_iter)
+                .map(|atom| format!("{atom:?}"))
+                .collect();
+            atoms.sort();
+            atoms
+        }
+        other => panic!("{}: {other:?}", path.display()),
+    }
+}
+
+#[test]
+fn an_edit_that_changes_nothing_leaves_every_item_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fixtures: Vec<PathBuf> = fs::read_dir(sap_fixtures::path("audio"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    fixtures.sort();
+    assert!(fixtures.len() > 20);
+    for fixture in fixtures {
+        let name = fixture.file_name().unwrap().to_string_lossy().into_owned();
+        if name == "same-song.wav" {
+            // Its tags are RIFF INFO only, so any edit makes the ID3v2 tag (step 53c).
+            continue;
+        }
+        let path = copy(&dir, &format!("audio/{name}"));
+        let before = items(&path);
+        let track = read(&path);
+        let same = |field, value: Option<&str>| match value {
+            Some(value) => TagEdit::set(field, [value]),
+            None => TagEdit::remove(field),
+        };
+        write(
+            &path,
+            &[
+                same(TagField::Title, track.title.as_deref()),
+                same(TagField::Album, track.album.as_deref()),
+            ],
+        );
+        let after = items(&path);
+        // lofty writes no Vorbis comment block for no comments, so a block that held only the
+        // encoder's name (`no-tags.flac`'s) goes.
+        let vendor_only = before.len() == 1 && before[0].starts_with("vendor ");
+        if !(vendor_only && after.is_empty()) {
+            assert_eq!(after, before, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_vorbis_number_with_its_total_keeps_its_form_until_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    // `TRACKNUMBER=1/3` and `DISCNUMBER=1/1`, as ffmpeg writes them.
+    let path = copy(&dir, "audio/same-song.ogg");
+    let comments = |path: &Path| -> Vec<(String, String)> {
+        let audio = VorbisFile::read_from(&mut File::open(path).unwrap(), as_written()).unwrap();
+        audio
+            .vorbis_comments()
+            .items()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect()
+    };
+    let has = |path: &Path, key: &str, value: &str| {
+        comments(path)
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case(key) && v == value)
+    };
+    assert!(has(&path, "TRACKNUMBER", "1/3"));
+    write(&path, &[TagEdit::set(TagField::Title, ["Edited"])]);
+    assert!(has(&path, "TRACKNUMBER", "1/3"), "{:?}", comments(&path));
+    assert!(has(&path, "title", "Edited"), "the name keeps its spelling");
+
+    write(&path, &[TagEdit::set(TagField::TrackTotal, ["5"])]);
+    let track = read(&path);
+    assert_eq!((track.track_no, track.track_total), (Some(1), Some(5)));
+    write(&path, &[TagEdit::remove(TagField::DiscTotal)]);
+    let track = read(&path);
+    assert_eq!(
+        (track.disc_no, track.disc_total),
+        (Some(1), None),
+        "{:?}",
+        comments(&path)
+    );
+}
+
+#[test]
+fn a_new_genre_replaces_an_mp4_numbered_genre() {
+    use lofty::mp4::{Atom, AtomData, AtomIdent};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song-aac.m4a");
+    // Genre 18 of the ID3 list, Rock, in the old numbered atom, with no `©gen`.
+    let mut audio = Mp4File::read_from(&mut File::open(&path).unwrap(), as_written()).unwrap();
+    let mut ilst = audio.remove_ilst().unwrap();
+    ilst.remove(&AtomIdent::Fourcc(*b"\xa9gen")).for_each(drop);
+    ilst.insert(Atom::new(
+        AtomIdent::Fourcc(*b"gnre"),
+        AtomData::Unknown {
+            code: lofty::mp4::DataType::Reserved,
+            data: vec![0, 18],
+        },
+    ));
+    audio.set_ilst(ilst);
+    audio.save_to_path(&path, WriteOptions::default()).unwrap();
+    assert_eq!(read(&path).genre.as_deref(), Some("Rock"));
+
+    let numbered = |path: &Path| {
+        let audio = Mp4File::read_from(&mut File::open(path).unwrap(), as_written()).unwrap();
+        audio
+            .ilst()
+            .is_some_and(|ilst| ilst.get(&AtomIdent::Fourcc(*b"gnre")).is_some())
+    };
+    assert!(numbered(&path));
+    let removed = dir.path().join("removed.m4a");
+    fs::copy(&path, &removed).unwrap();
+
+    write(&path, &[TagEdit::set(TagField::Genre, ["Jazz"])]);
+    assert_eq!(read(&path).genre.as_deref(), Some("Jazz"));
+    assert!(!numbered(&path));
+    // Removing the genre removes the numbered one too, or it would read as Rock again.
+    write(&removed, &[TagEdit::remove(TagField::Genre)]);
+    assert_eq!(read(&removed).genre, None);
+    assert!(!numbered(&removed));
+}
+
+/// An MP3 with `tag` (an ID3v2 tag's bytes) in front of `no-tags.mp3`'s audio.
+fn mp3_with(dir: &TempDir, name: &str, tag: &[u8]) -> PathBuf {
+    let path = dir.path().join(name);
+    let mut bytes = tag.to_vec();
+    bytes.extend(fs::read(sap_fixtures::path("audio/no-tags.mp3")).unwrap());
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// An ID3v2 header for `version` and a body of `size` bytes (synchsafe).
+fn id3_header(version: u8, size: usize) -> Vec<u8> {
+    let size = u32::try_from(size).unwrap();
+    let mut header = vec![b'I', b'D', b'3', version, 0, 0];
+    header.extend(
+        (0..4)
+            .rev()
+            .map(|shift| u8::try_from((size >> (7 * shift)) & 0x7F).unwrap()),
+    );
+    header
+}
+
+#[test]
+fn an_id3v2_2_tag_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    // `TT2`, a 2.2 title frame: a three-letter id and a three-byte size.
+    let mut frame = b"TT2\x00\x00\x05\x00Old!".to_vec();
+    frame.truncate(11);
+    let mut tag = id3_header(2, frame.len());
+    tag.extend(&frame);
+    let path = mp3_with(&dir, "old.mp3", &tag);
+    let bytes = fs::read(&path).unwrap();
+    let result = TagWriter::new().write(&path, &[TagEdit::set(TagField::Title, ["New"])]);
+    assert!(
+        matches!(result, Err(TagWriteError::Unsupported { .. })),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn a_file_read_only_by_skipping_whats_broken_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    // A 2.4 frame whose id isn't one (`T!T2`) before a good title: lofty skips it unless strict.
+    let mut body = Vec::new();
+    for (id, text) in [
+        (b"T!T2", b"\x03bad".as_slice()),
+        (b"TIT2", b"\x03Good".as_slice()),
+    ] {
+        body.extend(id);
+        body.extend(id3_header(4, text.len())[6..].iter());
+        body.extend([0, 0]);
+        body.extend(text);
+    }
+    let mut tag = id3_header(4, body.len());
+    tag.extend(&body);
+    let path = mp3_with(&dir, "broken.mp3", &tag);
+    assert_eq!(
+        read(&path).title.as_deref(),
+        Some("Good"),
+        "the reader takes what it can"
+    );
+    let bytes = fs::read(&path).unwrap();
+    let result = TagWriter::new().write(&path, &[TagEdit::set(TagField::Title, ["New"])]);
+    assert!(
+        matches!(result, Err(TagWriteError::Parse { .. })),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn a_number_that_isnt_one_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song.flac");
+    let bytes = fs::read(&path).unwrap();
+    let result = TagWriter::new().write(&path, &[TagEdit::set(TagField::TrackNumber, ["A1"])]);
+    assert!(
+        matches!(&result, Err(TagWriteError::NotANumber { field: TagField::TrackNumber, value, .. }) if value == "A1"),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}

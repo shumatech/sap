@@ -25,5 +25,5 @@ pub use db::{DbError, LibraryDb};
 pub use read::ReadConn;
 pub use scanner::{Failed, ScanError, ScanProgress, ScanReport, Scanner};
 pub use service::{LibraryCommand, LibraryEvent, LibraryHandle, LibraryService, SourceSpec};
-pub use tags::{TagError, TagReader};
+pub use tags::{TagError, TagReader, TagWriteError, TagWriter};
 pub use write::{Stored, WriteConn};

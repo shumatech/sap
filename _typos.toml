@@ -17,6 +17,8 @@ seeked = "seeked"
 nd = "nd"
 # The MP4 track box.
 trak = "trak"
+# The MP4 title atom, `©nam`.
+nam = "nam"
 
 [default.extend-identifiers]
 # ID3v2 frame names (TPE1 = track artist, TPE2 = album artist).

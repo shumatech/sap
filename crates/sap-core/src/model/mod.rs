@@ -7,6 +7,7 @@ mod audio;
 mod ids;
 mod replay_gain;
 mod rows;
+mod tag_edit;
 mod track;
 
 pub use audio::{AacProfile, AudioProperties, BitrateMode, Channels, Codec};
@@ -16,4 +17,5 @@ pub use rows::{
     AlbumRow, ArtKey, ArtistRow, FilterEntry, GenericArt, PlaylistEntry, PlaylistInfo,
     PlaylistKind, SourceRow, SourceStatus, TrackRow,
 };
+pub use tag_edit::{TagChange, TagEdit, TagField};
 pub use track::{Locator, MusicBrainzIds, Track};
