@@ -90,7 +90,8 @@ struct Keys {
     title: String,
     year: Option<i32>,
     genre: Option<String>,
-    disc: Option<u32>,
+    /// A missing disc number counted as disc 1.
+    disc: u32,
     track: Option<u32>,
 }
 
@@ -113,7 +114,7 @@ impl Keys {
                 .unwrap_or_else(|| track.display_title().into_owned()),
             year: track.year,
             genre: track.genre.clone(),
-            disc: track.disc_no,
+            disc: track.disc(),
             track: track.track_no,
         }
     }
@@ -148,7 +149,12 @@ impl Keys {
                 descending,
             ),
             Field::Year => present(self.year, other.year, |a, b| a.cmp(&b), descending),
-            Field::Disc => present(self.disc, other.disc, |a, b| a.cmp(&b), descending),
+            Field::Disc => present(
+                Some(self.disc),
+                Some(other.disc),
+                |a, b| a.cmp(&b),
+                descending,
+            ),
             Field::Track => present(self.track, other.track, |a, b| a.cmp(&b), descending),
         }
     }
@@ -297,6 +303,19 @@ mod tests {
                 "Amazing Journey",
                 "Christmas"
             ]
+        );
+    }
+
+    #[test]
+    fn a_missing_disc_number_is_disc_1() {
+        let tommy = [
+            "The Who|Tommy|1969|2|1|Christmas|Rock",
+            "The Who|Tommy|1969||5|Sparks|Rock",
+            "The Who|Tommy|1969|1|3|Amazing Journey|Rock",
+        ];
+        assert_eq!(
+            sorted(&tommy, SortSpec::new(SortKey::Album)),
+            ["Amazing Journey", "Sparks", "Christmas"]
         );
     }
 

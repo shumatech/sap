@@ -555,6 +555,42 @@ fn an_album_has_several_discs_when_a_track_is_past_disc_1_or_says_so() {
 }
 
 #[test]
+fn a_track_without_a_disc_number_sorts_on_disc_1() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let on = |path: &str, title: &str| {
+        track(path)
+            .artist("The Cars")
+            .album("Shake It Up")
+            .title(title)
+    };
+    fixture.add(
+        music,
+        on("/music/c/a.m4a", "Victim of Love").disc(2).number(1),
+    );
+    fixture.add(music, on("/music/c/b.m4a", "I'm Not the One"));
+    fixture.add(music, on("/music/c/c.m4a", "Shake It Up").disc(1).number(2));
+    fixture.add(music, on("/music/c/d.m4a", "Since You're Gone").number(1));
+    let reader = fixture.reader();
+    let titles: Vec<String> = reader
+        .tracks(&TrackSet::AllAlbums(ArtistScope::All), &ALL)
+        .unwrap()
+        .into_iter()
+        .map(|track| track.display_title().into_owned())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Since You're Gone",
+            "Shake It Up",
+            "I'm Not the One",
+            "Victim of Love"
+        ],
+        "after disc 1's numbered tracks, before disc 2"
+    );
+}
+
+#[test]
 fn a_greatest_hits_track_keeps_its_own_year() {
     let mut fixture = LibraryFixture::new();
     let music = fixture.source("Music", "/music");

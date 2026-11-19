@@ -34,6 +34,7 @@ error   = "#d20f39"
 "list.marked"          = { bg = "surface" }
 "list.gutter"          = { fg = "accent" }
 "list.match"           = { fg = "warn", underline = true }
+"list.heading"         = { fg = "accent", bold = true }
 "filter.prompt"        = { fg = "dim" }
 "filter.prompt.focused" = { fg = "accent", bold = true }
 "player.panel"         = { bg = "panel" }

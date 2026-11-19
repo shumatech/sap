@@ -615,6 +615,140 @@ fn the_playing_track_is_marked() {
     assert!(lines.iter().all(|line| !line.contains('▶')), "{lines:#?}");
 }
 
+/// *The Wall* on two discs, and *Animals*, all on disc 1 but for one track with no disc number.
+fn discs() -> World {
+    let mut world = World::new();
+    world.library.add(
+        "Pink Floyd",
+        "The Wall",
+        1979,
+        &[
+            (1, "In the Flesh?", 196),
+            (4, "Mother", 334),
+            (1, "Hey You", 280),
+            (6, "Comfortably Numb", 383),
+        ],
+    );
+    world.library.add(
+        "Pink Floyd",
+        "Animals",
+        1977,
+        &[(1, "Pigs on the Wing 1", 85), (2, "Dogs", 1023)],
+    );
+    for (title, disc) in [
+        ("In the Flesh?", 1),
+        ("Mother", 1),
+        ("Hey You", 2),
+        ("Comfortably Numb", 2),
+        ("Pigs on the Wing 1", 1),
+    ] {
+        world.library.set_disc(title, Some(disc));
+    }
+    world
+}
+
+/// The Tracks pane's lines (the rightmost of the three, at 100 columns), trimmed.
+fn track_lines(view: &mut LibraryView, world: &World) -> Vec<String> {
+    text(view, world, 100, 14)
+        .iter()
+        .skip(2)
+        .map(|line| {
+            line.chars()
+                .skip(60)
+                .collect::<String>()
+                .trim_matches(|c: char| c == '│' || c == '┃' || c.is_whitespace())
+                .to_owned()
+        })
+        .take_while(|line| !line.starts_with('└') && !line.starts_with('┗'))
+        .collect()
+}
+
+#[test]
+fn each_disc_of_an_album_with_more_than_one_has_a_heading() {
+    let world = discs();
+    let mut view = LibraryView::default();
+    view.set_style(LibraryPane::Tracks, EntryStyle::Text);
+    select(&mut view, &world, ("Pink Floyd", Some("The Wall"), None));
+    let lines = track_lines(&mut view, &world);
+    assert_eq!(
+        lines[..6],
+        [
+            "Disc 1",
+            "▸ 1  In the Flesh?",
+            "4  Mother",
+            "Disc 2",
+            "1  Hey You",
+            "6  Comfortably Numb",
+        ],
+        "{lines:#?}"
+    );
+    // The cursor goes from the last track of disc 1 to the first of disc 2.
+    view.focus = LibraryPane::Tracks;
+    act(&mut view, &world, &[Action::Down, Action::Down]);
+    assert_eq!(track(&view), Some("Hey You"));
+    act(&mut view, &world, &[Action::Up]);
+    assert_eq!(track(&view), Some("Mother"));
+
+    // Two lines: the heading still takes one.
+    view.set_style(LibraryPane::Tracks, EntryStyle::Details);
+    act(&mut view, &world, &[Action::Top]);
+    let lines = track_lines(&mut view, &world);
+    assert_eq!(lines[0], "Disc 1", "{lines:#?}");
+    assert!(lines[1].contains("In the Flesh?"), "{lines:#?}");
+    assert!(
+        lines[2].starts_with('▌') && lines[2].contains("3:16"),
+        "{lines:#?}"
+    );
+
+    // One disc, its unnumbered track counted as disc 1: no headings.
+    select(&mut view, &world, ("Pink Floyd", Some("Animals"), None));
+    let lines = track_lines(&mut view, &world);
+    assert!(
+        lines.iter().all(|line| !line.contains("Disc")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn under_all_albums_a_track_says_its_disc_instead() {
+    let world = discs();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", None, None));
+    let lines = text(&mut view, &world, 200, 30);
+    let all = lines.join("\n");
+    let heading = |line: &String| line.split(['│', '┃']).any(|pane| pane.trim() == "Disc 1");
+    assert!(!lines.iter().any(heading), "no headings: {all}");
+    assert!(all.contains("The Wall (1979) · Disc 2 · 4:40"), "{all}");
+    assert!(
+        all.contains("Animals (1977) · 1:25"),
+        "a single disc: {all}"
+    );
+
+    view.set_style(LibraryPane::Tracks, EntryStyle::Text);
+    let all = text(&mut view, &world, 200, 30).join("\n");
+    assert!(all.contains("Hey You · The Wall · Disc 2"), "{all}");
+    assert!(all.contains("Dogs · Animals "), "{all}");
+}
+
+#[test]
+fn quick_find_leaves_the_disc_headings_out() {
+    let world = discs();
+    let mut view = LibraryView::default();
+    view.set_style(LibraryPane::Tracks, EntryStyle::Text);
+    select(&mut view, &world, ("Pink Floyd", Some("The Wall"), None));
+    view.focus = LibraryPane::Tracks;
+    find(&mut view, &world, "o");
+    let lines = track_lines(&mut view, &world);
+    assert!(
+        lines.iter().all(|line| !line.contains("Disc")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.contains("Hey You")),
+        "{lines:#?}"
+    );
+}
+
 #[test]
 fn tracks_without_credited_artists_still_show_under_all_artists() {
     let mut world = World::new();

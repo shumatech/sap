@@ -139,6 +139,8 @@ style_keys! {
     OverlayBorder = "overlay.border",
     /// An overlay's title.
     OverlayTitle = "overlay.title",
+    /// A group's heading in a list: a disc in the Tracks pane.
+    ListHeading = "list.heading",
     /// A group's heading in Settings.
     SettingsGroup = "settings.group",
     /// A setting's value.

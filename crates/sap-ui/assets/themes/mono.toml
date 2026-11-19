@@ -25,6 +25,7 @@ name = "mono"
 "list.marked"          = { bold = true }
 "list.gutter"          = { bold = true }
 "list.match"           = { underline = true }
+"list.heading"         = { bold = true, underline = true }
 "filter.prompt"        = { dim = true }
 "filter.prompt.focused" = { bold = true }
 "player.panel"         = {}

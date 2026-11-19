@@ -431,8 +431,8 @@ struct Fetched {
     alternates: u32,
 }
 
-/// How *All albums* sorts: album year (unknown last), album, disc, track number (unnumbered
-/// last), then title.
+/// How *All albums* sorts: album year (unknown last), album, disc (a missing one is disc 1),
+/// track number (unnumbered last), then title.
 type TrackOrder = (
     (bool, Option<i32>),
     SortKey,
@@ -450,7 +450,7 @@ impl Fetched {
             year_key(self.album_year),
             SortKey::new(self.album_sort.as_deref().unwrap_or(&self.album_title)),
             self.album.0,
-            track.disc_no.unwrap_or(0),
+            track.disc(),
             (track.track_no.is_none(), track.track_no),
             SortKey::new(&track.display_title()),
             track.id,
@@ -473,6 +473,7 @@ impl Fetched {
             year: track.year.or(self.album_year),
             genre: track.genre,
             disc_no: track.disc_no,
+            multi_disc: track.multi_disc,
             track_no: track.track_no,
             duration: track.duration,
             audio: track.audio,

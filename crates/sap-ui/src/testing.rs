@@ -189,6 +189,7 @@ impl FakeLibrary {
                     year: Some(year),
                     genre: None,
                     disc_no: None,
+                    multi_disc: false,
                     track_no: Some(number),
                     duration: Some(Duration::from_secs(seconds)),
                     audio: flac(),
@@ -206,6 +207,33 @@ impl FakeLibrary {
         for track in &mut self.tracks {
             if track.row.title == title {
                 track.row.year = Some(year);
+            }
+        }
+    }
+
+    /// Puts the track called `title` on `disc`, and marks its album's tracks multi-disc when one
+    /// is past disc 1, as the library does.
+    pub(crate) fn set_disc(&mut self, title: &str, disc: Option<u32>) {
+        let Some(album) = self
+            .tracks
+            .iter()
+            .find(|t| t.row.title == title)
+            .map(|t| t.album)
+        else {
+            return;
+        };
+        for track in &mut self.tracks {
+            if track.row.title == title {
+                track.row.disc_no = disc;
+            }
+        }
+        let multi = self
+            .tracks
+            .iter()
+            .any(|track| track.album == album && track.row.disc() > 1);
+        for track in &mut self.tracks {
+            if track.album == album {
+                track.row.multi_disc = multi;
             }
         }
     }
@@ -286,7 +314,7 @@ impl FakeLibrary {
     }
 
     fn set<'a>(&'a self, set: &TrackSet, browse: &'a Browse) -> Vec<&'a FakeTrack> {
-        let order = |track: &&FakeTrack| (track.row.disc_no, track.row.track_no);
+        let order = |track: &&FakeTrack| (track.row.disc(), track.row.track_no);
         match set {
             TrackSet::Album { album, artist } => {
                 let mut tracks: Vec<&FakeTrack> = self

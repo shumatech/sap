@@ -264,6 +264,8 @@ pub(super) struct TrackEntry<'a> {
     pub(super) look: TrackLook,
     /// It's the track being heard.
     pub(super) playing: bool,
+    /// The disc to head it with: it's the first track of a disc of an album with more than one.
+    pub(super) heading: Option<u32>,
 }
 
 impl TrackEntry<'_> {
@@ -298,6 +300,7 @@ impl TrackEntry<'_> {
             None => row.album.clone(),
         });
         let time = row.duration.map(fmt_duration);
+        let disc = (all_albums && row.multi_disc).then(|| format!("Disc {}", row.disc()));
         // Under *All albums*, only when the album's year doesn't already say it.
         let year = row
             .year
@@ -308,6 +311,7 @@ impl TrackEntry<'_> {
         // In the order shown, each with the round it goes in: 0 for never.
         let mut fields = [
             (album, 0),
+            (disc, 0),
             (time, 0),
             (year, 2),
             (genre, 1),
@@ -339,11 +343,32 @@ impl TrackEntry<'_> {
 
 impl ListRow for TrackEntry<'_> {
     fn height(&self) -> u16 {
-        if self.look.two_lines { 2 } else { 1 }
+        u16::from(self.look.two_lines) + 1 + self.heading()
+    }
+
+    fn heading(&self) -> u16 {
+        u16::from(self.heading.is_some())
     }
 
     fn render(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>) {
         let theme = context.theme;
+        let mut area = area;
+        if let Some(disc) = self.heading {
+            let style = theme.style(StyleKey::ListHeading);
+            put(
+                buf,
+                area.x + 1,
+                area.y,
+                area.right(),
+                &format!("Disc {disc}"),
+                style,
+            );
+            area.y += 1;
+            area.height = area.height.saturating_sub(1);
+            if area.height == 0 {
+                return;
+            }
+        }
         let (text, secondary) = if self.playing {
             let playing = theme.style(StyleKey::ListPlaying);
             (playing, playing)
@@ -379,7 +404,12 @@ impl ListRow for TrackEntry<'_> {
             x.saturating_add(look.number + NUMBER_GAP)
         };
         let title = if look.all_albums && !look.two_lines {
-            format!("{} · {}", self.title(), self.row.album).into()
+            let row = self.row;
+            if row.multi_disc {
+                format!("{} · {} · Disc {}", self.title(), row.album, row.disc()).into()
+            } else {
+                format!("{} · {}", self.title(), row.album).into()
+            }
         } else {
             self.title()
         };

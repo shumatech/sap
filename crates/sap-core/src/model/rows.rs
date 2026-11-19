@@ -89,6 +89,8 @@ pub struct TrackRow {
     pub genre: Option<String>,
     /// The disc number.
     pub disc_no: Option<u32>,
+    /// Whether the album has more than one disc ([`Track::multi_disc`](super::Track::multi_disc)).
+    pub multi_disc: bool,
     /// The track number.
     pub track_no: Option<u32>,
     /// The length.
@@ -97,6 +99,14 @@ pub struct TrackRow {
     pub audio: AudioProperties,
     /// How many lower-quality copies are hidden behind it (`+1 copy`).
     pub alternates: u32,
+}
+
+impl TrackRow {
+    /// The disc the track is on, a missing disc number (or 0) counted as disc 1.
+    #[must_use]
+    pub fn disc(&self) -> u32 {
+        self.disc_no.map_or(1, |disc| disc.max(1))
+    }
 }
 
 /// A source's state.

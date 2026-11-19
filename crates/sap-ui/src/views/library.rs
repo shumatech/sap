@@ -1714,15 +1714,23 @@ impl LibraryView {
         let two_lines = self.tracks.style != EntryStyle::Text;
         let track_look = TrackLook::new(tracks, two_lines, all_albums);
         let playing = playing_track(ctx);
+        let find = &self.tracks.find;
+        // One album's discs, each headed; not while quick-find shows its matches in its order.
+        let headed = !all_albums && find.matches().is_none() && tracks.iter().any(|t| t.multi_disc);
+        let mut disc = None;
         let rows: Vec<TrackEntry<'_>> = tracks
             .iter()
-            .map(|row| TrackEntry {
-                row,
-                look: track_look,
-                playing: Some(row.id) == playing,
+            .map(|row| {
+                let first = disc != Some(row.disc());
+                disc = Some(row.disc());
+                TrackEntry {
+                    row,
+                    look: track_look,
+                    playing: Some(row.id) == playing,
+                    heading: (headed && first).then(|| row.disc()),
+                }
             })
             .collect();
-        let find = &self.tracks.find;
         let highlights = |entry: usize| find.highlights(rows[entry].search_text());
         let mut list = RichList::new(&rows, ctx.theme, ctx.icons)
             .focused(self.pane_focused(LibraryPane::Tracks));

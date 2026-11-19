@@ -32,6 +32,7 @@ error  = "red"
 "list.marked"          = { fg = "accent" }
 "list.gutter"          = { fg = "accent" }
 "list.match"           = { fg = "warn", underline = true }
+"list.heading"         = { fg = "accent", bold = true }
 "filter.prompt"        = { dim = true }
 "filter.prompt.focused" = { fg = "accent", bold = true }
 "player.panel"         = {}
