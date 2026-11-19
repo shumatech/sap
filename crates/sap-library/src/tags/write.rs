@@ -432,40 +432,40 @@ const DATES: [ItemKey; 4] = [
     ItemKey::ReleaseDate,
 ];
 
-/// Writes `year` to every date the tag has: one already of that year stays as it is (a full date
-/// keeps its month and day), another becomes just the year. A main tag with no date gets the
-/// recording date. No year removes every date.
+/// Writes `year` to the date this tag's year is read from: the first of [`DATES`] whose first
+/// value has a year, as the reader takes it. The tag's other dates may well be right (a reissue's
+/// original release date beside its recording date), so they stay. A date already of that year
+/// stays as it is (a full date keeps its month and day); otherwise its first value becomes just
+/// the year. A main tag with no date gets the recording date. No year removes every date, or the
+/// reader would take the year from the next one.
 fn set_year<T: NativeTag>(tag: &mut T, year: Option<u32>, which: Tag) {
-    let mut held = false;
-    for key in DATES {
-        let old = tag.values(key);
-        if old.is_empty() {
-            continue;
+    let Some(year) = year else {
+        for key in DATES {
+            if !tag.values(key).is_empty() {
+                tag.replace(key, &[]);
+            }
         }
-        held = true;
-        let new: Vec<String> = match year {
-            None => Vec::new(),
-            Some(year) => old
-                .iter()
-                .map(|value| {
-                    let same = super::normalize::year_of(value)
-                        .is_some_and(|old| u32::try_from(old).ok() == Some(year));
-                    if same {
-                        value.clone()
-                    } else {
-                        year.to_string()
-                    }
-                })
-                .collect(),
-        };
-        if new != old {
-            tag.replace(key, &new);
+        return;
+    };
+    let read = DATES.into_iter().find_map(|key| {
+        let values = tag.values(key);
+        let first = values
+            .iter()
+            .position(|value| super::normalize::clean(value).is_some())?;
+        let old = super::normalize::year_of(&values[first])?;
+        Some((key, values, first, old))
+    });
+    match read {
+        Some((_, _, _, old)) if u32::try_from(old).ok() == Some(year) => {}
+        Some((key, mut values, first, _)) => {
+            values[first] = year.to_string();
+            tag.replace(key, &values);
         }
-    }
-    if let (false, Tag::Main(_), Some(year)) = (held, which, year)
-        && !tag.replace(ItemKey::RecordingDate, &[year.to_string()])
-    {
-        tag.replace(ItemKey::Year, &[year.to_string()]);
+        None if matches!(which, Tag::Main(_)) => {
+            let year = [year.to_string()];
+            let _ = tag.replace(ItemKey::RecordingDate, &year) || tag.replace(ItemKey::Year, &year);
+        }
+        None => {}
     }
 }
 

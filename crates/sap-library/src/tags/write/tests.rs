@@ -732,27 +732,42 @@ fn a_full_date_keeps_its_day_unless_its_year_changes() {
 }
 
 #[test]
-fn every_date_the_file_has_gets_the_year() {
+fn only_the_date_the_year_is_read_from_gets_it() {
     let dir = tempfile::tempdir().unwrap();
+    let dates = |path: &Path| -> [Option<String>; 2] {
+        let file = lofty::read_from_path(path).unwrap();
+        let tag = file.primary_tag().unwrap();
+        [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate]
+            .map(|key| tag.get_string(key).map(str::to_owned))
+    };
     for fixture in [
         "audio/same-song.flac",
         "audio/same-song-320.mp3",
         "audio/same-song-aac.m4a",
     ] {
-        // An original release date before the recording date, which the reader takes first.
+        // An original release date, which the reader takes before the recording date.
         let path = tagged(&dir, fixture, |file| {
             let tag = file.primary_tag_mut().unwrap();
             assert!(tag.insert_text(ItemKey::OriginalReleaseDate, "1970".to_owned()));
         });
+        let [_, recorded] = dates(&path);
+        assert!(recorded.is_some(), "{fixture}");
         assert_eq!(read(&path).year, Some(1970), "{fixture}");
+
         write(&path, &[TagEdit::set(TagField::Year, ["1999"])]);
-        let file = lofty::read_from_path(&path).unwrap();
-        let tag = file.primary_tag().unwrap();
-        for key in [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate] {
-            let value = tag.get_string(key).unwrap_or_default();
-            assert!(value.starts_with("1999"), "{fixture}: {key:?} is {value:?}");
-        }
+        let [original, after] = dates(&path);
+        assert!(
+            original
+                .as_deref()
+                .is_some_and(|date| date.starts_with("1999")),
+            "{fixture}: {original:?}"
+        );
+        assert_eq!(after, recorded, "{fixture}: the recording date stays");
         assert_eq!(read(&path).year, Some(1999), "{fixture}");
+
+        write(&path, &[TagEdit::remove(TagField::Year)]);
+        assert_eq!(dates(&path), [None, None], "{fixture}");
+        assert_eq!(read(&path).year, None, "{fixture}");
     }
 }
 
