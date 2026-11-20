@@ -16,6 +16,10 @@ ignore = [
     # opens its own library database, in the user's data directory. The fix is rusqlite 0.41,
     # which rusqlite_migration (2.6) doesn't support yet.
     { id = "RUSTSEC-2026-0459", reason = "sap opens only its own database; fix needs rusqlite 0.41" },
+    # `humantime` is unmaintained because chrono, which it wraps, is, but has no known
+    # vulnerability. sap uses it (with `humantime-serde`) only for durations in its own config and
+    # session files and the settings editor, and no maintained crate replaces it yet.
+    { id = "RUSTSEC-2026-0542", reason = "unmaintained, no vulnerability; sap's own durations" },
 ]
 
 [licenses]
