@@ -1650,7 +1650,7 @@ dependencies = [
 [[package]]
 name = "lofty"
 version = "0.25.5"
-source = "git+https://github.com/shumatech/lofty-rs?rev=b918b9ae0374c33227453897a737fb81ba7840c1#b918b9ae0374c33227453897a737fb81ba7840c1"
+source = "git+https://github.com/shumatech/lofty-rs?rev=4d697d07c39ce726d156adaf18a8012b5302804b#4d697d07c39ce726d156adaf18a8012b5302804b"
 dependencies = [
  "byteorder",
  "data-encoding",
@@ -1664,7 +1664,7 @@ dependencies = [
 [[package]]
 name = "lofty_attr"
 version = "0.13.0"
-source = "git+https://github.com/shumatech/lofty-rs?rev=b918b9ae0374c33227453897a737fb81ba7840c1#b918b9ae0374c33227453897a737fb81ba7840c1"
+source = "git+https://github.com/shumatech/lofty-rs?rev=4d697d07c39ce726d156adaf18a8012b5302804b#4d697d07c39ce726d156adaf18a8012b5302804b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2045,7 +2045,7 @@ dependencies = [
 [[package]]
 name = "ogg_pager"
 version = "0.8.0"
-source = "git+https://github.com/shumatech/lofty-rs?rev=b918b9ae0374c33227453897a737fb81ba7840c1#b918b9ae0374c33227453897a737fb81ba7840c1"
+source = "git+https://github.com/shumatech/lofty-rs?rev=4d697d07c39ce726d156adaf18a8012b5302804b#4d697d07c39ce726d156adaf18a8012b5302804b"
 dependencies = [
  "byteorder",
 ]
