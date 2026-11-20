@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
 
-use sap_core::model::{GainMode, PlaylistId, PlaylistKind, Track, TrackId};
+use sap_core::model::{GainMode, Locator, PlaylistId, PlaylistKind, Track, TrackId};
 use sap_core::ports::{LibraryError, LibraryRead, PlaylistRead, PreviewLine, SkippedLine};
 use sap_core::queue::{EntryId, QueueOp, SortKey, SortSpec};
 use sap_core::status::PlayerStatus;
@@ -183,6 +183,22 @@ impl IntentExecutor {
     pub fn set_replay_gain(&mut self, mode: GainMode, state: &AppState) {
         self.options.replay_gain = mode;
         self.playback.set_gain_mode(mode, &state.queue);
+    }
+
+    /// The entries the engine has: the current one, and the next.
+    #[must_use]
+    pub fn loaded(&self, state: &AppState) -> Vec<EntryId> {
+        self.playback.loaded(&state.queue)
+    }
+
+    /// Sends `entry`'s gain to the engine again: its ReplayGain tags changed.
+    pub fn refresh_gain(&self, entry: EntryId, state: &AppState) {
+        self.playback.refresh_gain(entry, &state.queue);
+    }
+
+    /// Reads `locators` again, after a track or album command (DESIGN.md §3.6b).
+    pub fn reread(&self, locators: Vec<Locator>) {
+        self.library.send(LibraryCommand::Reread(locators));
     }
 
     /// With or without gapless playback from now on: the track after the current one is

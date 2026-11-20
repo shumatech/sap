@@ -216,6 +216,17 @@ fn describe(event: &LibraryEvent) -> String {
                 .collect();
             format!("wrote {} failed {failed:?}", report.written)
         }
+        LibraryEvent::Reread(report) => {
+            let failed: Vec<String> = report
+                .failed
+                .iter()
+                .map(|failed| {
+                    let name = failed.location.rsplit('/').next().unwrap_or_default();
+                    format!("{name}: {}", failed.error)
+                })
+                .collect();
+            format!("reread {} failed {failed:?}", report.read)
+        }
     }
 }
 

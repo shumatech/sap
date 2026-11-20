@@ -6,6 +6,9 @@
 
 use std::path::PathBuf;
 
+use sap_core::queue::EntryId;
+use sap_library::{Failed, LibraryCommand, RereadReport};
+
 use super::*;
 use crate::app::command_plan::{CommandPlan, Run};
 use crate::commands::{Ended, Failure, Outcome};
@@ -77,4 +80,140 @@ fn failures_go_to_the_error_view_and_a_toast_sums_them_up() {
     assert_eq!(harness.take_effects(), [Effect::CommandsDone]);
     assert_eq!(harness.toast(), Some(("Ran once".to_owned(), false)));
     assert_eq!(harness.app().state().toasts.errors().len(), 2);
+}
+
+#[test]
+fn the_files_run_on_are_read_again_once_the_runs_are_done_failed_or_not() {
+    let mut harness = AppHarness::new();
+    let mut plan = plan();
+    plan.runs.push(Run {
+        directory: PathBuf::from("/music/Rush/CD2"),
+        files: vec![
+            PathBuf::from("/music/Rush/CD2/01 YYZ.flac"),
+            PathBuf::from("/music/Rush/CD2/02 Limelight.flac"),
+        ],
+        env: Vec::new(),
+        label: "~/Rush/CD2 · 2 files".to_owned(),
+    });
+    harness.app_mut().run_commands(plan);
+    assert_eq!(harness.library_commands(), [], "not until they've run");
+    harness.event(AppEvent::CommandsRan(Outcome {
+        planned: 2,
+        ran: 1,
+        failures: vec![Failure {
+            label: "~/Rush/01 Tom Sawyer.flac".to_owned(),
+            ended: Ended::Signal(2),
+        }],
+    }));
+    let file = |path: &str| Locator::File(PathBuf::from(path));
+    assert_eq!(
+        harness.library_commands(),
+        [LibraryCommand::Reread(vec![
+            file("/music/Rush/01 Tom Sawyer.flac"),
+            file("/music/Rush/CD2/01 YYZ.flac"),
+            file("/music/Rush/CD2/02 Limelight.flac"),
+        ])]
+    );
+    harness.event(AppEvent::CommandsRan(Outcome {
+        planned: 1,
+        ran: 1,
+        failures: Vec::new(),
+    }));
+    assert_eq!(harness.library_commands(), [], "once");
+}
+
+#[test]
+fn a_reread_loads_the_artwork_again_and_its_failures_go_to_the_error_view() {
+    let mut harness = AppHarness::new();
+    harness.event(AppEvent::Library(LibraryEvent::Reread(RereadReport {
+        read: 2,
+        failed: Vec::new(),
+    })));
+    assert_eq!(harness.take_effects(), [Effect::RefreshArt]);
+    assert_eq!(harness.toast(), None, "the commands' toast stays");
+
+    harness.event(AppEvent::Library(LibraryEvent::Reread(RereadReport {
+        read: 0,
+        failed: vec![Failed {
+            location: "/music/Rush/01 Tom Sawyer.flac".to_owned(),
+            error: "No such file or directory".to_owned(),
+        }],
+    })));
+    assert_eq!(
+        harness.take_effects(),
+        [],
+        "nothing read, no artwork to load"
+    );
+    assert_eq!(
+        harness.toast(),
+        Some(("Couldn't read 1 file again (press !)".to_owned(), true))
+    );
+    let error = harness.app().state().toasts.errors().next().unwrap();
+    assert!(
+        error
+            .text
+            .starts_with("Couldn't read /music/Rush/01 Tom Sawyer.flac again: No such"),
+        "{}",
+        error.text
+    );
+}
+
+#[test]
+fn new_replaygain_tags_take_effect_on_the_playing_and_next_tracks() {
+    let mut config = Config::default();
+    config.playback.replaygain = config::ReplayGain::Track;
+    let mut harness = AppHarness::with_config(&config);
+    let music = harness.library().source("Music", "/music");
+    let tracks = [
+        library_track("Rush", "Moving Pictures", 1, "Tom Sawyer"),
+        library_track("Rush", "Moving Pictures", 2, "Red Barchetta"),
+        library_track("Rush", "Moving Pictures", 3, "YYZ"),
+    ];
+    for track in &tracks {
+        harness.library().add(music, track.clone());
+    }
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    harness.keys("enter");
+    let current = harness.app().state().queue.current().unwrap();
+    harness.engine(PlayerEvent::Started {
+        entry: current,
+        duration: None,
+    });
+    let entries: Vec<EntryId> = harness
+        .app()
+        .state()
+        .queue
+        .entries()
+        .iter()
+        .map(|entry| entry.id)
+        .collect();
+    let _ = harness.take_commands();
+    let gains = |harness: &AppHarness| -> Vec<(EntryId, f32)> {
+        harness
+            .take_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                PlayerCommand::SetGain { entry, gain } => Some((entry, gain)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // Nothing new: nothing sent.
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    assert_eq!(gains(&harness), []);
+
+    // A command wrote ReplayGain to every track.
+    for (track, db) in tracks.iter().zip([-6.0, -8.0, -3.0]) {
+        let mut tagged = track.clone();
+        tagged.replay_gain.track = Some(db);
+        harness.library().add(music, tagged);
+    }
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    let factor = |db: f32| 10_f32.powf(db / 20.0);
+    assert_eq!(
+        gains(&harness),
+        [(entries[0], factor(-6.0)), (entries[1], factor(-8.0))],
+        "the playing track and the next, not the one after"
+    );
 }

@@ -23,7 +23,7 @@ mod tags;
 mod write;
 
 pub use db::{DbError, LibraryDb};
-pub use edit::{TagsProgress, TagsReport, TrackEdits};
+pub use edit::{RereadReport, TagsProgress, TagsReport, TrackEdits};
 pub use read::ReadConn;
 pub use scanner::{Failed, ScanError, ScanProgress, ScanReport, Scanner};
 pub use service::{LibraryCommand, LibraryEvent, LibraryHandle, LibraryService, SourceSpec};

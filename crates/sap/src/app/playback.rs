@@ -52,14 +52,24 @@ impl PlaybackController {
     /// the engine at once, the current one ramped.
     pub fn set_gain_mode(&mut self, mode: GainMode, queue: &PlayQueue) {
         self.gain_mode = mode;
-        let entries = queue.current().into_iter().chain(self.next);
-        for entry in entries {
-            if let Some(queued) = queue.get(entry) {
-                self.player.send(PlayerCommand::SetGain {
-                    entry,
-                    gain: queued.track.replay_gain.factor(mode),
-                });
-            }
+        for entry in self.loaded(queue) {
+            self.refresh_gain(entry, queue);
+        }
+    }
+
+    /// The entries the engine has: the current one, and the next one sent.
+    #[must_use]
+    pub fn loaded(&self, queue: &PlayQueue) -> Vec<EntryId> {
+        queue.current().into_iter().chain(self.next).collect()
+    }
+
+    /// Sends `entry`'s gain again, the current one's ramped: its ReplayGain tags changed.
+    pub fn refresh_gain(&self, entry: EntryId, queue: &PlayQueue) {
+        if let Some(queued) = queue.get(entry) {
+            self.player.send(PlayerCommand::SetGain {
+                entry,
+                gain: queued.track.replay_gain.factor(self.gain_mode),
+            });
         }
     }
 

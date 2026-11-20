@@ -19,11 +19,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::SystemTime;
 
-use sap_core::model::{PlaylistId, SourceId, SourceRow};
+use sap_core::model::{Locator, PlaylistId, SourceId, SourceRow};
 use sap_core::ports::{CancelToken, LibraryRead as _, SourceError, SourceProvider};
 
 use crate::db::{DbError, LibraryDb, columns};
-use crate::edit::{self, TagsProgress, TagsReport, TrackEdits};
+use crate::edit::{self, RereadReport, TagsProgress, TagsReport, TrackEdits};
 use crate::playlists::playlist_files;
 use crate::read::ReadConn;
 use crate::scanner::{ScanError, ScanMode, ScanProgress, ScanReport, Scanner};
@@ -81,7 +81,11 @@ pub enum LibraryCommand {
     /// jobs queued before it. [`LibraryEvent::TagsProgress`] and [`LibraryEvent::TagsWritten`]
     /// say how it goes.
     WriteTags(Vec<TrackEdits>),
-    /// Cancels the running scan and those queued, but not a tag write. [`LibraryHandle::cancel`]
+    /// Reads these files again, after a track or album command may have changed them (DESIGN.md
+    /// §3.6b), and updates the library as a tag write does, their art to be found again; after
+    /// the jobs queued before it. [`LibraryEvent::Reread`] says how it went.
+    Reread(Vec<Locator>),
+    /// Cancels the running scan and those queued, but not a tag write or a reread. [`LibraryHandle::cancel`]
     /// also stops the running scan at once rather than when the command is reached.
     Cancel,
 }
@@ -166,6 +170,9 @@ pub enum LibraryEvent {
     /// A tag write ended: what was written, and what wasn't and why. A
     /// [`LibraryEvent::Changed`] follows when anything was.
     TagsWritten(TagsReport),
+    /// Files were read again: how many, and which weren't and why. A [`LibraryEvent::Changed`]
+    /// follows when any were.
+    Reread(RereadReport),
     /// The library changed: views query it again.
     Changed,
     /// The playlists found at `from` are listed, after the [`LibraryEvent::Changed`] that lists
@@ -369,8 +376,17 @@ impl Drop for LibraryService {
 enum Job {
     /// Scan a source.
     Scan(SourceId, ScanMode),
-    /// Write tag edits.
-    Tags(Vec<TrackEdits>),
+    /// Write tag edits, or read files again.
+    Tags(TagWork),
+}
+
+/// What a tag job does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TagWork {
+    /// Writes edits.
+    Write(Vec<TrackEdits>),
+    /// Reads files again.
+    Reread(Vec<Locator>),
 }
 
 /// A job in progress.
@@ -501,7 +517,12 @@ impl Worker {
             }
             LibraryCommand::WriteTags(edits) => {
                 if !edits.is_empty() {
-                    self.queue.push_back(Job::Tags(edits));
+                    self.queue.push_back(Job::Tags(TagWork::Write(edits)));
+                }
+            }
+            LibraryCommand::Reread(locators) => {
+                if !locators.is_empty() {
+                    self.queue.push_back(Job::Tags(TagWork::Reread(locators)));
                 }
             }
             LibraryCommand::Cancel => {
@@ -650,12 +671,12 @@ impl Worker {
         match self.queue.pop_front() {
             None => {}
             Some(Job::Scan(source, mode)) => self.start_scan(source, mode),
-            Some(Job::Tags(edits)) => self.start_tags(edits),
+            Some(Job::Tags(work)) => self.start_tags(work),
         }
     }
 
-    /// Starts a tag write on the job thread.
-    fn start_tags(&mut self, edits: Vec<TrackEdits>) {
+    /// Starts a tag write or a reread on the job thread.
+    fn start_tags(&mut self, work: TagWork) {
         let sources = match self.sources() {
             Ok(sources) => sources,
             Err(error) => {
@@ -665,7 +686,7 @@ impl Worker {
         };
         let write = WriteJob {
             path: self.path.clone(),
-            edits,
+            work,
             sources: sources
                 .into_iter()
                 .map(|row| (row.id, (row.kind, row.location)))
@@ -766,10 +787,10 @@ enum AddError {
     Read(String),
 }
 
-/// One tag write, on the job thread with its own connection.
+/// One tag write or reread, on the job thread with its own connection.
 struct WriteJob {
     path: PathBuf,
-    edits: Vec<TrackEdits>,
+    work: TagWork,
     /// Each source's kind and location, for its provider.
     sources: HashMap<SourceId, (String, String)>,
     providers: ProviderFactory,
@@ -778,9 +799,42 @@ struct WriteJob {
 
 impl WriteJob {
     fn run(self, cancel: &CancelToken) {
+        match &self.work {
+            TagWork::Write(edits) => self.write(edits, cancel),
+            TagWork::Reread(locators) => self.reread(locators, cancel),
+        }
+    }
+
+    /// The provider for `source`.
+    fn provider(&self, source: SourceId) -> Option<Box<dyn SourceProvider>> {
+        let (kind, location) = self.sources.get(&source)?;
+        (self.providers)(kind, location)
+    }
+
+    fn reread(&self, locators: &[Locator], cancel: &CancelToken) {
+        let readable = |source: SourceId| self.provider(source);
+        let result = LibraryDb::open(&self.path)
+            .and_then(|mut db| edit::reread(&mut db, locators, &readable, cancel));
+        match result {
+            Ok(report) => {
+                let read = report.read > 0;
+                (self.sink)(LibraryEvent::Reread(report));
+                if read {
+                    (self.sink)(LibraryEvent::Changed);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read the files again");
+                (self.sink)(LibraryEvent::Failed {
+                    error: format!("can't read the files again: {error}"),
+                });
+            }
+        }
+    }
+
+    fn write(&self, edits: &[TrackEdits], cancel: &CancelToken) {
         let writable = |source: SourceId| {
-            let (kind, location) = self.sources.get(&source)?;
-            let provider = (self.providers)(kind, location)?;
+            let provider = self.provider(source)?;
             provider
                 .info()
                 .capabilities
@@ -788,9 +842,8 @@ impl WriteJob {
                 .then_some(provider)
         };
         let mut progress = |progress| (self.sink)(LibraryEvent::TagsProgress(progress));
-        let result = LibraryDb::open(&self.path).and_then(|mut db| {
-            edit::write_tags(&mut db, &self.edits, &writable, cancel, &mut progress)
-        });
+        let result = LibraryDb::open(&self.path)
+            .and_then(|mut db| edit::write_tags(&mut db, edits, &writable, cancel, &mut progress));
         match result {
             Ok(report) => {
                 let written = report.written > 0;

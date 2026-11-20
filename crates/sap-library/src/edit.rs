@@ -63,8 +63,20 @@ pub struct TagsReport {
     pub failed: Vec<Failed>,
 }
 
+/// What reading files again did (DESIGN.md §3.6b).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RereadReport {
+    /// Files read and updated in the library.
+    pub read: usize,
+    /// Files that weren't, and why. The library keeps their rows as they were.
+    pub failed: Vec<Failed>,
+}
+
 /// The provider for a source that can write tags, or `None`.
 pub(crate) type Writable<'a> = &'a dyn Fn(SourceId) -> Option<Box<dyn SourceProvider>>;
+
+/// The provider for a source, or `None` when there isn't one.
+pub(crate) type Readable<'a> = &'a dyn Fn(SourceId) -> Option<Box<dyn SourceProvider>>;
 
 /// How often progress is reported, at most.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -224,20 +236,7 @@ fn write_directory(
             fail(report, &file.locator, chain(&error));
             continue;
         }
-        let locator = Locator::File(path.clone());
-        let read = provider
-            .read(&locator)
-            .map_err(|error| chain(&error))
-            .and_then(|track| {
-                let metadata = fs::metadata(&path).map_err(|error| chain(&error))?;
-                let modified = metadata.modified().map_err(|error| chain(&error))?;
-                let token = ChangeToken {
-                    size: metadata.len(),
-                    modified,
-                };
-                Ok((track, token))
-            });
-        match read {
+        match read_back(&*provider, path) {
             Ok(read) => written.push((file.locator, read)),
             // The file has the edits; a rescan will bring the library up to date.
             Err(error) => fail(report, &file.locator, format!("written, but {error}")),
@@ -256,6 +255,105 @@ fn write_directory(
             );
             for locator in locators {
                 fail(report, &locator, error.clone());
+            }
+        }
+    }
+}
+
+/// The file at `path` read back, with its size and modification time.
+fn read_back(provider: &dyn SourceProvider, path: PathBuf) -> Result<(Track, ChangeToken), String> {
+    let metadata = fs::metadata(&path).map_err(|error| chain(&error))?;
+    let modified = metadata.modified().map_err(|error| chain(&error))?;
+    let token = ChangeToken {
+        size: metadata.len(),
+        modified,
+    };
+    let track = provider
+        .read(&Locator::File(path))
+        .map_err(|error| chain(&error))?;
+    Ok((track, token))
+}
+
+/// Reads the files at `locators` again, after something outside sap may have changed them (a
+/// track or album command, DESIGN.md §3.6b), and rewrites their directories as a tag write does:
+/// the art of their albums and artists is forgotten, to be found again. Stops between
+/// directories when `cancel` fires.
+///
+/// # Errors
+///
+/// SQLite fails while planning. Failures after that are per file, in the report.
+pub(crate) fn reread(
+    db: &mut LibraryDb,
+    locators: &[Locator],
+    readable: Readable<'_>,
+    cancel: &CancelToken,
+) -> Result<RereadReport, DbError> {
+    let mut report = RereadReport::default();
+    let mut plan: BTreeMap<(SourceId, String), Vec<String>> = BTreeMap::new();
+    let write = db.write()?;
+    for locator in locators {
+        let key = locator_key(locator);
+        match write.place_at(&key)? {
+            Some(place) => plan
+                .entry((place.source, place.directory))
+                .or_default()
+                .push(place.locator),
+            None => report.failed.push(Failed {
+                location: key,
+                error: "it isn't in the library".to_owned(),
+            }),
+        }
+    }
+    // Only read: nothing to commit.
+    drop(write);
+    for ((source, directory), locators) in plan {
+        if cancel.is_cancelled() {
+            break;
+        }
+        reread_directory(db, readable, source, &directory, locators, &mut report);
+    }
+    Ok(report)
+}
+
+/// Reads one directory's files again, then rewrites the directory's rows with them.
+fn reread_directory(
+    db: &mut LibraryDb,
+    readable: Readable<'_>,
+    source: SourceId,
+    directory: &str,
+    locators: Vec<String>,
+    report: &mut RereadReport,
+) {
+    let fail = |report: &mut RereadReport, locator: String, error: String| {
+        tracing::warn!(location = %locator, %error, "couldn't read the file again");
+        report.failed.push(Failed {
+            location: locator,
+            error,
+        });
+    };
+    let Some(provider) = readable(source) else {
+        for locator in locators {
+            fail(report, locator, "its source can't be read".to_owned());
+        }
+        return;
+    };
+    let mut read = Vec::new();
+    for locator in locators {
+        match read_back(&*provider, PathBuf::from(&locator)) {
+            Ok(track) => read.push((locator, track)),
+            Err(error) => fail(report, locator, error),
+        }
+    }
+    if read.is_empty() {
+        return;
+    }
+    let count = read.len();
+    match put_written(db, source, directory, read) {
+        Ok(()) => report.read += count,
+        Err((locators, error)) => {
+            let error = format!("the library couldn't be updated: {}", chain(&error));
+            for locator in locators {
+                fail(report, locator, error.clone());
             }
         }
     }

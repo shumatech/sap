@@ -33,14 +33,14 @@ use std::time::Duration;
 use ratatui::Frame;
 use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
-use sap_core::model::{Track, TrackId};
+use sap_core::model::{Locator, ReplayGain, Track, TrackId};
 use sap_core::ports::{Browse, Clock, LibraryRead, TrackSet};
-use sap_core::queue::{PlayQueue, QueueEntry, QueueOp};
+use sap_core::queue::{EntryId, PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_core::text::count_noun;
-use sap_library::TagsReport;
 use sap_library::scanner::ScanError;
 use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
+use sap_library::{RereadReport, TagsReport};
 use sap_ui::component::{Scan, TagWrite, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
 use sap_ui::intent::{Intent, ManagerMode, QueueSort};
@@ -289,6 +289,8 @@ pub struct App {
     home: PathBuf,
     /// The track or album command to run, until the run loop takes it.
     commands: Option<CommandPlan>,
+    /// The files the commands run on, to read again once they're done.
+    reread: Vec<Locator>,
 }
 
 impl App {
@@ -388,6 +390,7 @@ impl App {
             artwork_shown: None,
             devices: None,
             commands: None,
+            reread: Vec::new(),
         };
         app.read_settings();
         app
@@ -634,6 +637,13 @@ impl App {
                 });
             }
             LibraryEvent::TagsWritten(report) => self.tags_written(&report),
+            LibraryEvent::Reread(report) => {
+                self.reread_done(&report);
+                // A command may have fetched a cover or an artist image.
+                if report.read > 0 {
+                    return vec![Effect::RefreshArt];
+                }
+            }
             // Taken before this.
             LibraryEvent::Changed => {}
         }
@@ -645,6 +655,12 @@ impl App {
     /// Runs `plan`: the run loop hands the terminal over and takes it (DESIGN.md §3.6b).
     #[cfg_attr(not(test), expect(dead_code, reason = "run by Ctrl-T from step 55e"))]
     pub(crate) fn run_commands(&mut self, plan: CommandPlan) -> Vec<Effect> {
+        self.reread = plan
+            .runs
+            .iter()
+            .flat_map(|run| &run.files)
+            .map(|file| Locator::File(file.clone()))
+            .collect();
         self.commands = Some(plan);
         vec![Effect::RunCommands]
     }
@@ -654,8 +670,14 @@ impl App {
         self.commands.take()
     }
 
-    /// The commands ran: each failure goes to the error view, and a toast sums them up.
+    /// The commands ran: their files are read again, whether they succeeded or not (one that
+    /// failed may have changed some first); each failure goes to the error view, and a toast
+    /// sums them up.
     fn commands_ran(&mut self, outcome: &Outcome) {
+        let reread = std::mem::take(&mut self.reread);
+        if !reread.is_empty() {
+            self.executor.reread(reread);
+        }
         let summary = outcome.summary();
         let summary = summary.trim_end_matches('.');
         let key = self.errors_key();
@@ -680,6 +702,25 @@ impl App {
             .and_then(|binding| binding.keys.iter().find(|keys| keys.len() == 1))
             .map(|keys| format!(" (press {})", keys[0].label(self.state.ui.keys)))
             .unwrap_or_default()
+    }
+
+    /// The files a command ran on were read again: those that couldn't be go to the error view.
+    fn reread_done(&mut self, report: &RereadReport) {
+        if report.failed.is_empty() {
+            return;
+        }
+        for failure in &report.failed {
+            let path = tilde(Path::new(&failure.location), &self.home);
+            self.state
+                .toasts
+                .log(format!("Couldn't read {path} again: {}", failure.error));
+        }
+        let failed = u64::try_from(report.failed.len()).unwrap_or(u64::MAX);
+        let key = self.errors_key();
+        self.state.toasts.alert(format!(
+            "Couldn't read {} again{key}",
+            count_noun(failed, "file", "files")
+        ));
     }
 
     fn tags_written(&mut self, report: &TagsReport) {
@@ -746,7 +787,24 @@ impl App {
             .into_iter()
             .filter_map(|track| track.id.map(|id| (id, Arc::new(track))))
             .collect();
+        // The engine's entries, with the gains they were sent.
+        let gains: Vec<(EntryId, ReplayGain)> = self
+            .executor
+            .loaded(state)
+            .into_iter()
+            .filter_map(|entry| Some((entry, state.queue.get(entry)?.track.replay_gain)))
+            .collect();
         state.queue.refresh(&tracks);
+        // New ReplayGain tags (a command's) take effect at once.
+        for (entry, gain) in gains {
+            if state
+                .queue
+                .get(entry)
+                .is_some_and(|queued| queued.track.replay_gain != gain)
+            {
+                self.executor.refresh_gain(entry, state);
+            }
+        }
         if let Some(entry) = &mut state.playing
             && let Some(newer) = entry.track.id.and_then(|id| tracks.get(&id))
             && *entry.track != **newer

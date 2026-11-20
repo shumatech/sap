@@ -10,7 +10,10 @@ use sap_core::dedup::normalize;
 use sap_core::model::{ArtistId, TagEdit, TagField, TrackId};
 
 use super::*;
+use crate::art::{ArtResolver, ArtSettings};
 use crate::tags::{TagReader, TagWriter};
+use sap_core::model::{AlbumId, ArtKey, Locator};
+use sap_core::ports::ArtProvider as _;
 
 impl Harness {
     /// Copies `fixture` to `relative` and writes `edits` to it, as another tagger would have.
@@ -94,6 +97,22 @@ impl Harness {
         self.until(|event| {
             let done = written.get() && event == "changed" || event.starts_with("wrote 0");
             written.set(written.get() || event.starts_with("wrote"));
+            done
+        })
+    }
+
+    /// Sends a reread of the files at `relative` and returns the events up to its end and its
+    /// `changed`.
+    fn reread(&self, relative: &[&str]) -> Vec<String> {
+        let locators = relative
+            .iter()
+            .map(|relative| Locator::File(self.path(relative)))
+            .collect();
+        self.send(LibraryCommand::Reread(locators));
+        let read = std::cell::Cell::new(false);
+        self.until(|event| {
+            let done = read.get() && event == "changed" || event.starts_with("reread 0");
+            read.set(read.get() || event.starts_with("reread"));
             done
         })
     }
@@ -387,4 +406,123 @@ fn a_tag_write_waits_for_the_scan_before_it_and_isnt_cancelled() {
         "{events:?}"
     );
     assert_eq!(events.last().map(String::as_str), Some("wrote 1 failed []"));
+}
+
+#[test]
+fn a_file_changed_outside_sap_is_read_again() {
+    let harness = Harness::new();
+    album(&harness);
+    harness.scanned();
+    let token = |harness: &Harness| -> (i64, i64) {
+        harness
+            .db()
+            .query_row(
+                "SELECT size, mtime FROM tracks WHERE title = 'One' OR title = 'Uno'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    // Another tagger. A time of its own shows the row takes the file's.
+    let path = harness.path("Band/Album/1.flac");
+    TagWriter::new()
+        .write(&path, &[set(TagField::Title, "Uno")])
+        .unwrap();
+    let modified = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(
+        harness.rows().contains(&"One / Album / Band".to_owned()),
+        "not yet"
+    );
+    let events = harness.reread(&["Band/Album/1.flac"]);
+    assert_eq!(events, ["reread 1 failed []", "changed"]);
+    assert_eq!(harness.rows(), ["Two / Album / Band", "Uno / Album / Band"]);
+    let size = i64::try_from(fs::metadata(&path).unwrap().len()).unwrap();
+    assert_eq!(
+        token(&harness),
+        (size, 1_000_000_000_000_000_000),
+        "the file's size and time, in nanoseconds"
+    );
+}
+
+#[test]
+fn art_added_beside_an_album_or_above_it_is_found_after_a_reread() {
+    let harness = Harness::new();
+    album(&harness);
+    harness.scanned();
+    let cache = tempfile::tempdir().unwrap();
+    let resolver = ArtResolver::open(&harness.db, cache.path(), ArtSettings::default()).unwrap();
+    let album_id: AlbumId = harness
+        .db()
+        .query_row("SELECT id FROM albums", [], |row| row.get(0).map(AlbumId))
+        .unwrap();
+    let band = ArtKey::Artist(harness.artist("Band").unwrap());
+    let album = ArtKey::Album(album_id);
+    // The files' embedded art, and no artist image.
+    let embedded = resolver.load(&album).unwrap();
+    assert!(embedded.is_some());
+    assert_eq!(resolver.load(&band).unwrap(), None);
+    // A command fetches a cover and an artist image: what was found stays until the reread.
+    harness.copy("images/wide.jpg", "Band/Album/cover.jpg");
+    harness.copy("images/tall.png", "Band/artist.png");
+    assert_eq!(resolver.load(&album).unwrap(), embedded, "remembered");
+    assert_eq!(resolver.load(&band).unwrap(), None, "remembered");
+    assert_eq!(
+        harness.reread(&["Band/Album/2.flac"]),
+        ["reread 1 failed []", "changed"]
+    );
+    let cover = resolver.load(&album).unwrap();
+    assert!(cover.is_some() && cover != embedded, "the cover file");
+    assert!(resolver.load(&band).unwrap().is_some(), "the artist image");
+}
+
+#[test]
+fn a_file_thats_gone_fails_and_the_others_are_read() {
+    let harness = Harness::new();
+    album(&harness);
+    harness.scanned();
+    fs::remove_file(harness.path("Band/Album/1.flac")).unwrap();
+    let events = harness.reread(&[
+        "Band/Album/1.flac",
+        "Band/Album/2.flac",
+        "Band/Elsewhere.flac",
+    ]);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(
+        events[0].starts_with(
+            "reread 1 failed [\"Elsewhere.flac: it isn't in the library\", \"1.flac: "
+        ),
+        "{events:?}"
+    );
+    assert_eq!(events[1], "changed");
+    assert_eq!(harness.count("tracks"), 2, "the row stays until a rescan");
+}
+
+#[test]
+fn a_reread_waits_for_the_scan_before_it_and_isnt_cancelled() {
+    let harness = Harness::new();
+    album(&harness);
+    harness.scanned();
+    harness.send(LibraryCommand::Rescan {
+        source: None,
+        mode: ScanMode::Full,
+    });
+    harness.send(LibraryCommand::Reread(vec![Locator::File(
+        harness.path("Band/Album/1.flac"),
+    )]));
+    harness.send(LibraryCommand::Cancel);
+    let events = harness.until(|event| event.starts_with("reread"));
+    assert!(
+        events.iter().any(|event| event.starts_with("finished 1")),
+        "{events:?}"
+    );
+    assert_eq!(
+        events.last().map(String::as_str),
+        Some("reread 1 failed []")
+    );
 }

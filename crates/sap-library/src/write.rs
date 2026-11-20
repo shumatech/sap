@@ -566,6 +566,29 @@ impl WriteConn<'_> {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Where the track at `locator` (as stored) is, if the library has it.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub(crate) fn place_at(&self, locator: &str) -> Result<Option<Place>, DbError> {
+        Ok(self
+            .tx
+            .prepare_cached(
+                "SELECT id, source_id, directory, locator FROM tracks WHERE locator = ?1 \
+                 ORDER BY id LIMIT 1",
+            )?
+            .query_row([locator], |row| {
+                Ok(Place {
+                    track: TrackId(row.get(0)?),
+                    source: SourceId(row.get(1)?),
+                    directory: row.get(2)?,
+                    locator: row.get(3)?,
+                })
+            })
+            .optional()?)
+    }
+
     /// Deletes tracks, with their credits.
     ///
     /// # Errors
