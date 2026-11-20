@@ -52,6 +52,8 @@ pub(crate) enum Choices {
     Duration,
     /// The output devices: `default`, then the backend's.
     Devices,
+    /// Any text, typed.
+    Text,
 }
 
 /// The output devices there are, for Settings to list.
@@ -124,6 +126,8 @@ pub(crate) struct Spec {
     pub sample: fn(&Config, &Live) -> Sample,
     /// How it changes here; `None` until it can be applied.
     pub edit: Option<Edit>,
+    /// A line the footer adds under the description, and the prompt shows under the field.
+    pub hint: Option<&'static str>,
 }
 
 const APPEARANCE: &str = "Appearance";
@@ -149,6 +153,7 @@ const fn spec(
         value,
         sample: |_, _| Sample::None,
         edit: None,
+        hint: None,
     }
 }
 
@@ -394,6 +399,32 @@ pub(crate) const SETTINGS: &[Spec] = &[
         ON_OFF,
         |c, v| set_on(&mut c.library.prefer_embedded_art, v),
     ),
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::Text,
+            set: |c, v| set_text(&mut c.library.track_command, v),
+        }),
+        hint: Some(
+            "e.g. rsgain custom -s i \"$path\" · $path $filename $dirname $title $artist $album \
+             $albumartist $year \"$@\"",
+        ),
+        ..spec("library.track_command", LIBRARY, "Track command", |c| {
+            c.library.track_command.clone()
+        })
+    },
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::Text,
+            set: |c, v| set_text(&mut c.library.album_command, v),
+        }),
+        hint: Some(
+            "e.g. rsgain custom -a -s i \"$@\" · $dirname $album $albumartist $year, \"$@\" the \
+             folder's files",
+        ),
+        ..spec("library.album_command", LIBRARY, "Album command", |c| {
+            c.library.album_command.clone()
+        })
+    },
     edit(
         spec("playlists.paths", PLAYLISTS, "Saved paths", |c| {
             text(&c.playlists.paths)
@@ -563,11 +594,9 @@ impl SettingsEditor {
     /// `spec`'s values for the chooser: a choice's (a user theme saying where it's from); none
     /// for an on/off or a setting that doesn't change here.
     fn row_choices(&self, spec: &Spec) -> Vec<Choice> {
-        let Some(edit) = spec
-            .edit
-            .as_ref()
-            .filter(|edit| !edit.toggle() && !matches!(edit.choices, Choices::Duration))
-        else {
+        let Some(edit) = spec.edit.as_ref().filter(|edit| {
+            !edit.toggle() && !matches!(edit.choices, Choices::Duration | Choices::Text)
+        }) else {
             return Vec::new();
         };
         if matches!(edit.choices, Choices::Devices) {
@@ -599,6 +628,7 @@ impl SettingsEditor {
                 .into_iter()
                 .map(|choice| choice.value)
                 .collect(),
+            Choices::Text => Vec::new(),
         }
     }
 
@@ -629,10 +659,15 @@ impl SettingsEditor {
                             choices: Choices::Duration,
                             ..
                         }) => SettingKind::Duration,
+                        Some(Edit {
+                            choices: Choices::Text,
+                            ..
+                        }) => SettingKind::Text,
                         Some(_) => SettingKind::Choice,
                     },
                     note: self.note(spec.key),
                     choices: self.row_choices(spec),
+                    hint: spec.hint,
                     unsaved: value != (spec.value)(&self.loaded),
                     value,
                 }
@@ -1078,6 +1113,12 @@ fn set_duration(field: &mut Duration, text: &str) -> bool {
         }
         Err(_) => false,
     }
+}
+
+/// Sets `field` to `text`, without the spaces around it.
+fn set_text(field: &mut String, text: &str) -> bool {
+    text.trim().clone_into(field);
+    true
 }
 
 fn set_on(field: &mut bool, text: &str) -> bool {

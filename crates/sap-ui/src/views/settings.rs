@@ -104,6 +104,8 @@ pub enum SettingKind {
     Choice,
     /// A duration: `→` and `←` step along a ladder, `⏎` types one.
     Duration,
+    /// Any text (a command): `⏎` types it, and `→` and `←` do nothing.
+    Text,
     /// Not changed here (yet).
     Fixed,
 }
@@ -144,6 +146,9 @@ pub struct SettingRow {
     pub note: Option<String>,
     /// Its values, for the chooser (`⏎` on a choice); none for the rest.
     pub choices: Vec<Choice>,
+    /// A line the footer adds under the description, and the prompt shows under the field (the
+    /// variables a command gets).
+    pub hint: Option<&'static str>,
 }
 
 /// The Settings view.
@@ -155,8 +160,8 @@ pub struct SettingsView {
     find: QuickFind,
     /// The chooser, while it's open.
     chooser: Option<Chooser>,
-    /// The prompt for a duration, and the setting's key, while it's open.
-    prompt: Option<(&'static str, PromptDialog)>,
+    /// The prompt for a duration or a text, and the setting's key and kind, while it's open.
+    prompt: Option<(&'static str, SettingKind, PromptDialog)>,
 }
 
 impl SettingsView {
@@ -172,10 +177,10 @@ impl SettingsView {
         }
     }
 
-    /// A key while the duration prompt is open: `⏎` takes a duration the config file would
-    /// (`1m 30s`) and closes, or says why it can't.
+    /// A key while the prompt is open: `⏎` takes a text as it is, or a duration the config file
+    /// would (`1m 30s`), and closes, or says why it can't.
     fn handle_prompt(&mut self, action: Action) -> Handled {
-        let Some((key, prompt)) = &mut self.prompt else {
+        let Some((key, kind, prompt)) = &mut self.prompt else {
             return Handled::Ignored;
         };
         match prompt.handle(action) {
@@ -183,6 +188,11 @@ impl SettingsView {
             Answer::No => {
                 self.prompt = None;
                 Handled::Consumed
+            }
+            Answer::Yes(text) if *kind == SettingKind::Text => {
+                let key = *key;
+                self.prompt = None;
+                Handled::Intent(Intent::Setting(SettingEdit::Set(key, text)))
             }
             Answer::Yes(text) => match humantime::parse_duration(text.trim()) {
                 Ok(duration) => {
@@ -238,6 +248,9 @@ impl SettingsView {
             .filter(|setting| setting.kind != SettingKind::Fixed)?;
         let key = setting.key;
         Some(Intent::Setting(match action {
+            Action::NextValue | Action::PreviousValue if setting.kind == SettingKind::Text => {
+                return None;
+            }
             Action::NextValue => SettingEdit::Next(key),
             Action::PreviousValue => SettingEdit::Previous(key),
             Action::Activate if setting.kind == SettingKind::Toggle => SettingEdit::Next(key),
@@ -262,8 +275,8 @@ impl SettingsView {
         Handled::Consumed
     }
 
-    /// The footer under the list: a rule, what the cursor's setting does, and its key, default
-    /// and when it applies (that last row left out when `narrow`).
+    /// The footer under the list: a rule, what the cursor's setting does, its hint if it has one,
+    /// and its key, default and when it applies (all but the first left out when `narrow`).
     fn render_footer(&self, frame: &mut Frame<'_>, area: Rect, narrow: bool, ctx: &ViewCtx<'_>) {
         let theme = ctx.theme;
         let buf = frame.buffer_mut();
@@ -295,7 +308,20 @@ impl SettingsView {
             height: 1,
         };
         put(buf, text, &setting.description, theme.style(StyleKey::Text));
-        if !narrow && area.height > 2 {
+        let mut details_y = rule + 2;
+        if let Some(hint) = setting.hint.filter(|_| !narrow && area.height > 3) {
+            put(
+                buf,
+                Rect {
+                    y: details_y,
+                    ..text
+                },
+                hint,
+                theme.style(StyleKey::SettingsSample),
+            );
+            details_y += 1;
+        }
+        if !narrow && area.bottom() > details_y {
             let details = format!(
                 "{} · default \"{}\" · {}",
                 setting.key,
@@ -305,7 +331,7 @@ impl SettingsView {
             put(
                 buf,
                 Rect {
-                    y: rule + 2,
+                    y: details_y,
                     ..text
                 },
                 &details,
@@ -325,8 +351,10 @@ fn rows<'a>(ctx: &'a ViewCtx<'a>, narrowed: bool, cursor: Option<usize>) -> Vec<
         .map(|setting| text_width(setting.label))
         .max()
         .unwrap_or(0);
+    // A text (a command) is cut to fit instead of pushing every sample over.
     let value_width = settings
         .iter()
+        .filter(|setting| setting.kind != SettingKind::Text)
         .map(|setting| text_width(&setting.value))
         .max()
         .unwrap_or(0);
@@ -366,6 +394,49 @@ impl Row<'_> {
     /// Where the sample starts, from the row's left: after the value and its ` ›`.
     const fn sample_x(&self) -> u16 {
         1 + self.label_width + GAP + self.value_width + 2 + GAP
+    }
+
+    /// The value on `area`, between `‹ ›` under the cursor unless the arrows don't change it, its
+    /// quick-find matches (counted from `skip`, after the label) lit; a dim `none` for an empty
+    /// text.
+    fn render_value(&self, area: Rect, buf: &mut Buffer, context: &RowContext<'_>, skip: u32) {
+        let theme = context.theme;
+        let setting = self.setting;
+        if area.is_empty() {
+            return;
+        }
+        if setting.kind == SettingKind::Text && setting.value.is_empty() {
+            put(buf, area, "none", theme.style(StyleKey::TextDim));
+            return;
+        }
+        let style = theme.style(StyleKey::SettingsValue);
+        let arrows =
+            self.selected && !matches!(setting.kind, SettingKind::Fixed | SettingKind::Text);
+        if arrows && area.x >= 2 {
+            let (left, right) = context.icons.value_arrows;
+            buf.set_string(area.x - 2, area.y, left, style);
+            let after = area.x + text_width(&setting.value) + 1;
+            if after < area.right() {
+                buf.set_string(after, area.y, right, style);
+            }
+        }
+        let len = u32::try_from(setting.value.graphemes(true).count()).unwrap_or(u32::MAX);
+        let highlights: Vec<u32> = context
+            .highlights
+            .iter()
+            .filter_map(|&at| at.checked_sub(skip))
+            .filter(|&at| at < len)
+            .collect();
+        put_found(
+            buf,
+            area.x,
+            area.y,
+            area.right(),
+            &setting.value,
+            style,
+            &highlights,
+            theme.style(StyleKey::ListMatch),
+        );
     }
 
     fn render_sample(&self, area: Rect, buf: &mut Buffer) {
@@ -422,7 +493,6 @@ impl ListRow for Row<'_> {
         }
         let setting = self.setting;
         let label_len = u32::try_from(setting.label.graphemes(true).count()).unwrap_or(u32::MAX);
-        let value_len = u32::try_from(setting.value.graphemes(true).count()).unwrap_or(u32::MAX);
         let matched = theme.style(StyleKey::ListMatch);
         let label_x = line.x + 1;
         let value_x = label_x + self.label_width + GAP;
@@ -433,7 +503,8 @@ impl ListRow for Row<'_> {
         } else {
             (setting.applies != Applies::Now).then_some(context.icons.scanning)
         };
-        let content_right = if marker.is_some() {
+        // A text keeps the marker's room either way, so it doesn't move when it's changed.
+        let content_right = if marker.is_some() || setting.kind == SettingKind::Text {
             right.saturating_sub(3)
         } else {
             right
@@ -454,36 +525,14 @@ impl ListRow for Row<'_> {
             &label_highlights,
             matched,
         );
-        let value_highlights: Vec<u32> = context
-            .highlights
-            .iter()
-            .filter_map(|&at| at.checked_sub(label_len + 1))
-            .filter(|&at| at < value_len)
-            .collect();
-        let arrows = self.selected && setting.kind != SettingKind::Fixed;
-        if arrows && value_x >= 2 && value_x < content_right {
-            let (left, right_arrow) = context.icons.value_arrows;
-            let style = theme.style(StyleKey::SettingsValue);
-            buf.set_string(value_x - 2, line.y, left, style);
-            let after = value_x + text_width(&setting.value) + 1;
-            if after < content_right {
-                buf.set_string(after, line.y, right_arrow, style);
-            }
-        }
-        if value_x < content_right {
-            put_found(
-                buf,
-                value_x,
-                line.y,
-                content_right,
-                &setting.value,
-                theme.style(StyleKey::SettingsValue),
-                &value_highlights,
-                matched,
-            );
-        }
+        let value = Rect {
+            x: value_x,
+            width: content_right.saturating_sub(value_x),
+            ..line
+        };
+        self.render_value(value, buf, context, label_len + 1);
         let sample_x = line.x + self.sample_x();
-        if line.width >= NARROW && sample_x < content_right {
+        if line.width >= NARROW && sample_x < content_right && setting.kind != SettingKind::Text {
             self.render_sample(
                 Rect {
                     x: sample_x,
@@ -521,7 +570,7 @@ fn put(buf: &mut Buffer, area: Rect, text: &str, style: Style) {
 
 impl Component for SettingsView {
     fn context(&self) -> KeyContext {
-        if let Some((_, prompt)) = &self.prompt {
+        if let Some((_, _, prompt)) = &self.prompt {
             prompt.context()
         } else if self.chooser.is_some() {
             KeyContext::SettingsChooser
@@ -561,7 +610,18 @@ impl Component for SettingsView {
                         "Like 5s, 1m or 1m 30s",
                         "set",
                     );
-                    self.prompt = Some((setting.key, prompt));
+                    self.prompt = Some((setting.key, setting.kind, prompt));
+                    return Handled::Consumed;
+                }
+                SettingKind::Text => {
+                    let prompt = PromptDialog::new(
+                        setting.label,
+                        "Command",
+                        setting.value.clone(),
+                        setting.hint.unwrap_or_default(),
+                        "set",
+                    );
+                    self.prompt = Some((setting.key, setting.kind, prompt));
                     return Handled::Consumed;
                 }
                 SettingKind::Toggle | SettingKind::Fixed => {}
@@ -605,7 +665,7 @@ impl Component for SettingsView {
     }
 
     fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) -> Handled {
-        if let Some((_, prompt)) = &mut self.prompt {
+        if let Some((_, _, prompt)) = &mut self.prompt {
             prompt.key(chord);
             return Handled::Consumed;
         }
@@ -666,7 +726,14 @@ impl Component for SettingsView {
             return;
         }
         let narrow = inner.width < NARROW;
-        let footer_rows = if narrow { 2 } else { 3 };
+        let hint = self
+            .selected(ctx)
+            .is_some_and(|setting| setting.hint.is_some());
+        let footer_rows = match (narrow, hint) {
+            (true, _) => 2,
+            (false, false) => 3,
+            (false, true) => 4,
+        };
         let footer = inner.height >= LIST_MIN_ROWS + footer_rows;
         let list_area = Rect {
             height: if footer {
@@ -695,7 +762,7 @@ impl Component for SettingsView {
         if let Some(chooser) = &mut self.chooser {
             chooser.render(frame, area, ctx);
         }
-        if let Some((_, prompt)) = &self.prompt {
+        if let Some((_, _, prompt)) = &self.prompt {
             prompt.render(frame, area, ctx);
         }
     }

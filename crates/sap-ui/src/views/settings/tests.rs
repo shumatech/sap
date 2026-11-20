@@ -37,6 +37,7 @@ fn setting(
         unsaved: false,
         note: None,
         choices: Vec::new(),
+        hint: None,
     }
 }
 
@@ -440,4 +441,77 @@ fn enter_on_a_duration_types_one_and_says_why_one_is_refused() {
     view.handle(Action::Activate, &world.ctx());
     assert_eq!(view.handle(Action::Back, &world.ctx()), Handled::Consumed);
     assert_eq!(view.context(), KeyContext::Settings, "Esc closes it");
+}
+
+/// The Library group with a track command after the last setting, `value` its command.
+fn with_command(value: &str) -> World {
+    let mut world = world();
+    world.settings.push(SettingRow {
+        kind: SettingKind::Text,
+        hint: Some("e.g. tag \"$path\" · $path $dirname"),
+        default: String::new(),
+        ..setting(
+            "library.track_command",
+            "Library",
+            "Track command",
+            value,
+            Applies::Now,
+            Sample::None,
+        )
+    });
+    world
+}
+
+#[test]
+fn a_text_shows_none_or_is_cut_to_fit_and_its_hint_is_in_the_footer() {
+    let mut out = String::new();
+    let mut view = view();
+    act(&mut view, &with_command(""), &[Action::Bottom]);
+    let _ = writeln!(out, "no command: none, and the hint above the details");
+    out.push_str(&draw(&mut view, &with_command(""), 70, 16));
+    let long =
+        "rsgain custom --album --tagmode=i --clip-mode=p --true-peak \"$@\" && notify-send done";
+    let _ = writeln!(
+        out,
+        "a long command, cut; the samples don't move over for it"
+    );
+    out.push_str(&draw(&mut view, &with_command(long), 70, 16));
+    let _ = writeln!(out, "below 60 columns: the description only");
+    out.push_str(&draw(&mut view, &with_command(long), 50, 12));
+    insta::assert_snapshot!(out);
+}
+
+#[test]
+fn enter_on_a_text_types_it_and_the_arrows_do_nothing() {
+    let world = with_command("tag \"$path\"");
+    let mut view = view();
+    act(&mut view, &world, &[Action::Bottom]);
+    for action in [Action::NextValue, Action::PreviousValue] {
+        assert_eq!(view.handle(action, &world.ctx()), Handled::Consumed);
+    }
+    assert_eq!(
+        view.handle(Action::ResetSetting, &world.ctx()),
+        Handled::Intent(Intent::Setting(SettingEdit::Reset("library.track_command"))),
+        "r empties it"
+    );
+    assert_eq!(
+        view.handle(Action::Activate, &world.ctx()),
+        Handled::Consumed
+    );
+    assert_eq!(view.context(), KeyContext::Prompt);
+    let shown = draw(&mut view, &world, 80, 18);
+    assert!(
+        shown.contains("Command ▏tag \"$path\"") && shown.contains("e.g. tag \"$path\" · $path"),
+        "holding the command, the hint under it: {shown}"
+    );
+    typed(&mut view, &world, " && true");
+    assert_eq!(
+        view.handle(Action::Submit, &world.ctx()),
+        Handled::Intent(Intent::Setting(SettingEdit::Set(
+            "library.track_command",
+            "tag \"$path\" && true".to_owned()
+        ))),
+        "taken as typed"
+    );
+    assert_eq!(view.context(), KeyContext::Settings);
 }

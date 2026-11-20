@@ -154,6 +154,10 @@ pub struct Library {
     pub prefer_embedded_art: bool,
     /// The most disk space the artwork thumbnails take; the least recently used go first.
     pub art_cache_size: ByteSize,
+    /// What `Ctrl-T` runs on each track of a tag dialog, with `sh -c`; empty for none.
+    pub track_command: String,
+    /// What `Ctrl-T` runs once per directory of an album, with `sh -c`; empty for none.
+    pub album_command: String,
 }
 
 impl Default for Library {
@@ -169,6 +173,8 @@ impl Default for Library {
             artist_images: strings(&["artist"]),
             prefer_embedded_art: false,
             art_cache_size: ByteSize(200_000_000),
+            track_command: String::new(),
+            album_command: String::new(),
         }
     }
 }

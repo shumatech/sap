@@ -1,0 +1,108 @@
+---
+source: crates/sap-ui/src/views/settings/tests.rs
+expression: out
+---
+no command: none, and the hint above the details
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  Progress bars        dots       ━━━━━━━━━━━━········              ┃│
+│┃ Player                                                             ┃│
+│┃  Layout               last       compact now                       ┃│
+│┃ Inline player                                                      ┃│
+│┃  Start in             last                                       ↻ ┃│
+│┃  Help bar             on                                           ┃│
+│┃ Library                                                            ┃│
+│┃  ⏎ in the Library     replace                                      ┃│
+│┃  Prefer embedded art  off                                        ↻ ┃│
+│┃▌ Track command        none                                         ┃│
+│┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
+│┃ What Track command does, as the config file says.                  ┃│
+│┃ e.g. tag "$path" · $path $dirname                                  ┃│
+│┃ library.track_command · default "" · applies now                   ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 9/9 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.......................aaaa.......aaaaaaaaaaaacccccccc..............a│
+│a.bbbbbb.............................................................a│
+│a.......................aaaa.......ccccccccccc.......................a│
+│a.bbbbbbbbbbbbb......................................................a│
+│a.......................aaaa.......................................c.a│
+│a.......................aa...........................................a│
+│a.bbbbbbb............................................................a│
+│a.......................aaaaaaa......................................a│
+│a.......................aaa........................................c.a│
+│aaddddddddddddddddddddddeeeeddddddddddddddddddddddddddddddddddddddddda│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a....................................................................a│
+│a.ccccccccccccccccccccccccccccccccc..................................a│
+│a.cccccccccccccccccccccccccccccccccccccccccccccccc...................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Black, bg Cyan
+e: fg Black, bg Cyan, dim
+a long command, cut; the samples don't move over for it
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  Progress bars        dots       ━━━━━━━━━━━━········              ┃│
+│┃ Player                                                             ┃│
+│┃  Layout               last       compact now                       ┃│
+│┃ Inline player                                                      ┃│
+│┃  Start in             last                                       ↻ ┃│
+│┃  Help bar             on                                           ┃│
+│┃ Library                                                            ┃│
+│┃  ⏎ in the Library     replace                                      ┃│
+│┃  Prefer embedded art  off                                        ↻ ┃│
+│┃▌ Track command        rsgain custom --album --tagmode=i --clip-…   ┃│
+│┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
+│┃ What Track command does, as the config file says.                  ┃│
+│┃ e.g. tag "$path" · $path $dirname                                  ┃│
+│┃ library.track_command · default "" · applies now                   ┃│
+│┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 9/9 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.......................aaaa.......aaaaaaaaaaaacccccccc..............a│
+│a.bbbbbb.............................................................a│
+│a.......................aaaa.......ccccccccccc.......................a│
+│a.bbbbbbbbbbbbb......................................................a│
+│a.......................aaaa.......................................c.a│
+│a.......................aa...........................................a│
+│a.bbbbbbb............................................................a│
+│a.......................aaaaaaa......................................a│
+│a.......................aaa........................................c.a│
+│aaddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddda│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a....................................................................a│
+│a.ccccccccccccccccccccccccccccccccc..................................a│
+│a.cccccccccccccccccccccccccccccccccccccccccccccccc...................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Black, bg Cyan
+below 60 columns: the description only
+│┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃ Inline player                                  ┃│
+│┃  Start in             last                   ↻ ┃│
+│┃  Help bar             on                       ┃│
+│┃ Library                                        ┃│
+│┃  ⏎ in the Library     replace                  ┃│
+│┃  Prefer embedded art  off                    ↻ ┃│
+│┃▌ Track command        rsgain custom --album…   ┃│
+│┃                                                ┃│
+│┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
+│┃ What Track command does, as the config file s… ┃│
+│┗━━━━━━━━━━━━━━ 9/9 · ~/.config/sap/config.toml ━┛│
+│abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.bbbbbbbbbbbbb..................................a│
+│a.......................aaaa...................c.a│
+│a.......................aa.......................a│
+│a.bbbbbbb........................................a│
+│a.......................aaaaaaa..................a│
+│a.......................aaa....................c.a│
+│aaddddddddddddddddddddddddddddddddddddddddddddddda│
+│a................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a................................................a│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+a: fg Cyan
+b: fg Cyan, bold
+c: dim
+d: fg Black, bg Cyan

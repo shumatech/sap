@@ -55,7 +55,9 @@ fn values_are_shown_as_the_file_spells_them() {
     assert_eq!(value("player.layout"), ("last", "last"));
     assert_eq!(value("library.enter"), ("replace", "replace"));
     assert_eq!(value("playback.device"), ("default", "default"));
-    assert_eq!(rows.len(), 25);
+    assert_eq!(value("library.track_command"), ("", ""));
+    assert_eq!(value("library.album_command"), ("", ""));
+    assert_eq!(rows.len(), 27);
 }
 
 #[test]
@@ -217,6 +219,61 @@ fn durations_step_along_the_ladder_from_between_two_and_stop_at_the_ends() {
     edited(&mut editor, SettingEdit::Undo);
     assert_eq!(value(&editor), "1m 30s");
     assert_eq!(row(&editor, key).choices, Vec::new(), "no chooser");
+}
+
+#[test]
+fn a_command_is_typed_held_written_and_emptied() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.toml");
+    fs::write(&file, DEFAULT_FILE).unwrap();
+    let mut editor = SettingsEditor::new(Config::default(), Look::default());
+    let key = "library.album_command";
+    let shown = row(&editor, key);
+    assert_eq!(shown.kind, SettingKind::Text);
+    assert!(shown.choices.is_empty(), "no chooser");
+    assert!(
+        shown
+            .hint
+            .is_some_and(|hint| hint.contains("\"$@\"") && hint.contains("$albumartist")),
+        "the hint has the variables: {:?}",
+        shown.hint
+    );
+    assert!(
+        row(&editor, "library.track_command")
+            .hint
+            .is_some_and(|hint| hint.contains("\"$path\"") && hint.contains("$filename"))
+    );
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Next(key)),
+        None,
+        "→ does nothing"
+    );
+
+    let command = r#"rsgain custom -a -s i "$@" && echo 'done'"#;
+    assert_eq!(
+        edited(&mut editor, SettingEdit::Set(key, format!("  {command} "))),
+        Some(key)
+    );
+    assert_eq!(editor.config().library.album_command, command, "trimmed");
+    assert!(row(&editor, key).unsaved);
+    let changes = editor.changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].0, key);
+    assert_eq!(changes[0].1.as_str(), Some(command), "written as a string");
+    save_changes(&file, &changes).unwrap();
+    editor.written();
+    let loaded = Config::load(&file, false).unwrap().config;
+    assert_eq!(loaded.library.album_command, command, "read back as typed");
+    assert_eq!(loaded.library.track_command, "");
+
+    assert_eq!(edited(&mut editor, SettingEdit::Reset(key)), Some(key));
+    assert_eq!(editor.config().library.album_command, "", "r empties it");
+    edited(&mut editor, SettingEdit::Undo);
+    assert_eq!(
+        editor.config().library.album_command,
+        command,
+        "u brings it back"
+    );
 }
 
 fn device(id: &str, name: &str, is_default: bool) -> DeviceInfo {
