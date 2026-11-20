@@ -17,14 +17,21 @@
 //!
 //! lofty's FLAC writer puts the comment block and the pictures after the file's other metadata
 //! blocks, keeping theirs in order, and writes no comment block when no comments are left.
+//!
+//! The tag is written where it was when it fits, with only its changed bytes, so editing a file
+//! on a network mount doesn't send all of it there and back (DESIGN.md §4.11). One that doesn't
+//! fit is written to a copy beside the file, built from the file's bytes around the tag, and the
+//! copy is renamed over the file. The formats lofty rewrites whole (Ogg, WAV, AIFF, and an MP3
+//! with an APE tag) are always written through a copy.
 
+use std::error::Error as _;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Seek as _};
+use std::io::{self, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use lofty::aac::AacFile;
 use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
-use lofty::error::{FileEncodingError, FileParseError};
+use lofty::error::{FileEncodingError, FileParseError, WouldShiftError};
 use lofty::file::{AudioFile, FileType};
 use lofty::flac::FlacFile;
 use lofty::id3::v2::Id3v2Version;
@@ -34,14 +41,15 @@ use lofty::mp4::Mp4File;
 use lofty::mpeg::MpegFile;
 use lofty::ogg::{OpusFile, VorbisFile};
 use lofty::probe::Probe;
-use lofty::tag::ItemKey;
+use lofty::tag::{ItemKey, TagType};
 use sap_core::model::{TagChange, TagEdit, TagField};
 
 use self::native::{NativeTag, Numbers, Pair};
 
 mod native;
 
-/// Why a file's tags couldn't be written. The file is as it was.
+/// Why a file's tags couldn't be written. The file is as it was, unless writing its tag in place
+/// failed partway.
 #[derive(Debug, thiserror::Error)]
 pub enum TagWriteError {
     /// The file, or its copy beside it, couldn't be read or written.
@@ -94,8 +102,9 @@ pub enum TagWriteError {
     },
 }
 
-/// Writes [`TagEdit`]s to audio files, through a copy beside the file renamed over it, so a
-/// failure leaves the file as it was and a track that's playing keeps playing.
+/// Writes [`TagEdit`]s to audio files: in place when the tag fits, otherwise through a copy
+/// beside the file renamed over it. Either way the audio isn't touched, so a track that's playing
+/// keeps playing.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TagWriter;
 
@@ -112,18 +121,40 @@ impl TagWriter {
     /// # Errors
     ///
     /// The file can't be read, parsed or written, isn't a format sap writes, or its tag has no
-    /// place for a field. The file is left as it was, and the copy is removed.
+    /// place for a field. The file is left as it was (unless the write in place failed partway),
+    /// and the copy is removed.
     pub fn write(&self, path: &Path, edits: &[TagEdit]) -> Result<(), TagWriteError> {
         if edits.is_empty() {
             return Ok(());
         }
+        let io_error = io_error(path);
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(io_error)?;
+        let length = file.metadata().map_err(io_error)?.len();
+        let edited = edit_file(path, &mut file, edits)?;
+        let options = edited.options.preferred_padding(padding(length));
         let copy = copy_path(path);
-        let result = write_copy(path, &copy, edits);
+        let result = if edited.in_place {
+            write_in_place(path, &mut file, &copy, &*edited.audio, options)
+        } else {
+            drop(file);
+            write_copy(path, &copy, &*edited.audio, options)
+        };
         if result.is_err() {
             let _ = fs::remove_file(&copy);
         }
         result
     }
+}
+
+/// The padding a tag gets when it's rewritten: 1 KiB plus 0.1% of the file, as Mutagen (Picard's
+/// tagging library) does, so the next edits fit where it is without wasting much. A tag that fits
+/// keeps the padding it has, however much that is.
+fn padding(length: u64) -> u32 {
+    u32::try_from(1024 + length / 1000).unwrap_or(u32::MAX)
 }
 
 /// Where the copy goes: beside the file, hidden (`.<name>.sap-tmp`), so the rename that replaces
@@ -135,9 +166,84 @@ fn copy_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.sap-tmp"))
 }
 
-/// Copies `path` (with its permissions) to `copy`, writes the edits to the copy, syncs it and
-/// renames it over `path`.
-fn write_copy(path: &Path, copy: &Path, edits: &[TagEdit]) -> Result<(), TagWriteError> {
+/// Saves `audio` to `file` (`path`, open) without moving anything after its tags. A tag that
+/// doesn't fit is spliced into a copy of the file, `copy`, which the save is finished on and which
+/// replaces `path`.
+fn write_in_place(
+    path: &Path,
+    file: &mut File,
+    copy: &Path,
+    audio: &dyn Save,
+    options: WriteOptions,
+) -> Result<(), TagWriteError> {
+    let io_error = io_error(path);
+    let encode_error = |source| TagWriteError::Encode {
+        path: path.to_owned(),
+        source,
+    };
+    file.rewind().map_err(io_error)?;
+    let mut refusing = options;
+    // Not synced: unlike a copy about to replace the file, nothing depends on it reaching the
+    // disk first, and on a network mount the sync is another round trip.
+    let error = match audio.save(file, refusing.shift_data(false)) {
+        Ok(()) => return Ok(()),
+        Err(error) => error,
+    };
+    let Some(shift) = would_shift(&error) else {
+        return Err(encode_error(error));
+    };
+    let mut spliced = splice_copy(file, copy, shift).map_err(io_error)?;
+    // The tags saved before the one that didn't fit are in the copy as they are in the file, and
+    // the one that didn't is now spliced in: saving again writes only those after it. Any of
+    // those that doesn't fit either is moved into place in the copy.
+    spliced.rewind().map_err(io_error)?;
+    audio.save(&mut spliced, options).map_err(encode_error)?;
+    replace(path, copy, spliced)
+}
+
+/// The refused write in `error`, if that's why it failed.
+fn would_shift(error: &FileEncodingError) -> Option<&WouldShiftError> {
+    let mut source = error.source();
+    while let Some(error) = source {
+        if let Some(shift) = error.downcast_ref::<WouldShiftError>() {
+            return Some(shift);
+        }
+        source = error.source();
+    }
+    None
+}
+
+/// `file` with `shift`'s splice made, written to `copy` with `file`'s permissions. The bytes
+/// around the splice are copied as the kernel can (`copy_file_range`, on the server for a
+/// filesystem that supports it), not read in and written out.
+fn splice_copy(file: &mut File, copy: &Path, shift: &WouldShiftError) -> io::Result<File> {
+    let range = shift.range();
+    let mut spliced = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(copy)?;
+    file.rewind()?;
+    let before = io::copy(&mut (&*file).take(range.start), &mut spliced)?;
+    if before != range.start {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    spliced.write_all(shift.replacement())?;
+    file.seek(SeekFrom::Start(range.end))?;
+    io::copy(file, &mut spliced)?;
+    spliced.set_permissions(file.metadata()?.permissions())?;
+    Ok(spliced)
+}
+
+/// Copies `path` (with its permissions) to `copy`, saves `audio` to the copy and renames it over
+/// `path`: for the formats lofty rewrites whole.
+fn write_copy(
+    path: &Path,
+    copy: &Path,
+    audio: &dyn Save,
+    options: WriteOptions,
+) -> Result<(), TagWriteError> {
     let io_error = io_error(path);
     fs::copy(path, copy).map_err(io_error)?;
     let mut file = OpenOptions::new()
@@ -145,7 +251,18 @@ fn write_copy(path: &Path, copy: &Path, edits: &[TagEdit]) -> Result<(), TagWrit
         .write(true)
         .open(copy)
         .map_err(io_error)?;
-    edit_file(path, &mut file, edits)?;
+    audio
+        .save(&mut file, options)
+        .map_err(|source| TagWriteError::Encode {
+            path: path.to_owned(),
+            source,
+        })?;
+    replace(path, copy, file)
+}
+
+/// Syncs `file`, open on `copy`, and renames it over `path`.
+fn replace(path: &Path, copy: &Path, file: File) -> Result<(), TagWriteError> {
+    let io_error = io_error(path);
     file.sync_all().map_err(io_error)?;
     drop(file);
     fs::rename(copy, path).map_err(io_error)?;
@@ -166,8 +283,17 @@ fn io_error(path: &Path) -> impl Fn(io::Error) -> TagWriteError + Copy + '_ {
     }
 }
 
-/// Reads `file` (a copy of `path`) as its own format, edits its main tag and saves it in place.
-fn edit_file(path: &Path, file: &mut File, edits: &[TagEdit]) -> Result<(), TagWriteError> {
+/// A file read and edited, ready to save.
+struct Edited {
+    audio: Box<dyn Save>,
+    /// How its tags are written.
+    options: WriteOptions,
+    /// Whether lofty writes its tags where they are (rather than rewriting the whole file).
+    in_place: bool,
+}
+
+/// Reads `file` (`path`) as its own format and edits its main tag.
+fn edit_file(path: &Path, file: &mut File, edits: &[TagEdit]) -> Result<Edited, TagWriteError> {
     let io_error = io_error(path);
     let parse_error = |source| TagWriteError::Parse {
         path: path.to_owned(),
@@ -262,24 +388,34 @@ fn edit_file(path: &Path, file: &mut File, edits: &[TagEdit]) -> Result<(), TagW
             });
         }
     };
-    drop(reader);
-    file.rewind().map_err(io_error)?;
-    audio
-        .save(file, write_options)
-        .map_err(|source| TagWriteError::Encode {
-            path: path.to_owned(),
-            source,
-        })
+    // lofty writes an APE tag by rewriting the file.
+    let in_place = match file_type {
+        Some(FileType::Flac | FileType::Mp4 | FileType::Aac) => true,
+        Some(FileType::Mpeg) => !audio.contains(TagType::Ape),
+        _ => false,
+    };
+    Ok(Edited {
+        audio,
+        options: write_options,
+        in_place,
+    })
 }
 
 /// Saving any of the formats, behind one type.
 trait Save {
     fn save(&self, file: &mut File, options: WriteOptions) -> Result<(), FileEncodingError>;
+
+    /// Whether it has a tag of `tag_type`.
+    fn contains(&self, tag_type: TagType) -> bool;
 }
 
 impl<T: AudioFile> Save for T {
     fn save(&self, file: &mut File, options: WriteOptions) -> Result<(), FileEncodingError> {
         self.save_to(file, options)
+    }
+
+    fn contains(&self, tag_type: TagType) -> bool {
+        self.contains_tag_type(tag_type)
     }
 }
 

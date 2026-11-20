@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::borrow::Cow;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
 use lofty::file::TaggedFileExt as _;
 use lofty::id3::v1::GENRES;
@@ -339,16 +339,21 @@ fn a_failed_write_leaves_the_file_as_it_was() {
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert_eq!(listing(), ["same-song.flac"], "no copy left behind");
 
-    // A read-only directory: no copy can be made.
+    // A read-only directory: a tag that doesn't fit can't be written, since no copy can be made.
+    // One that fits can.
     set_mode(dir.path(), 0o555);
-    let result = TagWriter::new().write(&path, &edits);
+    let too_big = [TagEdit::set(TagField::Title, ["x".repeat(10_000)])];
+    let result = TagWriter::new().write(&path, &too_big);
+    let fits = TagWriter::new().write(&path, &edits);
     set_mode(dir.path(), 0o755);
     assert!(
-        matches!(result, Err(TagWriteError::Io { .. })),
+        matches!(&result, Err(TagWriteError::Io { path: at, .. }) if at == &path),
         "{result:?}"
     );
-    assert_eq!(fs::read(&path).unwrap(), bytes);
+    fits.unwrap();
+    assert_eq!(read(&path).title.as_deref(), Some("Edited"));
     assert_eq!(listing(), ["same-song.flac"]);
+    fs::write(&path, &bytes).unwrap();
 
     // Not audio.
     let text = dir.path().join("notes.flac");
@@ -377,7 +382,13 @@ fn the_copy_keeps_the_files_permissions() {
     let dir = tempfile::tempdir().unwrap();
     let path = copy(&dir, "audio/same-song.flac");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-    write(&path, &[TagEdit::set(TagField::Title, ["Edited"])]);
+    // Too big for its padding, so it's written through a copy.
+    let ino = fs::metadata(&path).unwrap().ino();
+    write(
+        &path,
+        &[TagEdit::set(TagField::Title, ["x".repeat(10_000)])],
+    );
+    assert_ne!(fs::metadata(&path).unwrap().ino(), ino);
     let mode = fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o640);
 }
@@ -923,6 +934,7 @@ fn an_ape_tag_beside_id3v2_gets_the_fields_it_holds() {
     audio.set_ape(ape);
     audio.save_to_path(&path, WriteOptions::default()).unwrap();
 
+    let ino = fs::metadata(&path).unwrap().ino();
     write(
         &path,
         &[
@@ -931,6 +943,11 @@ fn an_ape_tag_beside_id3v2_gets_the_fields_it_holds() {
             TagEdit::set(TagField::Album, ["New Album"]),
         ],
     );
+    assert_ne!(
+        fs::metadata(&path).unwrap().ino(),
+        ino,
+        "lofty rewrites the file for an APE tag, so it's written through a copy"
+    );
     let audio = MpegFile::read_from(&mut File::open(&path).unwrap(), as_written()).unwrap();
     let ape = audio.ape().unwrap();
     let text = |key| ape.get(key).and_then(|item| item.value().text());
@@ -938,3 +955,5 @@ fn an_ape_tag_beside_id3v2_gets_the_fields_it_holds() {
     assert_eq!(text("Track"), Some("1/5"), "APE keeps both in one item");
     assert_eq!(text("Album"), None);
 }
+
+mod in_place;
