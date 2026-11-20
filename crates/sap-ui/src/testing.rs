@@ -500,6 +500,11 @@ impl LibraryRead for FakeLibrary {
         })
     }
 
+    /// The fake has no copies: just the tracks.
+    fn with_copies(&self, tracks: &[TrackId]) -> Result<Vec<Track>, LibraryError> {
+        self.tracks(&TrackSet::Tracks(tracks.to_vec()), &Browse::default())
+    }
+
     /// Every track under the artist or crediting it names it, unless it's one of `made_up`.
     fn artist_usage(&self, artist: ArtistId) -> Result<ArtistUsage, LibraryError> {
         self.read()?;

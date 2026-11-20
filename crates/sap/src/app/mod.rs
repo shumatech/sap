@@ -8,6 +8,11 @@
 //! through the screen to an intent, which the [`IntentExecutor`] carries out. What the terminal
 //! has to do comes back as [`Effect`]s for the run loop, so the app runs headless in tests.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "run by Ctrl-T from steps 55c and 55e")
+)]
+mod command_plan;
 mod executor;
 mod library;
 mod playback;

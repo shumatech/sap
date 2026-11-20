@@ -189,6 +189,15 @@ pub trait LibraryRead {
     /// The library can't be read.
     fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError>;
 
+    /// `tracks` and every other copy of each (DESIGN.md §3.10), each once, as an edit reaches
+    /// them: what a track or album command runs on (§3.6b). Tracks the library doesn't have
+    /// are left out.
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn with_copies(&self, tracks: &[TrackId]) -> Result<Vec<Track>, LibraryError>;
+
     /// What renaming `artist` would change: the tracks naming it in a tag, and whether their
     /// sources can write tags. Nothing for an artist the library doesn't have.
     ///

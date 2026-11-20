@@ -332,6 +332,24 @@ impl ReadConn {
         })
     }
 
+    /// `tracks` and every other copy of each, in id order.
+    fn copies(&self, tracks: &[TrackId]) -> Result<Vec<Track>, DbError> {
+        let ids: Vec<TrackId> = self
+            .conn
+            .prepare_cached(
+                "SELECT id FROM tracks WHERE id IN (SELECT value FROM json_each(?1)) \
+                 OR copy_group IN (SELECT copy_group FROM tracks \
+                   WHERE id IN (SELECT value FROM json_each(?1)) AND copy_group IS NOT NULL) \
+                 ORDER BY id",
+            )?
+            .query_map([crate::write::id_list(tracks)], |row| {
+                row.get(0).map(TrackId)
+            })?
+            .collect::<Result<_, _>>()?;
+        let fetched = self.fetch(&TrackSet::Tracks(ids), &Browse::default())?;
+        Ok(fetched.into_iter().map(|fetched| fetched.track).collect())
+    }
+
     /// Whether every one of `tracks`' sources can write tags; `false` for none.
     fn writable(&self, tracks: &[TrackId]) -> Result<bool, DbError> {
         let ids = crate::write::id_list(tracks);
@@ -491,6 +509,10 @@ impl LibraryRead for ReadConn {
 
     fn edit_reach(&self, tracks: &[TrackId]) -> Result<EditReach, LibraryError> {
         self.reach(tracks).map_err(LibraryError::new)
+    }
+
+    fn with_copies(&self, tracks: &[TrackId]) -> Result<Vec<Track>, LibraryError> {
+        self.copies(tracks).map_err(LibraryError::new)
     }
 
     fn artist_usage(&self, artist: ArtistId) -> Result<ArtistUsage, LibraryError> {

@@ -864,6 +864,48 @@ fn edit_reach_counts_copies_and_asks_the_sources() {
 }
 
 #[test]
+fn with_copies_adds_each_tracks_other_copies_once() {
+    let library = Library::new();
+    library
+        .fixture
+        .db()
+        .conn()
+        .execute(
+            "UPDATE tracks SET copy_group = 7 WHERE id IN (?1, ?2)",
+            [library.wish.0, library.wish_mp3.0],
+        )
+        .unwrap();
+    let paths = |tracks: &[TrackId]| {
+        let mut paths: Vec<String> = library
+            .reader
+            .with_copies(tracks)
+            .unwrap()
+            .iter()
+            .map(|track| track.locator.to_string())
+            .collect();
+        paths.sort();
+        paths
+    };
+    assert_eq!(paths(&[library.dogs]).len(), 1, "no copies");
+    let both = ["/music/pf/wywh/4.flac", "/nas/pf/wywh/4.mp3"];
+    assert_eq!(paths(&[library.wish]), both, "with its copy");
+    assert_eq!(paths(&[library.wish_mp3]), both, "from the copy");
+    assert_eq!(paths(&[library.wish, library.wish_mp3]), both, "each once");
+    assert_eq!(
+        paths(&[library.shine_on, library.wish]),
+        ["/music/pf/wywh/1.flac", both[0], both[1]]
+    );
+    assert!(paths(&[TrackId(9999)]).is_empty(), "not there");
+    let tracks = library.reader.with_copies(&[library.wish]).unwrap();
+    assert!(
+        tracks
+            .iter()
+            .all(|track| track.title.as_deref() == Some("Wish You Were Here")),
+        "the full tracks"
+    );
+}
+
+#[test]
 fn artist_usage_counts_whole_values_and_artist_named_folds_names() {
     let mut fixture = LibraryFixture::new();
     let music = fixture.source("Music", "/music");
