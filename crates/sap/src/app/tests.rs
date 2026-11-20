@@ -19,6 +19,7 @@ use super::*;
 use crate::config::{self, Binding, Config};
 use crate::harness::AppHarness;
 
+mod commands;
 mod library;
 mod media;
 mod playlists;

@@ -7,6 +7,7 @@
 pub mod app;
 pub mod bootstrap;
 pub mod cli;
+pub mod commands;
 pub mod config;
 #[cfg(test)]
 mod harness;

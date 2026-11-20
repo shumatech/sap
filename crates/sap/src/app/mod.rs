@@ -12,7 +12,7 @@
     not(test),
     expect(dead_code, reason = "run by Ctrl-T from steps 55c and 55e")
 )]
-mod command_plan;
+pub(crate) mod command_plan;
 mod executor;
 mod library;
 mod playback;
@@ -47,8 +47,10 @@ use sap_ui::intent::{Intent, ManagerMode, QueueSort};
 use sap_ui::keymap::{Action, KeyChord, KeyContext, Keymap};
 use sap_ui::mouse::Mouse;
 
+use self::command_plan::CommandPlan;
 pub use self::settings_editor::DeviceList;
 use self::settings_editor::{Look, SettingsEditor};
+use crate::commands::Outcome;
 use crate::config;
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
 use sap_ui::screen::Screen;
@@ -85,6 +87,9 @@ pub enum AppEvent {
     ArtReady,
     /// `SIGTERM` or `SIGHUP`: quit, saving what's to be saved.
     Terminate,
+    /// A track or album command's runs are done, and the key after them pressed (DESIGN.md
+    /// §3.6b).
+    CommandsRan(Outcome),
 }
 
 /// The terminal size the app assumes until it's told: the classic 80 × 24.
@@ -170,6 +175,11 @@ pub enum Effect {
     Mouse(bool),
     /// The desktop's media controls started, or stopped (`ui.media_controls`).
     MediaControls(bool),
+    /// Hand the terminal over to the track or album command the app holds
+    /// ([`App::take_commands`]), playing on meanwhile (DESIGN.md §3.6b).
+    RunCommands,
+    /// The commands are done: take the terminal back and draw everything.
+    CommandsDone,
     /// Quit.
     Quit,
 }
@@ -277,6 +287,8 @@ pub struct App {
     devices: Option<Box<dyn DeviceList>>,
     /// The home directory, which messages show as `~`.
     home: PathBuf,
+    /// The track or album command to run, until the run loop takes it.
+    commands: Option<CommandPlan>,
 }
 
 impl App {
@@ -375,6 +387,7 @@ impl App {
             config_label,
             artwork_shown: None,
             devices: None,
+            commands: None,
         };
         app.read_settings();
         app
@@ -508,6 +521,10 @@ impl App {
                 self.state.quit = true;
                 vec![Effect::Quit]
             }
+            AppEvent::CommandsRan(outcome) => {
+                self.commands_ran(&outcome);
+                vec![Effect::CommandsDone]
+            }
         };
         for (mode, command) in std::mem::take(&mut self.state.view_commands) {
             self.screen.command(mode, command);
@@ -625,6 +642,46 @@ impl App {
 
     /// Tag edits were written: a toast says how many files, each failure goes to the error view,
     /// and the Library is told, so its highlight follows the edited track (DESIGN.md §3.6a).
+    /// Runs `plan`: the run loop hands the terminal over and takes it (DESIGN.md §3.6b).
+    #[cfg_attr(not(test), expect(dead_code, reason = "run by Ctrl-T from step 55e"))]
+    pub(crate) fn run_commands(&mut self, plan: CommandPlan) -> Vec<Effect> {
+        self.commands = Some(plan);
+        vec![Effect::RunCommands]
+    }
+
+    /// The track or album command to run, for the run loop.
+    pub(crate) const fn take_commands(&mut self) -> Option<CommandPlan> {
+        self.commands.take()
+    }
+
+    /// The commands ran: each failure goes to the error view, and a toast sums them up.
+    fn commands_ran(&mut self, outcome: &Outcome) {
+        let summary = outcome.summary();
+        let summary = summary.trim_end_matches('.');
+        let key = self.errors_key();
+        let toasts = &mut self.state.toasts;
+        if outcome.failures.is_empty() {
+            toasts.info(summary);
+            return;
+        }
+        for failure in &outcome.failures {
+            toasts.log(format!(
+                "The command failed on {}: {}",
+                failure.label, failure.ended
+            ));
+        }
+        toasts.alert(format!("{summary}{key}"));
+    }
+
+    /// ` (press !)`: the key that shows the error view, for a toast that sums errors up.
+    fn errors_key(&self) -> String {
+        self.keymap
+            .binding(KeyContext::Global, Action::ShowErrors)
+            .and_then(|binding| binding.keys.iter().find(|keys| keys.len() == 1))
+            .map(|keys| format!(" (press {})", keys[0].label(self.state.ui.keys)))
+            .unwrap_or_default()
+    }
+
     fn tags_written(&mut self, report: &TagsReport) {
         self.state.tag_write = None;
         let failed = report.failed.len();
@@ -641,12 +698,8 @@ impl App {
                     failure.error
                 ));
             }
-            let key = self
-                .keymap
-                .binding(KeyContext::Global, Action::ShowErrors)
-                .and_then(|binding| binding.keys.iter().find(|keys| keys.len() == 1))
-                .map(|keys| format!(" (press {})", keys[0].label(self.state.ui.keys)))
-                .unwrap_or_default();
+            let key = self.errors_key();
+            let toasts = &mut self.state.toasts;
             toasts.alert(if report.written == 0 {
                 format!("Couldn't write {}{key}", files(failed))
             } else {

@@ -9,9 +9,11 @@
 //! the terminal for the cursor position (placing an inline viewport) and while suspended. The loop wakes on each whole second of the playing
 //! track's position to move the position bar.
 
+use std::collections::VecDeque;
 use std::io::{self, IsTerminal as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
@@ -37,6 +39,7 @@ use crate::app::{
 };
 use crate::bootstrap::Startup;
 use crate::cli::Cli;
+use crate::commands::{self, Ended, Failure, Outcome};
 use crate::config::{self, Config};
 use crate::input::{self, InputReader};
 use crate::play_names;
@@ -561,6 +564,76 @@ fn follow_session(app: &mut App, session: &TerminalSession<Crossterm>) {
     }
 }
 
+/// A track or album command running on its thread, the terminal handed over (DESIGN.md §3.6b).
+struct Running<'a> {
+    /// The input reader, paused: the command has the terminal's input.
+    paused: input::Paused<'a>,
+    worker: thread::JoinHandle<()>,
+    /// Effects that change the terminal, applied once it's back.
+    deferred: Vec<Effect>,
+}
+
+/// Hands the terminal over to the command the app holds, as `Ctrl-Z` would to the shell, and
+/// runs it on a thread of its own: the loop goes on handling the player, the library and the
+/// media keys, without drawing, until [`AppEvent::CommandsRan`].
+fn hand_over<'a>(
+    app: &mut App,
+    session: &mut TerminalSession<Crossterm>,
+    cache: &mut ArtworkCache,
+    bus: &EventBus,
+    input: &'a InputReader,
+) -> anyhow::Result<Option<Running<'a>>> {
+    let Some(plan) = app.take_commands() else {
+        return Ok(None);
+    };
+    let planned = plan.runs.len();
+    let paused = input.pause();
+    session.suspend(cache)?;
+    let sender = bus.sender();
+    let spawned = thread::Builder::new()
+        .name("sap-commands".to_owned())
+        .spawn(move || {
+            let outcome = commands::run_in_terminal(&plan);
+            let _ = sender.send(AppEvent::CommandsRan(outcome));
+        });
+    match spawned {
+        Ok(worker) => Ok(Some(Running {
+            paused,
+            worker,
+            deferred: Vec::new(),
+        })),
+        Err(error) => {
+            tracing::error!("can't start the commands' thread: {error}");
+            session.resume(cache)?;
+            drop(paused);
+            let outcome = Outcome {
+                planned,
+                ran: 0,
+                failures: vec![Failure {
+                    label: "the commands".to_owned(),
+                    ended: Ended::NotStarted(error.to_string()),
+                }],
+            };
+            let _ = bus.sender().send(AppEvent::CommandsRan(outcome));
+            Ok(None)
+        }
+    }
+}
+
+/// Takes the terminal back from finished commands, giving the effects held meanwhile.
+fn take_back(
+    running: Running<'_>,
+    session: &mut TerminalSession<Crossterm>,
+    cache: &mut ArtworkCache,
+) -> anyhow::Result<Vec<Effect>> {
+    if running.worker.join().is_err() {
+        tracing::error!("the commands' thread panicked");
+    }
+    session.resume(cache)?;
+    drop(running.paused);
+    Ok(running.deferred)
+}
+
 fn event_loop(
     app: &mut App,
     session: &mut TerminalSession<Crossterm>,
@@ -571,11 +644,12 @@ fn event_loop(
 ) -> anyhow::Result<()> {
     // A font size change is a resize with a new cell size.
     let mut cells = CellWatch::new(window_cell());
+    let mut running: Option<Running<'_>> = None;
     loop {
         if cache.poll() {
             app.mark_dirty();
         }
-        if app.take_dirty() {
+        if running.is_none() && app.take_dirty() {
             // Placing the inline viewport again asks for the cursor position.
             let _paused = session.draw_queries().then(|| input.pause());
             let painter = ArtPainter::new(cache);
@@ -595,6 +669,7 @@ fn event_loop(
             effects.extend(app.update(event));
         }
         if resized
+            && running.is_none()
             && let Some(cell) = cells.changed(window_cell())
             && cache.set_cell(cell, session.out())?
         {
@@ -605,7 +680,31 @@ fn event_loop(
             );
             app.mark_dirty();
         }
-        for effect in effects {
+        let mut effects = VecDeque::from(effects);
+        while let Some(effect) = effects.pop_front() {
+            if running.is_some() {
+                match effect {
+                    Effect::Quit => return Ok(()),
+                    Effect::RefreshArt => cache.refresh_library(),
+                    Effect::CommandsDone => {
+                        if let Some(done) = running.take() {
+                            effects.extend(take_back(done, session, cache)?);
+                            follow_session(app, session);
+                            // A resize meanwhile may have changed the cell size.
+                            if let Some(cell) = cells.changed(window_cell()) {
+                                cache.set_cell(cell, session.out())?;
+                            }
+                            app.mark_dirty();
+                        }
+                    }
+                    other => {
+                        if let Some(running) = &mut running {
+                            running.deferred.push(other);
+                        }
+                    }
+                }
+                continue;
+            }
             match effect {
                 Effect::Display(mode) => {
                     // Inline asks for the cursor position.
@@ -635,6 +734,11 @@ fn event_loop(
                     follow_session(app, session);
                     app.mark_dirty();
                 }
+                Effect::RunCommands => {
+                    running = hand_over(app, session, cache, bus, input)?;
+                }
+                // Nothing was handed over.
+                Effect::CommandsDone => {}
                 Effect::Quit => return Ok(()),
             }
         }
