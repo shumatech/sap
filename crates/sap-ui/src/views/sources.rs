@@ -625,7 +625,8 @@ impl Component for SourcesView {
             | ViewCommand::ShowLine { .. }
             | ViewCommand::PlaylistsAdded { .. }
             | ViewCommand::LibraryOptions { .. }
-            | ViewCommand::TagsWritten { .. } => return,
+            | ViewCommand::TagsWritten { .. }
+            | ViewCommand::ConfirmCommand(_) => return,
         };
         let shown = tilde(&path, &self.places.home);
         match merge {

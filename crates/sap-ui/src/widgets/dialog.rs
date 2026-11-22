@@ -16,6 +16,8 @@
 //! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 //! ```
 
+use std::fmt::Write as _;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -114,6 +116,9 @@ pub struct PromptDialog {
     error: Option<String>,
     /// Whether the text is only shown: nothing edits it, and `⏎` closes as `Esc` does.
     read_only: bool,
+    /// Another key shown after its own: the action, the context its key is looked up in, and
+    /// what it's called.
+    extra: Option<(Action, KeyContext, String)>,
 }
 
 impl PromptDialog {
@@ -135,7 +140,21 @@ impl PromptDialog {
             field: TextField::with_value(value),
             error: None,
             read_only: false,
+            extra: None,
         }
+    }
+
+    /// The prompt with `action`'s key (looked up in `context`) shown after its own, called
+    /// `label`.
+    #[must_use]
+    pub fn with_key(
+        mut self,
+        action: Action,
+        context: KeyContext,
+        label: impl Into<String>,
+    ) -> Self {
+        self.extra = Some((action, context, label.into()));
+        self
     }
 
     /// The prompt with its text only shown, for something that can't be changed: its hint says
@@ -201,7 +220,7 @@ impl PromptDialog {
     pub fn render(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let theme = ctx.theme;
         let back = key_in(ctx, KeyContext::Prompt, Action::Back);
-        let keys = if self.read_only {
+        let mut keys = if self.read_only {
             format!("{back} close")
         } else {
             format!(
@@ -210,6 +229,9 @@ impl PromptDialog {
                 self.verb,
             )
         };
+        if let Some((action, context, label)) = &self.extra {
+            let _ = write!(keys, "      {} {label}", key_in(ctx, *context, *action));
+        }
         let label = format!("{} ▏", self.label);
         let (hint, hint_style) = match &self.error {
             Some(error) => (error, theme.style(StyleKey::TextError)),

@@ -20,6 +20,8 @@
 //! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 //! ```
 
+use std::fmt::Write as _;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget as _;
@@ -230,6 +232,8 @@ pub struct TagForm {
     error: Option<String>,
     /// Asking whether to discard the changes.
     discarding: bool,
+    /// What `Ctrl-T` runs (`rsgain`), shown with the keys; none when nothing would run.
+    run: Option<String>,
 }
 
 impl TagForm {
@@ -253,7 +257,20 @@ impl TagForm {
             at: 0,
             error: None,
             discarding: false,
+            run: None,
         }
+    }
+
+    /// The form with `Ctrl-T` among its keys, running `name` (DESIGN.md §3.6b).
+    #[must_use]
+    pub fn with_run(mut self, name: impl Into<String>) -> Self {
+        self.run = Some(name.into());
+        self
+    }
+
+    /// Says why a key was refused, in the footer's place, until the next edit.
+    pub fn refuse(&mut self, why: impl Into<String>) {
+        self.error = Some(why.into());
     }
 
     /// Its title.
@@ -393,6 +410,21 @@ impl TagForm {
         )
     }
 
+    /// The keys on the last line: `⏎ save   Esc cancel   ^O original   ^T run rsgain`.
+    fn keys(&self, ctx: &ViewCtx<'_>) -> String {
+        let mut keys = format!(
+            "{} save   {} cancel   {} original",
+            key_label_in(ctx, KeyContext::TagForm, Action::Submit),
+            key_label_in(ctx, KeyContext::TagForm, Action::Back),
+            key_label_in(ctx, KeyContext::TagForm, Action::RevertField),
+        );
+        if let Some(name) = &self.run {
+            let key = key_label_in(ctx, KeyContext::TagForm, Action::RunCommand);
+            let _ = write!(keys, "   {key} run {name}");
+        }
+        keys
+    }
+
     /// Draws it centered over `area`, with the terminal cursor in the focused field, and the
     /// discard question over it while it's asked.
     pub fn render(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
@@ -405,12 +437,7 @@ impl TagForm {
             .unwrap_or(0);
         // ` ● Label  ▏`
         let field_x = u16::try_from(3 + label_width + LABEL_GAP + 1).unwrap_or(u16::MAX);
-        let keys = format!(
-            "{} save   {} cancel   {} original",
-            key_label_in(ctx, KeyContext::TagForm, Action::Submit),
-            key_label_in(ctx, KeyContext::TagForm, Action::Back),
-            key_label_in(ctx, KeyContext::TagForm, Action::RevertField),
-        );
+        let keys = self.keys(ctx);
         let longest = [
             width(&self.heading) + 2,
             width(&self.title) + 4,

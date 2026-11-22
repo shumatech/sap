@@ -205,7 +205,15 @@ const TAG_FORM: &[Spec] = &[
     item(&[Action::Submit], "save", 9),
     item(&[Action::Back], "cancel", 8),
     item(&[Action::RevertField], "original", 7),
-    item(&[Action::Up, Action::Down], "move", 6),
+    item(&[Action::RunCommand], "run", 6),
+    item(&[Action::Up, Action::Down], "move", 5),
+];
+
+const RENAME_ARTIST: &[Spec] = &[
+    item(&[Action::Submit], "rename", 9),
+    item(&[Action::Back], "cancel", 8),
+    item(&[Action::RunCommand], "run", 6),
+    item(&[Action::ClearLine], "clear", 3),
 ];
 
 const CONFIRM: &[Spec] = &[
@@ -258,6 +266,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::SortMenu => SORT_MENU,
         KeyContext::Errors => ERRORS,
         KeyContext::TagForm => TAG_FORM,
+        KeyContext::RenameArtist => RENAME_ARTIST,
     }
 }
 
@@ -318,6 +327,7 @@ impl KeyContext {
             Self::StopEditing => "Stop editing",
             Self::Errors => "Errors",
             Self::TagForm => "Editing tags",
+            Self::RenameArtist => "Renaming an artist",
         }
     }
 }

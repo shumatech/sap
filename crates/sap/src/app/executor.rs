@@ -306,7 +306,8 @@ impl IntentExecutor {
                 Vec::new()
             }
             // The app makes these itself (`App::edit_setting`).
-            Intent::Setting(_) => Vec::new(),
+            // The app's own.
+            Intent::Setting(_) | Intent::RunCommand(_) | Intent::ConfirmCommand(_) => Vec::new(),
             Intent::Show(mode) => {
                 state.ui.mode = mode;
                 if state.ui.inline {

@@ -161,3 +161,21 @@ fn the_cursor_rows_keys_show_in_every_theme() {
         );
     }
 }
+
+#[test]
+fn ctrl_t_is_listed_only_with_a_command_set() {
+    let mut world = World::new();
+    let listed = |world: &World, context| {
+        HelpOverlay::new(context, &world.ctx())
+            .groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .any(|row| row.action == Action::RunCommand)
+    };
+    assert!(!listed(&world, KeyContext::TagForm));
+    assert!(!listed(&world, KeyContext::RenameArtist));
+    world.album_command = "rsgain custom -a -s i \"$@\"".to_owned();
+    assert!(listed(&world, KeyContext::TagForm));
+    assert!(listed(&world, KeyContext::RenameArtist));
+    assert!(!listed(&world, KeyContext::Prompt), "not in other prompts");
+}

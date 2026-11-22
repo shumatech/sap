@@ -19,7 +19,7 @@ use super::*;
 use crate::component::ViewCtx;
 use crate::graphics::testing::{FakeArt, blocks_cache, caps};
 use crate::graphics::{ArtPainter, Artwork, ArtworkCache, ImageProtocol};
-use crate::intent::{LineEdit, SaveInto, SaveTo};
+use crate::intent::{CommandTarget, LineEdit, SaveInto, SaveTo};
 use crate::keymap::Key;
 use crate::snapshot;
 use crate::testing::{FakeLibrary, World};
@@ -2415,7 +2415,7 @@ fn e_on_an_artist_renames_it_saying_what_changes_and_what_merges() {
         Handled::Consumed
     );
     assert_eq!(view.tag_dialog(), Some("Rename artist"));
-    assert_eq!(view.context(), KeyContext::Prompt);
+    assert_eq!(view.context(), KeyContext::RenameArtist);
     let shown = text(&mut view, &world, 100, 30).join("\n");
     assert!(shown.contains("Name ▏Pink Floyd"), "{shown}");
     assert!(shown.contains("Changes 11 tracks (12 files)."), "{shown}");
@@ -2501,5 +2501,125 @@ fn an_artist_whose_tracks_cant_be_written_isnt_renamed() {
         panic!("no notice");
     };
     assert!(message.contains("can't write tags"), "{message}");
+    assert_eq!(view.tag_dialog(), None);
+}
+
+#[test]
+fn ctrl_t_shows_and_runs_only_where_a_command_applies() {
+    let mut world = world();
+    // Only an album command: Edit track runs nothing.
+    world.album_command = "rsgain custom -a -s i \"$@\"".to_owned();
+    let mut view = on_wish(&world);
+    act(&mut view, &world, &[Action::EditTags]);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(!shown.contains("^T"), "{shown}");
+    assert!(!help_labels(&view, &world).contains(&"run"));
+    assert_eq!(
+        act(&mut view, &world, &[Action::RunCommand]),
+        Handled::Consumed
+    );
+    assert_eq!(view.tag_dialog(), Some("Edit track"), "still open");
+
+    // A track command: shown, and run on the track.
+    world.track_command = "/usr/local/bin/tag \"$path\"".to_owned();
+    let mut view = on_wish(&world);
+    act(&mut view, &world, &[Action::EditTags]);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains("^O original   ^T run tag"), "{shown}");
+    assert!(help_labels(&view, &world).contains(&"run"));
+    let id = view.tracks.selected().unwrap().id;
+    assert_eq!(
+        act(&mut view, &world, &[Action::RunCommand]),
+        Handled::Intent(Intent::RunCommand(CommandTarget::Track(id)))
+    );
+    assert_eq!(view.tag_dialog(), None, "closed");
+
+    // Edit album: the album command.
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Pink Floyd", Some("Animals"), None));
+    view.focus = LibraryPane::Albums;
+    act(&mut view, &world, &[Action::EditTags]);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains("^T run rsgain"), "{shown}");
+    let album = view.albums.selected().unwrap().id;
+    assert_eq!(
+        act(&mut view, &world, &[Action::RunCommand]),
+        Handled::Intent(Intent::RunCommand(CommandTarget::Album(album)))
+    );
+}
+
+#[test]
+fn ctrl_t_is_refused_while_the_dialog_has_changes() {
+    let mut world = world();
+    world.track_command = "tag \"$path\"".to_owned();
+    let mut view = on_wish(&world);
+    act(&mut view, &world, &[Action::EditTags]);
+    typed(&mut view, &world, "!");
+    assert_eq!(
+        act(&mut view, &world, &[Action::RunCommand]),
+        Handled::Consumed
+    );
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(
+        shown.contains("Save or discard the changes first"),
+        "{shown}"
+    );
+    assert_eq!(view.tag_dialog(), Some("Edit track"));
+
+    let mut view = on_pink_floyd(&world);
+    act(&mut view, &world, &[Action::EditTags]);
+    typed(&mut view, &world, "!");
+    assert_eq!(
+        act(&mut view, &world, &[Action::RunCommand]),
+        Handled::Consumed
+    );
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(
+        shown.contains("Save or discard the changes first"),
+        "{shown}"
+    );
+    assert_eq!(view.tag_dialog(), Some("Rename artist"));
+}
+
+#[test]
+fn rename_artist_runs_on_the_artist_as_listed_even_one_no_tag_names() {
+    let mut world = world();
+    world.track_command = "tag \"$path\"".to_owned();
+    let floyd = on_pink_floyd(&world).artists.selected().unwrap().id;
+    world.library.made_up.push(floyd);
+    let mut view = on_pink_floyd(&world);
+    act(&mut view, &world, &[Action::EditTags]);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains("Esc close      ^T run tag"), "{shown}");
+    assert!(help_labels(&view, &world).contains(&"run"));
+    assert_eq!(
+        act(&mut view, &world, &[Action::RunCommand]),
+        Handled::Intent(Intent::RunCommand(CommandTarget::Artist(
+            ArtistScope::AlbumArtist(floyd)
+        )))
+    );
+}
+
+#[test]
+fn more_than_one_run_is_asked_about_first() {
+    let world = world();
+    let mut view = LibraryView::default();
+    let question = "Run rsgain on 26 tracks (52 files, 2 folders)?";
+    view.command(ViewCommand::ConfirmCommand(question.to_owned()));
+    assert_eq!(view.tag_dialog(), Some("Run command?"));
+    assert_eq!(view.context(), KeyContext::Confirm);
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains(question), "{shown}");
+    assert!(shown.contains("y run"), "{shown}");
+    assert_eq!(
+        act(&mut view, &world, &[Action::Confirm]),
+        Handled::Intent(Intent::ConfirmCommand(true))
+    );
+    assert_eq!(view.tag_dialog(), None);
+    view.command(ViewCommand::ConfirmCommand(question.to_owned()));
+    assert_eq!(
+        act(&mut view, &world, &[Action::Cancel]),
+        Handled::Intent(Intent::ConfirmCommand(false))
+    );
     assert_eq!(view.tag_dialog(), None);
 }

@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sap_core::model::{ArtistId, PlaylistId, SourceId, TagEdit, TrackId};
-use sap_core::ports::{Browse, PreviewLine, TrackSet};
+use sap_core::model::{AlbumId, ArtistId, PlaylistId, SourceId, TagEdit, TrackId};
+use sap_core::ports::{ArtistScope, Browse, PreviewLine, TrackSet};
 use sap_core::queue::{EntryId, Move, RepeatMode, SortKey};
 
 /// The manager area's modes, in tab order.
@@ -266,6 +266,67 @@ pub struct PickerRequest {
     pub start: Option<PathBuf>,
 }
 
+/// What a tag dialog is on, for a track or album command (DESIGN.md §3.6b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandTarget {
+    /// *Edit track*'s track.
+    Track(TrackId),
+    /// *Edit album*'s album: all of its tracks.
+    Album(AlbumId),
+    /// *Rename artist*'s artist, as the Artists view lists it: an album artist's albums, or a
+    /// track artist's tracks.
+    Artist(ArtistScope),
+}
+
+/// The track and album commands set in the config, empty for none (DESIGN.md §3.6b).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Commands<'a> {
+    /// `library.track_command`.
+    pub track: &'a str,
+    /// `library.album_command`.
+    pub album: &'a str,
+}
+
+impl<'a> Commands<'a> {
+    /// The command `Ctrl-T` runs on `target`, and whether it's the album command: an album or
+    /// artist takes the album command first; a track takes only the track command.
+    #[must_use]
+    pub fn pick(&self, target: CommandTarget) -> Option<(&'a str, bool)> {
+        let set = |command: &str| !command.trim().is_empty();
+        match target {
+            CommandTarget::Track(_) => set(self.track).then_some((self.track, false)),
+            CommandTarget::Album(_) | CommandTarget::Artist(_) if set(self.album) => {
+                Some((self.album, true))
+            }
+            CommandTarget::Album(_) | CommandTarget::Artist(_) => {
+                set(self.track).then_some((self.track, false))
+            }
+        }
+    }
+
+    /// What `Ctrl-T` would run on `target`, by the command's first word (`rsgain`, without its
+    /// directory); `None` when nothing would.
+    #[must_use]
+    pub fn name(&self, target: CommandTarget) -> Option<&'a str> {
+        let (command, _) = self.pick(target)?;
+        Some(command_name(command))
+    }
+
+    /// Whether either command is set.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        !self.track.trim().is_empty() || !self.album.trim().is_empty()
+    }
+}
+
+/// What `command` runs, by its first word without its directory: `rsgain` for
+/// `/usr/bin/rsgain custom -s i "$path"`.
+#[must_use]
+pub fn command_name(command: &str) -> &str {
+    let word = command.split_whitespace().next().unwrap_or_default();
+    word.rsplit('/').next().unwrap_or(word)
+}
+
 /// What the app is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -377,6 +438,11 @@ pub enum Intent {
         /// The new name.
         name: String,
     },
+    /// Run the track or album command on what a tag dialog was on (DESIGN.md §3.6b): at once
+    /// for one run, else after asking.
+    RunCommand(CommandTarget),
+    /// The answer to running a command more than once: run it, or not.
+    ConfirmCommand(bool),
     /// Say this in a toast: why a key did nothing.
     Notify(String),
     /// Edit a filter playlist's line in the Library. The screen gives the Library the line, and

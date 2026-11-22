@@ -61,9 +61,24 @@ impl RenameDialog {
         self.prompt.title()
     }
 
-    /// Where its keys are looked up.
-    pub(super) const fn context(&self) -> KeyContext {
-        self.prompt.context()
+    /// The dialog with `Ctrl-T` among its keys, running `name` (DESIGN.md §3.6b).
+    pub(super) fn with_run(mut self, name: &str) -> Self {
+        self.prompt = self.prompt.with_key(
+            Action::RunCommand,
+            KeyContext::RenameArtist,
+            format!("run {name}"),
+        );
+        self
+    }
+
+    /// Whether a name other than the artist's has been typed.
+    pub(super) fn changed(&self) -> bool {
+        self.prompt.value().trim() != self.name
+    }
+
+    /// Says why a key was refused, under the field, until the name is edited.
+    pub(super) fn refuse(&mut self, why: &str) {
+        self.prompt.refuse(why);
     }
 
     /// What `action` answers. An empty name is refused; the name as it was just closes.

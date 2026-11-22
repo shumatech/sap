@@ -490,6 +490,18 @@ pub(super) const DEFAULTS: &[Default] = &[
         &[ctrl('o')],
         "Put the field back as it was",
     ),
+    b(
+        C::TagForm,
+        A::RunCommand,
+        &[ctrl('t')],
+        "Run the track or album command",
+    ),
+    b(
+        C::RenameArtist,
+        A::RunCommand,
+        &[ctrl('t')],
+        "Run the album or track command",
+    ),
     // Only `y` confirms: a reflexive Enter can't delete anything.
     b(C::Confirm, A::Confirm, &[c('y')], "Confirm"),
     b(C::Confirm, A::Cancel, &[c('n'), k(Esc)], "Cancel"),

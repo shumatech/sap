@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use sap_core::model::{AlbumId, AlbumRow, Track, TrackId};
 use sap_core::ports::{ArtistScope, Browse, LibraryError, LibraryRead, TrackSet};
 use sap_core::text::{count_noun, natural_cmp};
+use sap_ui::intent::{CommandTarget, Commands, command_name};
 use sap_ui::views::tilde;
 
 /// The variables a run gets, in the order they're set (DESIGN.md §3.6b). Those a run has no
@@ -27,49 +28,6 @@ pub(crate) const VARIABLES: [&str; 8] = [
     "albumartist",
     "year",
 ];
-
-/// What a tag dialog is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommandTarget {
-    /// *Edit track*'s track.
-    Track(TrackId),
-    /// *Edit album*'s album: all of its tracks.
-    Album(AlbumId),
-    /// *Rename artist*'s artist, as the Artists view lists it: an album artist's albums, or a
-    /// track artist's tracks.
-    Artist(ArtistScope),
-}
-
-/// The commands set in the config, empty for none.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Commands<'a> {
-    /// `library.track_command`.
-    pub track: &'a str,
-    /// `library.album_command`.
-    pub album: &'a str,
-}
-
-impl Commands<'_> {
-    /// The command `Ctrl-T` runs on `target`, and whether it's the album command: an album or
-    /// artist takes the album command first; a track takes only the track command.
-    fn pick(&self, target: CommandTarget) -> Option<(&str, bool)> {
-        let set = |command: &str| !command.trim().is_empty();
-        match target {
-            CommandTarget::Track(_) => set(self.track).then_some((self.track, false)),
-            CommandTarget::Album(_) | CommandTarget::Artist(_) if set(self.album) => {
-                Some((self.album, true))
-            }
-            CommandTarget::Album(_) | CommandTarget::Artist(_) => {
-                set(self.track).then_some((self.track, false))
-            }
-        }
-    }
-
-    /// Whether `Ctrl-T` would run anything on `target`.
-    pub(crate) fn apply(&self, target: CommandTarget) -> bool {
-        self.pick(target).is_some()
-    }
-}
 
 /// One run of a command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +78,20 @@ impl From<&AlbumRow> for AlbumValues {
 }
 
 impl CommandPlan {
+    /// What's asked before more than one run: *Run rsgain on 26 tracks (52 files, 2 folders)?*
+    pub(crate) fn question(&self) -> String {
+        let count = |n: usize, one: &str, many: &str| {
+            count_noun(u64::try_from(n).unwrap_or(u64::MAX), one, many)
+        };
+        format!(
+            "Run {} on {} ({}, {})?",
+            command_name(&self.command),
+            count(self.tracks, "track", "tracks"),
+            count(self.files, "file", "files"),
+            count(self.directories, "folder", "folders"),
+        )
+    }
+
     /// What `Ctrl-T` runs on `target` with `commands`, read from `library`; `None` when no
     /// command applies or there's nothing to run on. Labels show paths under `home` with `~`.
     ///

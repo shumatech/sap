@@ -1385,6 +1385,7 @@ impl Component for LibraryView {
             | ViewCommand::ShowLine { .. }
             | ViewCommand::PlaylistsAdded { .. } => {}
             ViewCommand::TagsWritten { written } => self.tags_written(written),
+            ViewCommand::ConfirmCommand(question) => self.confirm_command(question),
         }
     }
 
@@ -1468,6 +1469,14 @@ impl Component for LibraryView {
     fn help(&self, ctx: &ViewCtx<'_>) -> Vec<HelpItem> {
         let context = self.context();
         let mut items = ctx.keymap.help_bar(context, ctx.ui.keys);
+        if self
+            .tag_dialog
+            .as_ref()
+            .is_some_and(|dialog| !dialog.runs())
+        {
+            // No command applies: `Ctrl-T` is hidden.
+            items.retain(|item| item.label != "run");
+        }
         let panes = matches!(
             context,
             KeyContext::LibraryArtists | KeyContext::LibraryAlbums | KeyContext::LibraryTracks

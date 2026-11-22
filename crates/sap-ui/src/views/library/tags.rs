@@ -15,10 +15,10 @@ use sap_core::text::count_noun;
 use super::rename::{RenameAnswer, RenameDialog};
 use super::{LibraryPane, LibraryView, Reload};
 use crate::component::{Handled, ViewCtx};
-use crate::intent::Intent;
+use crate::intent::{CommandTarget, Intent};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::views::tilde;
-use crate::widgets::{FormAnswer, Original, Reach, TagForm};
+use crate::widgets::{Answer, ConfirmDialog, FormAnswer, Original, Reach, TagForm};
 
 /// An open tag dialog.
 #[derive(Debug)]
@@ -29,16 +29,21 @@ pub(super) enum TagDialog {
         tracks: Vec<TrackId>,
         /// The pane the highlight follows the tracks in.
         pane: LibraryPane,
+        /// What `Ctrl-T` runs a command on, when one applies (DESIGN.md §3.6b).
+        command: Option<CommandTarget>,
     },
-    /// *Rename artist*.
-    Rename(RenameDialog),
+    /// *Rename artist*, and what `Ctrl-T` runs a command on, when one applies.
+    Rename(RenameDialog, Option<CommandTarget>),
+    /// Whether to run a command more than once.
+    Confirm(ConfirmDialog),
 }
 
 impl TagDialog {
     fn title(&self) -> &str {
         match self {
             Self::Form { form, .. } => form.title(),
-            Self::Rename(dialog) => dialog.title(),
+            Self::Rename(dialog, _) => dialog.title(),
+            Self::Confirm(dialog) => dialog.title(),
         }
     }
 
@@ -46,22 +51,37 @@ impl TagDialog {
     pub(super) const fn context(&self) -> KeyContext {
         match self {
             Self::Form { form, .. } => form.context(),
-            Self::Rename(dialog) => dialog.context(),
+            // Its own keys, then a prompt's.
+            Self::Rename(..) => KeyContext::RenameArtist,
+            Self::Confirm(dialog) => dialog.context(),
         }
+    }
+
+    /// Whether `Ctrl-T` runs a command here.
+    pub(super) const fn runs(&self) -> bool {
+        matches!(
+            self,
+            Self::Form {
+                command: Some(_),
+                ..
+            } | Self::Rename(_, Some(_))
+        )
     }
 
     /// A key no binding takes, typed into the focused field.
     pub(super) fn key(&mut self, chord: KeyChord, ctx: &ViewCtx<'_>) {
         match self {
             Self::Form { form, .. } => form.key(chord),
-            Self::Rename(dialog) => dialog.key(chord, ctx),
+            Self::Rename(dialog, _) => dialog.key(chord, ctx),
+            Self::Confirm(_) => {}
         }
     }
 
     pub(super) fn render(&self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         match self {
             Self::Form { form, .. } => form.render(frame, area, ctx),
-            Self::Rename(dialog) => dialog.render(frame, area, ctx),
+            Self::Rename(dialog, _) => dialog.render(frame, area, ctx),
+            Self::Confirm(dialog) => dialog.render(frame, area, ctx),
         }
     }
 }
@@ -115,7 +135,14 @@ impl LibraryView {
             ));
         }
         let dialog = RenameDialog::new(artist.id, &artist.name, usage, ctx);
-        self.tag_dialog = Some(TagDialog::Rename(dialog));
+        let target = CommandTarget::Artist(self.artist_scope());
+        let name = ctx.commands.name(target);
+        let dialog = match name {
+            Some(name) => dialog.with_run(name),
+            None => dialog,
+        };
+        let command = name.map(|_| target);
+        self.tag_dialog = Some(TagDialog::Rename(dialog, command));
         Handled::Consumed
     }
 
@@ -138,12 +165,12 @@ impl LibraryView {
             .map_or_else(|| track.locator.to_string(), |path| tilde(path, &self.home));
         let fields = track_fields(track);
         self.open_dialog(
-            "Edit track",
-            heading,
+            ("Edit track", heading),
             fields,
             &tracks,
             reach,
-            LibraryPane::Tracks,
+            (LibraryPane::Tracks, CommandTarget::Track(id)),
+            ctx,
         )
     }
 
@@ -176,25 +203,28 @@ impl LibraryView {
         .collect::<Vec<_>>()
         .join(" · ");
         let fields = album_fields(&tracks);
+        let target = CommandTarget::Album(album.id);
         self.open_dialog(
-            "Edit album",
-            heading,
+            ("Edit album", heading),
             fields,
             &tracks,
             reach,
-            LibraryPane::Albums,
+            (LibraryPane::Albums, target),
+            ctx,
         )
     }
 
-    /// Opens a tag dialog over `tracks`, the highlight to follow them in `pane` once saved.
+    /// Opens a tag dialog called `title` over `tracks`, `heading` on its first line, the
+    /// highlight to follow them in `pane` once saved; `Ctrl-T` runs a command on `target` when
+    /// one applies.
     fn open_dialog(
         &mut self,
-        title: &'static str,
-        heading: String,
+        (title, heading): (&'static str, String),
         fields: Vec<(TagField, Original)>,
         tracks: &[Track],
         reach: EditReach,
-        pane: LibraryPane,
+        (pane, target): (LibraryPane, CommandTarget),
+        ctx: &ViewCtx<'_>,
     ) -> Handled {
         let tracks: Vec<TrackId> = tracks.iter().filter_map(|track| track.id).collect();
         let form = TagForm::new(
@@ -206,15 +236,71 @@ impl LibraryView {
                 files: reach.files,
             },
         );
-        self.tag_dialog = Some(TagDialog::Form { form, tracks, pane });
+        let name = ctx.commands.name(target);
+        let form = match name {
+            Some(name) => form.with_run(name),
+            None => form,
+        };
+        let command = name.map(|_| target);
+        self.tag_dialog = Some(TagDialog::Form {
+            form,
+            tracks,
+            pane,
+            command,
+        });
         Handled::Consumed
+    }
+
+    /// `Ctrl-T`: closes the dialog and runs the command on what it was on (DESIGN.md §3.6b),
+    /// unless something in it changed. Nothing when no command applies.
+    fn run_command(&mut self) -> Handled {
+        const REFUSED: &str = "Save or discard the changes first";
+        let target = match &mut self.tag_dialog {
+            Some(TagDialog::Form {
+                form,
+                command: Some(target),
+                ..
+            }) => {
+                if form.changes() > 0 {
+                    form.refuse(REFUSED);
+                    return Handled::Consumed;
+                }
+                *target
+            }
+            Some(TagDialog::Rename(dialog, Some(target))) => {
+                if dialog.changed() {
+                    dialog.refuse(REFUSED);
+                    return Handled::Consumed;
+                }
+                *target
+            }
+            _ => return Handled::Consumed,
+        };
+        self.tag_dialog = None;
+        Handled::Intent(Intent::RunCommand(target))
+    }
+
+    /// Asks whether to run a command more than once: `question` says how many.
+    pub(super) fn confirm_command(&mut self, question: String) {
+        let dialog = ConfirmDialog::new("Run command?", vec![question], "run");
+        self.tag_dialog = Some(TagDialog::Confirm(dialog));
     }
 
     /// An action while the tag dialog is open: saving closes it and sends the edits.
     pub(super) fn handle_tags(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
+        if action == Action::RunCommand && self.tag_dialog.as_ref().is_some_and(TagDialog::runs) {
+            return self.run_command();
+        }
         let (to, intent) = match &mut self.tag_dialog {
             None => return Handled::Ignored,
-            Some(TagDialog::Form { form, tracks, pane }) => match form.handle(action) {
+            Some(TagDialog::Confirm(dialog)) => match dialog.handle(action) {
+                Answer::Open => return Handled::Consumed,
+                Answer::Yes(_) => (None, Some(Intent::ConfirmCommand(true))),
+                Answer::No => (None, Some(Intent::ConfirmCommand(false))),
+            },
+            Some(TagDialog::Form {
+                form, tracks, pane, ..
+            }) => match form.handle(action) {
                 FormAnswer::Open => return Handled::Consumed,
                 FormAnswer::Cancelled => (None, None),
                 FormAnswer::Save(edits) => {
@@ -225,7 +311,7 @@ impl LibraryView {
                     (to, Some(Intent::EditTags { tracks, edits }))
                 }
             },
-            Some(TagDialog::Rename(dialog)) => match dialog.handle(action, ctx) {
+            Some(TagDialog::Rename(dialog, _)) => match dialog.handle(action, ctx) {
                 RenameAnswer::Open => return Handled::Consumed,
                 RenameAnswer::Cancelled => (None, None),
                 RenameAnswer::Rename(name) => {

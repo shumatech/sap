@@ -197,6 +197,8 @@ named! {
         // Tag dialogs (§3.6a).
         /// The field back to its original value.
         RevertField = "revert_field",
+        /// Run the track or album command on the dialog's tracks (§3.6b).
+        RunCommand = "run_command",
 
         // File picker (§3.11).
         /// Into the highlighted directory.
@@ -312,6 +314,8 @@ named! {
         Errors = "errors",
         /// A tag dialog's fields.
         TagForm = "tag_form",
+        /// *Rename artist*'s prompt.
+        RenameArtist = "rename_artist",
     }
 }
 
@@ -343,7 +347,7 @@ impl KeyContext {
             | Self::HelpOverlay
             | Self::SavePlaylist
             | Self::TagForm => Self::TextInput,
-            Self::PathPrompt => Self::Prompt,
+            Self::PathPrompt | Self::RenameArtist => Self::Prompt,
         })
     }
 

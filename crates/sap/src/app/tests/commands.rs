@@ -217,3 +217,71 @@ fn new_replaygain_tags_take_effect_on_the_playing_and_next_tracks() {
         "the playing track and the next, not the one after"
     );
 }
+
+/// Pink Floyd's *Animals* in the library, with `track_command` set. The Library starts on Pink
+/// Floyd.
+fn animals_with(track_command: &str) -> AppHarness {
+    let mut config = Config::default();
+    config.library.track_command = track_command.to_owned();
+    let mut harness = AppHarness::with_config(&config);
+    let music = harness.library().source("Music", "/music");
+    harness.library().add(
+        music,
+        library_track("Pink Floyd", "Animals", 1, "Pigs on the Wing"),
+    );
+    harness
+        .library()
+        .add(music, library_track("Pink Floyd", "Animals", 2, "Dogs"));
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    harness
+}
+
+#[test]
+fn ctrl_t_in_edit_track_runs_the_track_command_at_once() {
+    let mut harness = animals_with("tag \"$path\"");
+    harness.keys("right right down e");
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("^T run tag"), "{screen}");
+    harness.take_effects();
+    harness.keys("ctrl-t");
+    assert_eq!(harness.take_effects(), [Effect::RunCommands]);
+    let plan = harness.app_mut().take_commands().unwrap();
+    assert_eq!(plan.command, "tag \"$path\"");
+    let labels: Vec<&str> = plan.runs.iter().map(|run| run.label.as_str()).collect();
+    assert_eq!(labels, ["/music/Pink Floyd/Animals/02 Dogs.flac"]);
+}
+
+#[test]
+fn ctrl_t_in_edit_album_asks_first_and_runs_on_yes() {
+    let mut harness = animals_with("tag \"$path\"");
+    harness.keys("right e ctrl-t");
+    let screen = harness.snapshot(100, 30);
+    assert!(
+        screen.contains("Run tag on 2 tracks (2 files, 1 folder)?"),
+        "{screen}"
+    );
+    harness.take_effects();
+    harness.keys("n");
+    assert_eq!(harness.take_effects(), [], "nothing run");
+    assert_eq!(harness.app_mut().take_commands(), None);
+
+    harness.keys("e ctrl-t y");
+    assert_eq!(harness.take_effects(), [Effect::RunCommands]);
+    let plan = harness.app_mut().take_commands().unwrap();
+    assert_eq!(plan.runs.len(), 2);
+    let screen = harness.snapshot(100, 30);
+    assert!(!screen.contains("Run command?"), "closed\n{screen}");
+}
+
+#[test]
+fn without_a_command_ctrl_t_does_nothing() {
+    let mut harness = animals_with("");
+    harness.keys("right e");
+    let screen = harness.snapshot(100, 30);
+    assert!(!screen.contains("^T"), "{screen}");
+    harness.take_effects();
+    harness.keys("ctrl-t");
+    assert_eq!(harness.take_effects(), []);
+    let screen = harness.snapshot(100, 30);
+    assert!(screen.contains("Edit album"), "still open\n{screen}");
+}

@@ -697,6 +697,10 @@ pub(crate) struct World {
     pub(crate) toasts: Toasts,
     /// What Settings shows.
     pub(crate) settings: Vec<crate::views::SettingRow>,
+    /// `library.track_command`.
+    pub(crate) track_command: String,
+    /// `library.album_command`.
+    pub(crate) album_command: String,
 }
 
 impl World {
@@ -718,6 +722,8 @@ impl World {
             tag_write: None,
             toasts: Toasts::default(),
             settings: Vec::new(),
+            track_command: String::new(),
+            album_command: String::new(),
         }
     }
 
@@ -790,6 +796,10 @@ impl World {
             tag_write: self.tag_write,
             toasts: &self.toasts,
             settings: &self.settings,
+            commands: crate::intent::Commands {
+                track: &self.track_command,
+                album: &self.album_command,
+            },
         }
     }
 }

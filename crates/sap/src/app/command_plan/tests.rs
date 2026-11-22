@@ -224,19 +224,12 @@ fn a_track_runs_the_track_command_on_it_and_its_copies() {
         "not the album command"
     );
     assert_eq!(library.plan(target, "  ", ""), None, "no command");
-    assert!(
-        !Commands {
-            track: "",
-            album: ALBUM
-        }
-        .apply(target)
-    );
-    assert!(
-        Commands {
-            track: TRACK,
-            album: ""
-        }
-        .apply(target)
+    let name = |track, album| Commands { track, album }.name(target);
+    assert_eq!(name("", ALBUM), None, "the key is hidden");
+    assert_eq!(name(TRACK, ""), Some("tag"));
+    assert_eq!(
+        name("/usr/bin/rsgain custom -s i \"$path\"", ""),
+        Some("rsgain")
     );
 }
 
@@ -266,6 +259,10 @@ fn an_album_runs_the_album_command_once_per_directory_in_disc_and_track_order() 
         ]
     );
     assert_eq!((plan.tracks, plan.files, plan.directories), (3, 6, 3));
+    assert_eq!(
+        plan.question(),
+        "Run rsgain on 3 tracks (6 files, 3 folders)?"
+    );
     let files: Vec<&str> = plan.runs[2]
         .files
         .iter()

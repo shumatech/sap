@@ -8,10 +8,6 @@
 //! through the screen to an intent, which the [`IntentExecutor`] carries out. What the terminal
 //! has to do comes back as [`Effect`]s for the run loop, so the app runs headless in tests.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "run by Ctrl-T from steps 55c and 55e")
-)]
 pub(crate) mod command_plan;
 mod executor;
 mod library;
@@ -43,7 +39,7 @@ use sap_library::service::{AddRefusal, EventSink as LibrarySink, LibraryEvent};
 use sap_library::{RereadReport, TagsReport};
 use sap_ui::component::{Scan, TagWrite, UiState, ViewCommand, ViewCtx};
 use sap_ui::graphics::ArtPainter;
-use sap_ui::intent::{Intent, ManagerMode, QueueSort};
+use sap_ui::intent::{CommandTarget, Commands, Intent, ManagerMode, QueueSort};
 use sap_ui::keymap::{Action, KeyChord, KeyContext, Keymap};
 use sap_ui::mouse::Mouse;
 
@@ -251,6 +247,10 @@ macro_rules! view_ctx {
             tag_write: $app.state.tag_write,
             toasts: &$app.state.toasts,
             settings: &$app.settings,
+            commands: Commands {
+                track: &$app.editor.config().library.track_command,
+                album: &$app.editor.config().library.album_command,
+            },
         }
     };
 }
@@ -289,6 +289,8 @@ pub struct App {
     home: PathBuf,
     /// The track or album command to run, until the run loop takes it.
     commands: Option<CommandPlan>,
+    /// A command that runs more than once, while the Library asks whether to run it.
+    pending_commands: Option<CommandPlan>,
     /// The files the commands run on, to read again once they're done.
     reread: Vec<Locator>,
 }
@@ -390,6 +392,7 @@ impl App {
             artwork_shown: None,
             devices: None,
             commands: None,
+            pending_commands: None,
             reread: Vec::new(),
         };
         app.read_settings();
@@ -461,8 +464,17 @@ impl App {
 
     /// Carries out `intent`: a setting's change here, the rest through the executor.
     fn run(&mut self, intent: Intent) -> Vec<Effect> {
-        if let Intent::Setting(edit) = intent {
-            return self.edit_setting(edit);
+        match intent {
+            Intent::Setting(edit) => return self.edit_setting(edit),
+            Intent::RunCommand(target) => return self.plan_commands(target),
+            Intent::ConfirmCommand(run) => {
+                let pending = self.pending_commands.take();
+                return match pending.filter(|_| run) {
+                    Some(plan) => self.run_commands(plan),
+                    None => Vec::new(),
+                };
+            }
+            _ => {}
         }
         self.executor.execute(
             intent,
@@ -652,8 +664,36 @@ impl App {
 
     /// Tag edits were written: a toast says how many files, each failure goes to the error view,
     /// and the Library is told, so its highlight follows the edited track (DESIGN.md §3.6a).
+    /// `Ctrl-T` in a tag dialog: plans the command's runs on `target` (DESIGN.md §3.6b), and
+    /// runs one at once; more than one, the Library asks first.
+    fn plan_commands(&mut self, target: CommandTarget) -> Vec<Effect> {
+        let library = &self.editor.config().library;
+        let commands = Commands {
+            track: &library.track_command,
+            album: &library.album_command,
+        };
+        match CommandPlan::new(target, commands, self.library.as_ref(), &self.home) {
+            Ok(None) => Vec::new(),
+            Ok(Some(plan)) if plan.runs.len() == 1 => self.run_commands(plan),
+            Ok(Some(plan)) => {
+                let question = plan.question();
+                self.pending_commands = Some(plan);
+                self.state
+                    .view_commands
+                    .push((ManagerMode::Library, ViewCommand::ConfirmCommand(question)));
+                Vec::new()
+            }
+            Err(error) => {
+                tracing::warn!(%error, "can't read the tracks to run the command on");
+                self.state.toasts.error(format!(
+                    "Couldn't read the tracks to run the command on: {error}"
+                ));
+                Vec::new()
+            }
+        }
+    }
+
     /// Runs `plan`: the run loop hands the terminal over and takes it (DESIGN.md §3.6b).
-    #[cfg_attr(not(test), expect(dead_code, reason = "run by Ctrl-T from step 55e"))]
     pub(crate) fn run_commands(&mut self, plan: CommandPlan) -> Vec<Effect> {
         self.reread = plan
             .runs

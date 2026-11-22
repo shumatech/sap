@@ -14,7 +14,7 @@ use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
 
 use crate::graphics::ArtPainter;
-use crate::intent::{Intent, LineEdit, ManagerMode};
+use crate::intent::{Commands, Intent, LineEdit, ManagerMode};
 use crate::keymap::{Action, HelpItem, KeyChord, KeyContext, Keymap, LabelStyle};
 use crate::memory::ViewMemory;
 use crate::mouse::Mouse;
@@ -118,6 +118,10 @@ pub enum ViewCommand {
         /// How many.
         written: usize,
     },
+    /// The Library: ask whether to run a command more than once, with this question (*Run
+    /// rsgain on 26 tracks (52 files, 2 folders)?*); the answer is
+    /// [`Intent::ConfirmCommand`].
+    ConfirmCommand(String),
     /// Playlists: the library listed the playlists found at `from` (a file, or a folder and its
     /// subfolders). The cursor goes to the first.
     PlaylistsAdded {
@@ -197,6 +201,8 @@ pub struct ViewCtx<'a> {
     pub toasts: &'a Toasts,
     /// The settings Settings mode shows, from the running config.
     pub settings: &'a [SettingRow],
+    /// The track and album commands (DESIGN.md §3.6b).
+    pub commands: Commands<'a>,
 }
 
 /// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.

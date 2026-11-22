@@ -77,7 +77,14 @@ impl HelpOverlay {
             LabelStyle::Ascii => LabelStyle::Ascii,
             LabelStyle::Long | LabelStyle::Short => LabelStyle::Long,
         };
-        let groups = ctx.keymap.help_overlay(under, style);
+        let mut groups = ctx.keymap.help_overlay(under, style);
+        if !ctx.commands.any() {
+            // No track or album command: `Ctrl-T` does nothing (DESIGN.md §3.6b).
+            for group in &mut groups {
+                group.rows.retain(|row| row.action != Action::RunCommand);
+            }
+            groups.retain(|group| !group.rows.is_empty());
+        }
         let mut overlay = Self {
             under,
             groups,
