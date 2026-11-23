@@ -619,6 +619,7 @@ impl Component for SourcesView {
                 return;
             }
             ViewCommand::Filter(_)
+            | ViewCommand::FileInfo { .. }
             | ViewCommand::EditLine(_)
             | ViewCommand::LineSaved
             | ViewCommand::LineDeleted { .. }

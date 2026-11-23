@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sap_core::model::{AlbumId, ArtistId, PlaylistId, SourceId, TagEdit, TrackId};
+use sap_core::model::{AlbumId, ArtistId, Locator, PlaylistId, SourceId, TagEdit, TrackId};
 use sap_core::ports::{ArtistScope, Browse, PreviewLine, TrackSet};
 use sap_core::queue::{EntryId, Move, RepeatMode, SortKey};
 
@@ -445,6 +445,11 @@ pub enum Intent {
     ConfirmCommand(bool),
     /// Say this in a toast: why a key did nothing.
     Notify(String),
+    /// Read what a file holds for File info (DESIGN.md §3.6c), off the UI thread. The result
+    /// comes back to the view that asked as [`ViewCommand::FileInfo`].
+    ///
+    /// [`ViewCommand::FileInfo`]: crate::component::ViewCommand::FileInfo
+    Inspect(Locator),
     /// Edit a filter playlist's line in the Library. The screen gives the Library the line, and
     /// the app shows it.
     EditFilterLine(LineEdit),

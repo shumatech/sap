@@ -29,7 +29,7 @@ use sap_core::text::{ellipsize_end, width, wrap};
 
 use self::rows::{Row, rows};
 use super::tilde;
-use crate::component::{Component, Handled, ViewCtx};
+use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::keymap::{Action, KeyContext};
 use crate::mouse::{Mouse, MouseKind};
 use crate::screen::key_label_in;
@@ -126,15 +126,26 @@ impl FileInfoDialog {
 
     /// Fills it in: what the file holds and whether it changed since the last scan, or why it
     /// couldn't be read.
-    pub fn show(&mut self, read: Result<FileInfo, String>, stale: bool) {
+    pub fn show(&mut self, read: Result<Box<FileInfo>, String>, stale: bool) {
         self.state = match read {
-            Ok(info) => State::Ready {
-                info: Box::new(info),
-                stale,
-            },
+            Ok(info) => State::Ready { info, stale },
             Err(why) => State::Failed(why),
         };
         self.scroll = 0;
+    }
+
+    /// Fills it in from [`ViewCommand::FileInfo`] when that's about its file; another file's
+    /// result (one asked for before) is dropped.
+    pub fn answer(&mut self, command: ViewCommand) {
+        if let ViewCommand::FileInfo {
+            locator,
+            read,
+            stale,
+        } = command
+            && locator == self.locator
+        {
+            self.show(read, stale);
+        }
     }
 
     /// Whether `Esc` or `I` closed it.

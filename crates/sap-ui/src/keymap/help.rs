@@ -71,6 +71,8 @@ const LIBRARY: &[Spec] = &[
     item(&[Action::ToggleArtists], "artists", 3),
     item(&[Action::SaveFilter], "save", 3),
     item(&[Action::EditTags], "edit", 2),
+    // The tracks pane only.
+    item(&[Action::FileInfo], "info", 1),
     item(&[Action::Reveal], "reveal", 1),
     item(&[Action::CycleView], "view", 2),
     HELP,
@@ -87,6 +89,7 @@ const QUEUE: &[Spec] = &[
     item(&[Action::Sort], "sort", 2),
     item(&[Action::SaveQueue], "save", 3),
     item(&[Action::Reveal], "reveal", 1),
+    item(&[Action::FileInfo], "info", 1),
     HELP,
 ];
 

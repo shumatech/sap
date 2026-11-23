@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use sap_core::model::{GainMode, PlaylistId, SourceId};
+use sap_core::model::{FileInfo, GainMode, Locator, PlaylistId, SourceId};
 use sap_core::ports::{ArtistView, LibraryRead, PlaylistRead};
 use sap_core::queue::{PlayQueue, QueueEntry, RepeatMode};
 use sap_core::status::PlayerStatus;
@@ -66,7 +66,7 @@ pub struct TagWrite {
 }
 
 /// Something the screen tells a view to do, outside of keys.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
     /// The Library: filter by this (Sources' `⏎` on a source).
     Filter(String),
@@ -122,6 +122,15 @@ pub enum ViewCommand {
     /// rsgain on 26 tracks (52 files, 2 folders)?*); the answer is
     /// [`Intent::ConfirmCommand`].
     ConfirmCommand(String),
+    /// The Library or the Queue: what the file File info asked about holds (DESIGN.md §3.6c).
+    FileInfo {
+        /// The file.
+        locator: Locator,
+        /// What it holds, or why it couldn't be read.
+        read: Result<Box<FileInfo>, String>,
+        /// Whether it changed since the library's last scan of it.
+        stale: bool,
+    },
     /// Playlists: the library listed the playlists found at `from` (a file, or a folder and its
     /// subfolders). The cursor goes to the first.
     PlaylistsAdded {

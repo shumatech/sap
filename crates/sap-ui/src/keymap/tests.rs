@@ -618,7 +618,7 @@ fn help_bars_show_the_bound_keys() {
     assert_eq!(
         bar(&keymap, KeyContext::Queue, short),
         "⏎ play  d remove  C clear  u undo  ^↑↓ select  Alt↑↓ move  i play next  s sort  w save  \
-         c reveal  ? help"
+         c reveal  I info  ? help"
     );
     assert_eq!(
         bar(&keymap, KeyContext::Sources, short),
@@ -632,19 +632,28 @@ fn help_bars_show_the_bound_keys() {
     assert_eq!(
         bar(&keymap, KeyContext::Queue, LabelStyle::Ascii),
         "Enter play  d remove  C clear  u undo  Ctrl-Up Ctrl-Down select  Alt-Up Alt-Down move  \
-         i play next  s sort  w save  c reveal  ? help"
+         i play next  s sort  w save  c reveal  I info  ? help"
     );
-    // Every item has its keys by default, but `t artists` outside the artists pane and `e edit`
-    // outside the panes.
+    assert_eq!(
+        bar(&keymap, KeyContext::LibraryTracks, short),
+        "⏎ play  a append  A prepend  i play next  Tab filter  / find  w save  e edit  I info  \
+         c reveal  v view  ? help"
+    );
+    // Every item has its keys by default, but `t artists` outside the artists pane, `e edit`
+    // outside the panes, and `I info` outside the tracks pane.
     for &context in KeyContext::ALL {
         let artists = matches!(
             context,
             KeyContext::Library | KeyContext::LibraryAlbums | KeyContext::LibraryTracks
         );
         let edit = context == KeyContext::Library;
+        let info = matches!(
+            context,
+            KeyContext::Library | KeyContext::LibraryAlbums | KeyContext::LibraryArtists
+        );
         assert_eq!(
             keymap.help_bar(context, short).len(),
-            specs_len(context) - usize::from(artists) - usize::from(edit),
+            specs_len(context) - usize::from(artists) - usize::from(edit) - usize::from(info),
             "{context:?}"
         );
     }

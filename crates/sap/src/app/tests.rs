@@ -20,6 +20,7 @@ use crate::config::{self, Binding, Config};
 use crate::harness::AppHarness;
 
 mod commands;
+mod file_info;
 mod library;
 mod media;
 mod playlists;

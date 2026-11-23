@@ -35,7 +35,8 @@ use sap_ui::terminal::{
 use sap_ui::views::Places;
 
 use crate::app::{
-    App, AppEvent, Effect, EventBus, ExecutorOptions, Overrides, Player, Services, Settings,
+    App, AppEvent, BackgroundInspections, Effect, EventBus, ExecutorOptions, Overrides, Player,
+    Services, Settings,
 };
 use crate::bootstrap::Startup;
 use crate::cli::Cli;
@@ -118,6 +119,10 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
             library_control: Arc::new(service.handle()),
             playlists: Box::new(playlists),
             clock: Arc::new(SystemClock),
+            inspections: Arc::new(BackgroundInspections::new(
+                Arc::new(sap_library::TagReader::new()),
+                bus.sender(),
+            )),
         },
     );
     app.restore(&store, preferences, saved, &config);

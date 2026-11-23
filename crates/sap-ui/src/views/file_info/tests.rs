@@ -123,14 +123,14 @@ fn snapshot_file_info() {
     let mut out = String::new();
     let mut view = dialog();
     let _ = writeln!(out, "with the cover");
-    view.show(Ok(info(&world)), false);
+    view.show(Ok(Box::new(info(&world))), false);
     out.push_str(&draw_with_art(&mut view, &world, 100, 30));
     let _ = writeln!(out, "scrolled to the end");
     view.handle(Action::Bottom, &world.ctx());
     out.push_str(&draw_with_art(&mut view, &world, 100, 30));
     let _ = writeln!(out, "no artwork");
     let mut view = dialog();
-    view.show(Ok(info(&world)), false);
+    view.show(Ok(Box::new(info(&world))), false);
     out.push_str(&draw(&mut view, &world, 100, 30));
     let _ = writeln!(
         out,
@@ -139,7 +139,7 @@ fn snapshot_file_info() {
     let mut bare = info(&world);
     bare.pictures.clear();
     let mut view = dialog();
-    view.show(Ok(bare), true);
+    view.show(Ok(Box::new(bare)), true);
     out.push_str(&draw_with_art(&mut view, &world, 100, 30));
     insta::assert_snapshot!(out);
 }
@@ -150,7 +150,7 @@ fn snapshot_file_info_narrow_reading_and_failed() {
     let mut out = String::new();
     let _ = writeln!(out, "59 columns: no cover");
     let mut view = dialog();
-    view.show(Ok(info(&world)), false);
+    view.show(Ok(Box::new(info(&world))), false);
     out.push_str(&draw_with_art(&mut view, &world, 59, 20));
     let _ = writeln!(out, "reading");
     out.push_str(&draw(&mut dialog(), &world, 100, 12));
@@ -170,7 +170,7 @@ fn snapshot_file_info_narrow_reading_and_failed() {
 fn scrolling_stays_inside_the_rows() {
     let world = World::new();
     let mut view = dialog();
-    view.show(Ok(info(&world)), false);
+    view.show(Ok(Box::new(info(&world))), false);
     draw(&mut view, &world, 100, 16);
     let ctx = world.ctx();
     assert_eq!(view.handle(Action::Up, &ctx), Handled::Consumed);
@@ -204,13 +204,32 @@ fn esc_or_i_closes_it_and_global_keys_pass_through() {
 }
 
 #[test]
+fn only_its_own_files_result_fills_it() {
+    let world = World::new();
+    let mut view = dialog();
+    let other = Locator::File("/home/me/Music/other.flac".into());
+    view.answer(ViewCommand::FileInfo {
+        locator: other,
+        read: Err("gone".to_owned()),
+        stale: false,
+    });
+    assert!(matches!(view.state, State::Reading), "another file's");
+    view.answer(ViewCommand::FileInfo {
+        locator: Locator::File(PATH.into()),
+        read: Ok(Box::new(info(&world))),
+        stale: true,
+    });
+    assert!(matches!(view.state, State::Ready { stale: true, .. }));
+}
+
+#[test]
 fn showing_the_result_starts_at_the_top() {
     let world = World::new();
     let mut view = dialog();
-    view.show(Ok(info(&world)), false);
+    view.show(Ok(Box::new(info(&world))), false);
     draw(&mut view, &world, 100, 16);
     view.handle(Action::Bottom, &world.ctx());
-    view.show(Ok(info(&world)), true);
+    view.show(Ok(Box::new(info(&world))), true);
     assert_eq!(view.scroll, 0);
     assert_eq!(view.locator(), &Locator::File(PATH.into()));
 }

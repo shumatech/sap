@@ -53,6 +53,7 @@ use sap_core::text::{count_noun, fmt_count, width};
 pub use self::rows::EntryStyle;
 use self::rows::{Entry, EntryRow, Look, TALL_LINES, TrackEntry, TrackLook};
 use self::tags::{Follow, TagDialog};
+use super::FileInfoDialog;
 use super::save_dialog::{SaveAnswer, SaveDialog, Saving};
 use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::graphics::ArtPainter;
@@ -468,6 +469,8 @@ pub struct LibraryView {
     stopping: Option<Stopping>,
     /// The tag dialog (`e`), while it's open.
     tag_dialog: Option<TagDialog>,
+    /// File info (`I`), while it's open.
+    file_info: Option<FileInfoDialog>,
     /// The track whose tag edits were saved, for the highlight to follow.
     follow: Option<Follow>,
     /// The home directory, shown as `~`.
@@ -504,6 +507,7 @@ impl LibraryView {
             editing: None,
             stopping: None,
             tag_dialog: None,
+            file_info: None,
             follow: None,
             home: PathBuf::new(),
         }
@@ -1241,6 +1245,9 @@ impl Component for LibraryView {
         if let Some(dialog) = &self.tag_dialog {
             return dialog.context();
         }
+        if let Some(dialog) = &self.file_info {
+            return dialog.context();
+        }
         if self.filtering {
             return KeyContext::Filter;
         }
@@ -1265,6 +1272,13 @@ impl Component for LibraryView {
         }
         if self.tag_dialog.is_some() {
             return self.handle_tags(action, ctx);
+        }
+        if let Some(dialog) = &mut self.file_info {
+            let handled = dialog.handle(action, ctx);
+            if dialog.is_closed() {
+                self.file_info = None;
+            }
+            return handled;
         }
         if self.filtering {
             return self.handle_filter(action, ctx);
@@ -1291,6 +1305,9 @@ impl Component for LibraryView {
         let readable = self.error().is_none();
         if action == Action::EditTags && readable {
             return self.edit_tags(ctx);
+        }
+        if action == Action::FileInfo && readable {
+            return self.open_file_info(ctx);
         }
         let intent = match action {
             Action::Activate if readable => self.play(),
@@ -1334,6 +1351,9 @@ impl Component for LibraryView {
         if let Some(dialog) = &mut self.tag_dialog {
             dialog.key(chord, ctx);
             return Handled::Consumed;
+        }
+        if self.file_info.is_some() {
+            return Handled::Ignored;
         }
         if self.filtering {
             let edit = self.filter.handle(chord);
@@ -1385,6 +1405,11 @@ impl Component for LibraryView {
             | ViewCommand::ShowLine { .. }
             | ViewCommand::PlaylistsAdded { .. } => {}
             ViewCommand::TagsWritten { written } => self.tags_written(written),
+            command @ ViewCommand::FileInfo { .. } => {
+                if let Some(dialog) = &mut self.file_info {
+                    dialog.answer(command);
+                }
+            }
             ViewCommand::ConfirmCommand(question) => self.confirm_command(question),
         }
     }
@@ -1396,6 +1421,9 @@ impl Component for LibraryView {
     }
 
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some(dialog) = &mut self.file_info {
+            return dialog.mouse(mouse, ctx);
+        }
         // The dialogs take none of it.
         if self.save.is_some() || self.stopping.is_some() || self.tag_dialog.is_some() {
             return Handled::Consumed;
@@ -1457,6 +1485,9 @@ impl Component for LibraryView {
             dialog.render(frame, area, ctx);
         }
         if let Some(dialog) = &self.tag_dialog {
+            dialog.render(frame, area, ctx);
+        }
+        if let Some(dialog) = &mut self.file_info {
             dialog.render(frame, area, ctx);
         }
         if let (Some(stopping), Some(line)) = (&self.stopping, &self.editing) {
@@ -1632,6 +1663,32 @@ impl LibraryView {
     #[must_use]
     pub fn save_dialog(&self) -> Option<String> {
         self.save.as_ref().map(SaveDialog::title)
+    }
+
+    /// `I` in the Tracks pane: File info for the highlighted track, read from its file.
+    fn open_file_info(&mut self, ctx: &ViewCtx<'_>) -> Handled {
+        if self.focus != LibraryPane::Tracks {
+            return Handled::Ignored;
+        }
+        let Some(id) = self.tracks.selected().map(|row| row.id) else {
+            return Handled::Consumed;
+        };
+        // Every copy, so a hidden one asked for by id is found.
+        let browse = Browse {
+            all_copies: true,
+            ..Browse::default()
+        };
+        let track = match ctx.library.tracks(&TrackSet::Tracks(vec![id]), &browse) {
+            Ok(tracks) => tracks.into_iter().find(|track| track.id == Some(id)),
+            Err(error) => {
+                return Handled::Intent(Intent::Notify(format!("Can't read this track: {error}")));
+            }
+        };
+        let Some(locator) = track.map(|track| track.locator) else {
+            return Handled::Consumed;
+        };
+        self.file_info = Some(FileInfoDialog::new(locator.clone(), self.home.clone()));
+        Handled::Intent(Intent::Inspect(locator))
     }
 
     /// The filter bar and the panes, under the dialog if one is open.

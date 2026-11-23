@@ -22,6 +22,7 @@ mod tests;
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use ratatui::Frame;
@@ -34,8 +35,9 @@ use sap_core::text::{count_noun, fmt_duration, fmt_total, width};
 pub use self::rows::QueueStyle;
 use self::rows::{Columns, Mark, QueueRow};
 use self::sort_menu::SortMenu;
+use super::FileInfoDialog;
 use super::save_dialog::{SaveAnswer, SaveDialog, Saving};
-use crate::component::{Component, Handled, ViewCtx};
+use crate::component::{Component, Handled, ViewCommand, ViewCtx};
 use crate::intent::{Intent, QueueEdit, QueueSelect};
 use crate::keymap::{Action, KeyChord, KeyContext};
 use crate::memory::ViewMemory;
@@ -52,6 +54,10 @@ pub struct QueueView {
     menu: Option<SortMenu>,
     /// The save dialog, while it's open.
     save: Option<SaveDialog>,
+    /// File info (`I`), while it's open.
+    file_info: Option<FileInfoDialog>,
+    /// The home directory, shown as `~` (File info's file).
+    home: PathBuf,
     find: QuickFind,
     /// The entries quick-find last matched, to notice when the queue changes underneath.
     found: Vec<EntryId>,
@@ -62,6 +68,13 @@ impl QueueView {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// With `home` shown as `~` (File info's file).
+    #[must_use]
+    pub fn with_home(mut self, home: PathBuf) -> Self {
+        self.home = home;
+        self
     }
 
     /// Its row style.
@@ -82,7 +95,7 @@ impl QueueView {
         self.save.as_ref().map(SaveDialog::title)
     }
 
-    /// The sort menu or the save dialog, over `area`.
+    /// The sort menu, the save dialog or File info, over `area`.
     fn render_overlays(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         if let Some(menu) = &self.menu {
             menu.render(frame, area, ctx);
@@ -90,6 +103,19 @@ impl QueueView {
         if let Some(dialog) = &mut self.save {
             dialog.render(frame, area, ctx);
         }
+        if let Some(dialog) = &mut self.file_info {
+            dialog.render(frame, area, ctx);
+        }
+    }
+
+    /// `I`: File info for the cursor's entry, read from its file.
+    fn open_file_info(&mut self, cursor: usize, queue: &PlayQueue) -> Handled {
+        let Some(entry) = queue.entries().get(cursor) else {
+            return Handled::Consumed;
+        };
+        let locator = entry.track.locator.clone();
+        self.file_info = Some(FileInfoDialog::new(locator.clone(), self.home.clone()));
+        Handled::Intent(Intent::Inspect(locator))
     }
 
     /// A key while the save dialog is open: saving or cancelling closes it.
@@ -284,6 +310,8 @@ impl Component for QueueView {
     fn context(&self) -> KeyContext {
         if let Some(dialog) = &self.save {
             dialog.context()
+        } else if let Some(dialog) = &self.file_info {
+            dialog.context()
         } else if self.menu.is_some() {
             KeyContext::SortMenu
         } else if self.find.is_typing() {
@@ -296,6 +324,13 @@ impl Component for QueueView {
     fn handle(&mut self, action: Action, ctx: &ViewCtx<'_>) -> Handled {
         if self.save.is_some() {
             return self.handle_save(action, ctx);
+        }
+        if let Some(dialog) = &mut self.file_info {
+            let handled = dialog.handle(action, ctx);
+            if dialog.is_closed() {
+                self.file_info = None;
+            }
+            return handled;
         }
         if self.menu.is_some() {
             return self.handle_menu(action);
@@ -355,6 +390,7 @@ impl Component for QueueView {
                 }),
             Action::Reveal => playing_index(queue, ctx.status)
                 .map_or(Handled::Consumed, |index| select(QueueSelect::To(index))),
+            Action::FileInfo => self.open_file_info(selection.cursor, queue),
             _ => Handled::Ignored,
         }
     }
@@ -363,6 +399,9 @@ impl Component for QueueView {
         if let Some(dialog) = &mut self.save {
             dialog.key(chord);
             return Handled::Consumed;
+        }
+        if self.file_info.is_some() {
+            return Handled::Ignored;
         }
         if !self.find.is_typing() {
             return Handled::Ignored;
@@ -374,9 +413,18 @@ impl Component for QueueView {
         self.after_edit(edit)
     }
 
+    fn command(&mut self, command: ViewCommand) {
+        if let Some(dialog) = &mut self.file_info {
+            dialog.answer(command);
+        }
+    }
+
     /// A click puts the queue's cursor on the entry (or the match) there, a double click plays
     /// it, and the wheel moves the cursor. A dialog or the sort menu takes none of it.
     fn mouse(&mut self, mouse: Mouse, ctx: &ViewCtx<'_>) -> Handled {
+        if let Some(dialog) = &mut self.file_info {
+            return dialog.mouse(mouse, ctx);
+        }
         if self.save.is_some() || self.menu.is_some() {
             return Handled::Consumed;
         }
@@ -461,6 +509,8 @@ impl Component for QueueView {
                 usize::from(inner.width.saturating_sub(1)),
                 ctx.theme.style(StyleKey::TextDim),
             );
+            // File info stays over the queue emptied under it.
+            self.render_overlays(frame, area, ctx);
             return;
         }
         // The rows start after the list's gutter, and keep a column clear on the right.

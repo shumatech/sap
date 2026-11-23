@@ -10,6 +10,7 @@
 
 pub(crate) mod command_plan;
 mod executor;
+mod inspect;
 mod library;
 mod playback;
 mod player;
@@ -29,8 +30,8 @@ use std::time::Duration;
 use ratatui::Frame;
 use ratatui::layout::Size;
 use sap_audio::engine::{EventSink, PlayerEvent};
-use sap_core::model::{Locator, ReplayGain, Track, TrackId};
-use sap_core::ports::{Browse, Clock, LibraryRead, TrackSet};
+use sap_core::model::{FileInfo, Locator, ReplayGain, Track, TrackId};
+use sap_core::ports::{Browse, ChangeToken, Clock, InspectError, LibraryRead, TrackSet};
 use sap_core::queue::{EntryId, PlayQueue, QueueEntry, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
 use sap_core::text::count_noun;
@@ -53,9 +54,13 @@ use sap_ui::screen::Screen;
 use sap_ui::terminal::{DisplayMode, InlineExit};
 use sap_ui::theme::{Icons, Theme};
 use sap_ui::toast::Toasts;
-use sap_ui::views::{LibraryView, PlaylistsView, SettingRow, SettingsView, SourcesView, tilde};
+use sap_ui::views::{
+    LibraryOptions, LibraryView, Places, PlaylistsView, QueueView, SettingRow, SettingsView,
+    SourcesView, tilde,
+};
 
 pub use executor::{ExecutorOptions, IntentExecutor, PlaybackOptions, Seeds, display_mode};
+pub use inspect::{BackgroundInspections, Inspections};
 pub use library::LibraryControl;
 pub use playback::PlaybackController;
 pub use player::Player;
@@ -86,6 +91,41 @@ pub enum AppEvent {
     /// A track or album command's runs are done, and the key after them pressed (DESIGN.md
     /// §3.6b).
     CommandsRan(Outcome),
+    /// What a file holds, read for File info (DESIGN.md §3.6c).
+    Inspected {
+        /// The file.
+        locator: Locator,
+        /// What it holds, or why it couldn't be read.
+        read: Result<Box<FileInfo>, InspectError>,
+    },
+}
+
+/// The screen with each mode's view: `places.home` shown as `~` in their files and folders,
+/// `config_label` naming the file Settings writes.
+fn views(library: LibraryOptions, places: Places, config_label: String) -> Screen {
+    let mut screen = Screen::new();
+    screen.set_view(
+        ManagerMode::Library,
+        Box::new(LibraryView::new(library).with_home(places.home.clone())),
+    );
+    screen.set_view(
+        ManagerMode::Queue,
+        Box::new(QueueView::new().with_home(places.home.clone())),
+    );
+    screen.set_view(
+        ManagerMode::Playlists,
+        Box::new(PlaylistsView::new(places.home.clone())),
+    );
+    screen.set_view(
+        ManagerMode::Sources,
+        Box::new(SourcesView::new(places.clone())),
+    );
+    screen.set_view(
+        ManagerMode::Settings,
+        Box::new(SettingsView::new(config_label)),
+    );
+    screen.set_places(places);
+    screen
 }
 
 /// The terminal size the app assumes until it's told: the classic 80 × 24.
@@ -223,6 +263,8 @@ pub struct Services {
     pub playlists: Box<dyn Playlists>,
     /// The time, for the views' waits.
     pub clock: Arc<dyn Clock>,
+    /// Reads files for File info, in the background.
+    pub inspections: Arc<dyn Inspections>,
 }
 
 /// What the views read, from the app's fields, so the screen can still be borrowed mutably.
@@ -293,6 +335,19 @@ pub struct App {
     pending_commands: Option<CommandPlan>,
     /// The files the commands run on, to read again once they're done.
     reread: Vec<Locator>,
+    /// Reads files for File info.
+    inspections: Arc<dyn Inspections>,
+    /// The file File info is reading, the mode that asked, and what the library recorded of
+    /// it, until the answer comes.
+    inspecting: Option<Inspecting>,
+}
+
+/// A file File info asked about.
+#[derive(Debug)]
+struct Inspecting {
+    locator: Locator,
+    mode: ManagerMode,
+    recorded: Option<ChangeToken>,
 }
 
 impl App {
@@ -339,27 +394,7 @@ impl App {
                 toasts,
                 ..AppState::default()
             },
-            screen: {
-                let mut screen = Screen::new();
-                screen.set_view(
-                    ManagerMode::Library,
-                    Box::new(LibraryView::new(library).with_home(places.home.clone())),
-                );
-                screen.set_view(
-                    ManagerMode::Playlists,
-                    Box::new(PlaylistsView::new(places.home.clone())),
-                );
-                screen.set_view(
-                    ManagerMode::Sources,
-                    Box::new(SourcesView::new(places.clone())),
-                );
-                screen.set_view(
-                    ManagerMode::Settings,
-                    Box::new(SettingsView::new(config_label.clone())),
-                );
-                screen.set_places(places);
-                screen
-            },
+            screen: views(library, places, config_label.clone()),
             executor: IntentExecutor::new(
                 Arc::clone(&services.player),
                 Arc::clone(&services.library_control),
@@ -369,6 +404,8 @@ impl App {
             library: services.library,
             playlists: services.playlists,
             clock: services.clock,
+            inspections: services.inspections,
+            inspecting: None,
             keymap,
             theme,
             icons,
@@ -474,6 +511,10 @@ impl App {
                     None => Vec::new(),
                 };
             }
+            Intent::Inspect(locator) => {
+                self.inspect(locator);
+                return Vec::new();
+            }
             _ => {}
         }
         self.executor.execute(
@@ -539,6 +580,10 @@ impl App {
             AppEvent::CommandsRan(outcome) => {
                 self.commands_ran(&outcome);
                 vec![Effect::CommandsDone]
+            }
+            AppEvent::Inspected { locator, read } => {
+                self.inspected(locator, read);
+                Vec::new()
             }
         };
         for (mode, command) in std::mem::take(&mut self.state.view_commands) {
@@ -708,6 +753,38 @@ impl App {
     /// The track or album command to run, for the run loop.
     pub(crate) const fn take_commands(&mut self) -> Option<CommandPlan> {
         self.commands.take()
+    }
+
+    /// Starts reading `locator` for File info, noting what the library recorded of it to tell
+    /// whether it changed since. An answer still to come for another file is dropped when it
+    /// does.
+    fn inspect(&mut self, locator: Locator) {
+        let recorded = self.library.file_state(&locator).unwrap_or_else(|error| {
+            tracing::warn!(%error, "couldn't read what the library recorded of a file");
+            None
+        });
+        self.inspecting = Some(Inspecting {
+            locator: locator.clone(),
+            mode: self.state.ui.mode,
+            recorded,
+        });
+        self.inspections.inspect(locator);
+    }
+
+    /// A file read for File info: to the view that asked, if it's the file asked about last.
+    fn inspected(&mut self, locator: Locator, read: Result<Box<FileInfo>, InspectError>) {
+        let Some(asked) = self.inspecting.take_if(|asked| asked.locator == locator) else {
+            return;
+        };
+        let stale = inspect::changed(&read, asked.recorded);
+        self.state.view_commands.push((
+            asked.mode,
+            ViewCommand::FileInfo {
+                locator,
+                read: read.map_err(|error| error.0),
+                stale,
+            },
+        ));
     }
 
     /// The commands ran: their files are read again, whether they succeeded or not (one that

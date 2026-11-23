@@ -17,7 +17,7 @@ use std::time::Duration;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sap_audio::engine::{PlayerCommand, PlayerEvent};
-use sap_core::model::Track;
+use sap_core::model::{Locator, Track};
 use sap_core::playlist::PathStyle;
 use sap_core::ports::{Clock, ManualClock};
 use sap_core::queue::{EntryId, QueueOp};
@@ -29,7 +29,8 @@ use sap_ui::keymap::parse_sequence;
 use tempfile::TempDir;
 
 use crate::app::{
-    App, AppEvent, Effect, ExecutorOptions, LibraryControl, Player, Seeds, Services, Settings,
+    App, AppEvent, Effect, ExecutorOptions, Inspections, LibraryControl, Player, Seeds, Services,
+    Settings,
 };
 use crate::config::Config;
 
@@ -128,12 +129,28 @@ impl LibraryControl for FakeLibraryControl {
 }
 
 /// The app with fake services.
+/// Notes the files File info asks to read; the test answers with [`AppEvent::Inspected`].
+#[derive(Default)]
+pub(crate) struct FakeInspections {
+    asked: Mutex<Vec<Locator>>,
+}
+
+impl Inspections for FakeInspections {
+    fn inspect(&self, locator: Locator) {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(locator);
+    }
+}
+
 pub(crate) struct AppHarness {
     app: App,
     player: Arc<FakePlayer>,
     effects: Vec<Effect>,
     library: LibraryFixture,
     library_control: Arc<FakeLibraryControl>,
+    inspections: Arc<FakeInspections>,
     clock: Arc<ManualClock>,
     /// The playlist directory, empty at first.
     playlists: TempDir,
@@ -165,6 +182,7 @@ impl AppHarness {
         let library = LibraryFixture::new();
         let clock = Arc::new(ManualClock::new());
         let library_control = Arc::new(FakeLibraryControl::default());
+        let inspections = Arc::new(FakeInspections::default());
         let mut settings = Settings::new(config, Path::new("/nonexistent/themes"), None);
         change(&mut settings);
         // Shuffles come out the same every run.
@@ -188,6 +206,7 @@ impl AppHarness {
             library_control: Arc::clone(&library_control) as Arc<dyn LibraryControl>,
             playlists: Box::new(store),
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
+            inspections: Arc::clone(&inspections) as Arc<dyn Inspections>,
         };
         Self {
             app: App::new(settings, options, services),
@@ -195,6 +214,7 @@ impl AppHarness {
             effects: Vec::new(),
             library,
             library_control,
+            inspections,
             clock,
             playlists,
         }
@@ -232,6 +252,17 @@ impl AppHarness {
     pub(crate) fn toast(&self) -> Option<(String, bool)> {
         let toast = self.app.state().toasts.current(self.clock.now())?;
         Some((toast.text.clone(), toast.error))
+    }
+
+    /// The files File info asked to read since the last call.
+    pub(crate) fn inspections(&self) -> Vec<Locator> {
+        std::mem::take(
+            &mut *self
+                .inspections
+                .asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
     }
 
     /// The commands sent to the library service since the last call.

@@ -175,6 +175,12 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(C::Library, A::Reveal, &[c('c')], "Reveal the playing track"),
     b(
         C::LibraryTracks,
+        A::FileInfo,
+        &[c('I')],
+        "What the track's file holds",
+    ),
+    b(
+        C::LibraryTracks,
         A::EditTags,
         &[c('e')],
         "Edit the track's tags",
@@ -269,6 +275,12 @@ pub(super) const DEFAULTS: &[Default] = &[
     b(C::Queue, A::SaveQueue, &[c('w')], "Save as a playlist"),
     b(C::Queue, A::Undo, &[c('u')], "Undo the last edit"),
     b(C::Queue, A::Reveal, &[c('c')], "Reveal the playing track"),
+    b(
+        C::Queue,
+        A::FileInfo,
+        &[c('I')],
+        "What the entry's file holds",
+    ),
     b(
         C::Queue,
         A::CycleView,
