@@ -5,6 +5,7 @@
 
 mod mpeg;
 mod normalize;
+mod other;
 mod write;
 
 use std::fs::File;
@@ -13,20 +14,22 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use lofty::aac::AacFile;
+use lofty::ape::ApeFile;
 use lofty::config::ParseOptions;
 use lofty::error::FileParseError;
 use lofty::file::{AudioFile as _, FileType, TaggedFile, TaggedFileExt as _};
 use lofty::flac::FlacFile;
-use lofty::id3::v2::{Id3v2Tag, Id3v2Version};
+use lofty::id3::v2::Id3v2Version;
 use lofty::iff::aiff::AiffFile;
 use lofty::iff::wav::WavFile;
 use lofty::mp4::{AudioObjectType, Mp4Codec, Mp4File};
 use lofty::mpeg::{ChannelMode, Layer, MpegFile};
-use lofty::ogg::tag::VorbisComments;
-use lofty::ogg::{OpusFile, VorbisFile};
+use lofty::musepack::MpcFile;
+use lofty::ogg::{OpusFile, SpeexFile, VorbisFile};
 use lofty::picture::{Picture, PictureType};
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag, TagType};
+use lofty::wavpack::WavPackFile;
 use sap_core::model::{
     AacProfile, AudioProperties, BitrateMode, Channels, Codec, Container, FileInfo, InfoField,
     Locator, MusicBrainzIds, PictureInfo, PictureKind, ReplayGain, TagFormat, Track,
@@ -34,6 +37,7 @@ use sap_core::model::{
 use sap_core::ports::{InspectError, Inspector};
 
 use normalize::{clean, joined};
+use other::OwnTags;
 pub use write::{TagWriteError, TagWriter};
 
 /// The read buffer. lofty seeks between many small atoms and frames, and each seek refills the
@@ -102,13 +106,13 @@ impl TagReader {
     ///
     /// The file can't be read, isn't a supported audio format, or can't be parsed.
     pub fn read(&self, path: &Path) -> Result<Track, TagError> {
-        let parsed = parse(path, self.options)?;
+        let parsed = parse(path, self.options, false)?;
         Ok(track(path, &parsed.file, parsed.format))
     }
 
     /// Everything `path` holds, for File info (DESIGN.md §3.6c): what [`TagReader::read`] gives,
-    /// the container, every tag in the file, the fields the library doesn't keep, and the
-    /// embedded pictures, described without decoding them.
+    /// the container, every tag in the file, the fields the library doesn't keep, the embedded
+    /// pictures, described without decoding them, and every other item in the tags.
     ///
     /// # Errors
     ///
@@ -124,16 +128,15 @@ impl TagReader {
             format,
             container,
             brand,
-            id3v2,
-            vendor,
-        } = parse(path, options.read_cover_art(true))?;
+            own,
+        } = parse(path, options.read_cover_art(true), true)?;
         let tags = Tags::of(&file);
-        let tag_formats = tags
-            .0
+        let order: Vec<TagType> = tags.0.iter().map(|tag| tag.tag_type()).collect();
+        let tag_formats = order
             .iter()
-            .filter_map(|tag| tag_format(tag.tag_type(), id3v2))
+            .filter_map(|&tag_type| tag_format(tag_type, own.id3v2_version()))
             .collect();
-        let fields = info_fields(&tags, vendor.as_deref());
+        let fields = info_fields(&tags, own.vendor());
         Ok(FileInfo {
             track: track(path, &file, format),
             container,
@@ -143,6 +146,7 @@ impl TagReader {
             tag_formats,
             fields,
             pictures: pictures(&file),
+            other: own.items(&order, is_shown),
         })
     }
 }
@@ -163,27 +167,13 @@ struct Parsed {
     container: Container,
     /// An MP4's major brand.
     brand: Option<String>,
-    /// The ID3v2 tag's version, when there is one.
-    id3v2: Option<Id3v2Version>,
-    /// The Vorbis comments' vendor string: the encoder that wrote them.
-    vendor: Option<String>,
+    /// The format's own tags, kept only for inspecting.
+    own: OwnTags,
 }
 
-impl Parsed {
-    fn new(file: TaggedFile, format: Format, container: Container) -> Self {
-        Self {
-            file,
-            format,
-            container,
-            brand: None,
-            id3v2: None,
-            vendor: None,
-        }
-    }
-}
-
-/// Parses `path` with `options`. The format comes from the contents, not the extension.
-fn parse(path: &Path, options: ParseOptions) -> Result<Parsed, TagError> {
+/// Parses `path` with `options`, keeping the format's own tags when `keep` is set. The format
+/// comes from the contents, not the extension.
+fn parse(path: &Path, options: ParseOptions, keep: bool) -> Result<Parsed, TagError> {
     let io_error = |source| TagError::Io {
         path: path.to_owned(),
         source,
@@ -199,15 +189,17 @@ fn parse(path: &Path, options: ParseOptions) -> Result<Parsed, TagError> {
             path: path.to_owned(),
         });
     };
-    read_as(path, file_type, probe.into_inner(), options)
+    read_as(path, file_type, probe.into_inner(), options, keep)
 }
 
-/// Reads a file of `file_type` from `reader`, with what its concrete type tells.
+/// Reads a file of `file_type` from `reader` through its concrete lofty type, for what that
+/// type tells: the format's details and its own tags.
 fn read_as(
     path: &Path,
     file_type: FileType,
     mut reader: BufReader<File>,
     options: ParseOptions,
+    keep: bool,
 ) -> Result<Parsed, TagError> {
     let io_error = |source| TagError::Io {
         path: path.to_owned(),
@@ -217,9 +209,21 @@ fn read_as(
         path: path.to_owned(),
         source,
     };
-    let container = container(file_type);
-    let version = |tag: Option<&Id3v2Tag>| tag.map(Id3v2Tag::original_version);
-    let vendor = |comments: &VorbisComments| clean(comments.vendor());
+    let parsed = |file: TaggedFile, format: Format, own: OwnTags| Parsed {
+        file,
+        format,
+        container: container(file_type),
+        brand: None,
+        own: if keep { own } else { OwnTags::default() },
+    };
+    // A file type whose format details lofty's common properties give.
+    macro_rules! concrete {
+        ($type:ty, |$file:ident| $own:expr) => {{
+            let $file = <$type>::read_from(&mut reader, options).map_err(parse_error)?;
+            let own = if keep { $own } else { OwnTags::default() };
+            parsed($file.into(), Format::other(file_type), own)
+        }};
+    }
     Ok(match file_type {
         FileType::Mpeg => {
             let bitrate = mpeg::bitrate(&mut reader).map_err(io_error)?;
@@ -227,81 +231,73 @@ fn read_as(
             let file = MpegFile::read_from(&mut reader, options).map_err(parse_error)?;
             let format = Format::mpeg(*file.properties().layer(), bitrate)
                 .with_channels(*file.properties().channel_mode());
-            let id3v2 = version(file.id3v2());
-            Parsed {
-                id3v2,
-                ..Parsed::new(file.into(), format, container)
-            }
+            let own = OwnTags {
+                id3v2: file.id3v2().cloned(),
+                ape: file.ape().cloned(),
+                ..OwnTags::default()
+            };
+            parsed(file.into(), format, own)
         }
         FileType::Mp4 => {
             let file = Mp4File::read_from(&mut reader, options).map_err(parse_error)?;
             let properties = file.properties();
             let format = Format::mp4(properties.codec(), properties.audio_object_type());
             let brand = Some(file.ftyp().to_owned());
+            let own = OwnTags {
+                ilst: file.ilst().cloned(),
+                ..OwnTags::default()
+            };
             Parsed {
                 brand,
-                ..Parsed::new(file.into(), format, container)
+                ..parsed(file.into(), format, own)
             }
         }
         FileType::Aac => {
             let file = AacFile::read_from(&mut reader, options).map_err(parse_error)?;
             let profile = aac_profile(Some(file.properties().audio_object_type()));
-            let id3v2 = version(file.id3v2());
-            Parsed {
-                id3v2,
-                ..Parsed::new(file.into(), Format::new(Codec::Aac(profile)), container)
-            }
+            let own = OwnTags {
+                id3v2: file.id3v2().cloned(),
+                ..OwnTags::default()
+            };
+            parsed(file.into(), Format::new(Codec::Aac(profile)), own)
         }
-        FileType::Flac => {
-            let file = FlacFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let (id3v2, vendor) = (
-                version(file.id3v2()),
-                file.vorbis_comments().and_then(vendor),
-            );
-            Parsed {
-                id3v2,
-                vendor,
-                ..Parsed::new(file.into(), Format::other(file_type), container)
-            }
-        }
-        FileType::Opus => {
-            let file = OpusFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let vendor = vendor(file.vorbis_comments());
-            Parsed {
-                vendor,
-                ..Parsed::new(file.into(), Format::other(file_type), container)
-            }
-        }
-        FileType::Vorbis => {
-            let file = VorbisFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let vendor = vendor(file.vorbis_comments());
-            Parsed {
-                vendor,
-                ..Parsed::new(file.into(), Format::other(file_type), container)
-            }
-        }
-        FileType::Wav => {
-            let file = WavFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let id3v2 = version(file.id3v2());
-            Parsed {
-                id3v2,
-                ..Parsed::new(file.into(), Format::other(file_type), container)
-            }
-        }
-        FileType::Aiff => {
-            let file = AiffFile::read_from(&mut reader, options).map_err(parse_error)?;
-            let id3v2 = version(file.id3v2());
-            Parsed {
-                id3v2,
-                ..Parsed::new(file.into(), Format::other(file_type), container)
-            }
-        }
+        FileType::Flac => concrete!(FlacFile, |file| OwnTags {
+            id3v2: file.id3v2().cloned(),
+            vorbis: file.vorbis_comments().cloned(),
+            ..OwnTags::default()
+        }),
+        FileType::Opus => concrete!(OpusFile, |file| OwnTags::vorbis(file.vorbis_comments())),
+        FileType::Vorbis => concrete!(VorbisFile, |file| OwnTags::vorbis(file.vorbis_comments())),
+        FileType::Speex => concrete!(SpeexFile, |file| OwnTags::vorbis(file.vorbis_comments())),
+        FileType::Wav => concrete!(WavFile, |file| OwnTags {
+            id3v2: file.id3v2().cloned(),
+            riff: file.riff_info().cloned(),
+            ..OwnTags::default()
+        }),
+        FileType::Aiff => concrete!(AiffFile, |file| OwnTags {
+            id3v2: file.id3v2().cloned(),
+            ..OwnTags::default()
+        }),
+        FileType::Ape => concrete!(ApeFile, |file| OwnTags {
+            id3v2: file.id3v2().cloned(),
+            ape: file.ape().cloned(),
+            ..OwnTags::default()
+        }),
+        FileType::WavPack => concrete!(WavPackFile, |file| OwnTags {
+            ape: file.ape().cloned(),
+            ..OwnTags::default()
+        }),
+        FileType::Mpc => concrete!(MpcFile, |file| OwnTags {
+            id3v2: file.id3v2().cloned(),
+            ape: file.ape().cloned(),
+            ..OwnTags::default()
+        }),
         other => {
             let file = Probe::with_file_type(reader, other)
                 .options(options)
                 .read()
                 .map_err(parse_error)?;
-            Parsed::new(file, Format::other(other), container)
+            parsed(file, Format::other(other), OwnTags::default())
         }
     })
 }
@@ -359,17 +355,62 @@ const fn info_keys(field: InfoField) -> &'static [ItemKey] {
     }
 }
 
+/// The keys the [`Track`] is read from.
+const TRACK_KEYS: [ItemKey; 28] = [
+    ItemKey::TrackTitle,
+    ItemKey::TrackArtist,
+    ItemKey::TrackArtists,
+    ItemKey::AlbumArtist,
+    ItemKey::AlbumTitle,
+    ItemKey::Genre,
+    ItemKey::OriginalReleaseDate,
+    ItemKey::RecordingDate,
+    ItemKey::Year,
+    ItemKey::ReleaseDate,
+    ItemKey::TrackNumber,
+    ItemKey::TrackTotal,
+    ItemKey::DiscNumber,
+    ItemKey::DiscTotal,
+    ItemKey::FlagCompilation,
+    ItemKey::TrackArtistSortOrder,
+    ItemKey::AlbumArtistSortOrder,
+    ItemKey::AlbumTitleSortOrder,
+    ItemKey::TrackTitleSortOrder,
+    ItemKey::ReplayGainTrackGain,
+    ItemKey::ReplayGainAlbumGain,
+    ItemKey::ReplayGainTrackPeak,
+    ItemKey::ReplayGainAlbumPeak,
+    ItemKey::R128TrackGain,
+    ItemKey::R128AlbumGain,
+    ItemKey::MusicBrainzRecordingId,
+    ItemKey::MusicBrainzReleaseId,
+    ItemKey::MusicBrainzReleaseGroupId,
+];
+
+/// Whether File info shows `key` in a row of its own: a track field or an [`InfoField`].
+fn is_shown(key: ItemKey) -> bool {
+    TRACK_KEYS.contains(&key)
+        || InfoField::ALL
+            .into_iter()
+            .any(|field| info_keys(field).contains(&key))
+}
+
 /// The fields File info shows beyond the track's, each from the first tag that has it. A file
 /// with no encoder named has its Vorbis comments' vendor instead, as `mediainfo` shows it.
 fn info_fields(tags: &Tags<'_>, vendor: Option<&str>) -> Vec<(InfoField, Vec<String>)> {
     InfoField::ALL
         .into_iter()
         .filter_map(|field| {
-            let mut values = info_keys(field)
-                .iter()
-                .map(|&key| tags.values(key))
-                .find(|values| !values.is_empty())
-                .unwrap_or_default();
+            let mut values = if field == InfoField::Comment {
+                // A comment with a description (ID3v2's `iTunNORM`) is shown among the others.
+                tags.undescribed(ItemKey::Comment)
+            } else {
+                info_keys(field)
+                    .iter()
+                    .map(|&key| tags.values(key))
+                    .find(|values| !values.is_empty())
+                    .unwrap_or_default()
+            };
             if field == InfoField::Encoder && values.is_empty() {
                 values.extend(vendor.map(str::to_owned));
             }
@@ -651,6 +692,20 @@ impl<'a> Tags<'a> {
         self.0
             .iter()
             .map(|tag| tag.get_strings(key).filter_map(clean).collect::<Vec<_>>())
+            .find(|values| !values.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// Every non-empty value of `key` without a description, from the first tag that has one.
+    fn undescribed(&self, key: ItemKey) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|tag| {
+                tag.items()
+                    .filter(|item| item.key() == key && item.description().is_empty())
+                    .filter_map(|item| item.value().text().and_then(clean))
+                    .collect::<Vec<_>>()
+            })
             .find(|values| !values.is_empty())
             .unwrap_or_default()
     }

@@ -12,7 +12,9 @@ mod tag_edit;
 mod track;
 
 pub use audio::{AacProfile, AudioProperties, BitrateMode, Channels, Codec};
-pub use file_info::{Container, FileInfo, InfoField, PictureInfo, PictureKind, TagFormat};
+pub use file_info::{
+    Container, FileInfo, InfoField, OtherItem, OtherValue, PictureInfo, PictureKind, TagFormat,
+};
 pub use ids::{AlbumId, ArtistId, PlaylistId, SourceId, TrackId};
 pub use replay_gain::{AppliedGain, GainMode, GainSource, ReplayGain};
 pub use rows::{

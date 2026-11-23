@@ -31,6 +31,8 @@ pub struct FileInfo {
     /// The embedded pictures, the one shown as the cover first: the front cover if one is
     /// marked, otherwise the first.
     pub pictures: Vec<PictureInfo>,
+    /// Every other item in the file's tags, under its key as written, in the order read.
+    pub other: Vec<OtherItem>,
 }
 
 impl FileInfo {
@@ -168,6 +170,25 @@ impl InfoField {
         Self::MusicBrainzArtist,
         Self::MusicBrainzAlbumArtist,
     ];
+}
+
+/// A tag item File info has no row of its own for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherItem {
+    /// Its key as written: an ID3v2 frame ID, a `TXXX` frame's description, a Vorbis comment's
+    /// name, an MP4 atom's name.
+    pub key: String,
+    /// What it holds.
+    pub value: OtherValue,
+}
+
+/// What a tag item holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OtherValue {
+    /// Text, each value as written.
+    Text(Vec<String>),
+    /// Something else, with its size in bytes when known.
+    Binary(Option<usize>),
 }
 
 /// An embedded picture, described without decoding it.
@@ -336,6 +357,7 @@ mod tests {
             tag_formats: Vec::new(),
             fields: vec![(InfoField::Composer, vec!["Bach".to_owned()])],
             pictures: Vec::new(),
+            other: Vec::new(),
         };
         assert_eq!(info.field(InfoField::Composer), ["Bach"]);
         assert_eq!(info.field(InfoField::Comment), [] as [String; 0]);

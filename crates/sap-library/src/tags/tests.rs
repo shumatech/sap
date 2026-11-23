@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use sap_fixtures::{AudioFixture, Manifest};
 
+use sap_core::model::OtherValue;
+
 use super::*;
 
 /// The fields a fixture's manifest entry describes, as the reader should report them.
@@ -858,5 +860,217 @@ fn files_that_cant_be_inspected() {
             .0
             .starts_with("couldn't read /nonexistent/song.flac: "),
         "the cause is said too: {error}"
+    );
+}
+
+/// A copy of `fixture` in `dir`.
+fn copy_of(dir: &Path, fixture: &str) -> PathBuf {
+    let path = dir.join(fixture.rsplit('/').next().unwrap());
+    std::fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+    path
+}
+
+/// The other items' keys and values: text joined with ` | `, binary as `<n bytes>`.
+fn others(info: &FileInfo) -> Vec<(String, String)> {
+    info.other
+        .iter()
+        .map(|item| {
+            let value = match &item.value {
+                OtherValue::Text(values) => values.join(" | "),
+                OtherValue::Binary(Some(bytes)) => format!("<{bytes} bytes>"),
+                OtherValue::Binary(None) => "<binary>".to_owned(),
+            };
+            (item.key.clone(), value)
+        })
+        .collect()
+}
+
+fn pair(key: &str, value: &str) -> (String, String) {
+    (key.to_owned(), value.to_owned())
+}
+
+#[test]
+fn other_id3v2_frames_are_listed_under_their_ids_or_descriptions() {
+    use lofty::TextEncoding;
+    use lofty::config::WriteOptions;
+    use lofty::id3::v2::{
+        CommentFrame, ExtendedTextFrame, Frame, FrameId, PrivateFrame, TextInformationFrame,
+    };
+    use lofty::tag::TagExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy_of(dir.path(), "audio/same-song-128.mp3");
+    let mut file = MpegFile::read_from(
+        &mut std::fs::File::open(&path).unwrap(),
+        ParseOptions::new(),
+    )
+    .unwrap();
+    let tag = file.id3v2_mut().unwrap();
+    let utf8 = TextEncoding::UTF8;
+    for frame in [
+        Frame::UserText(ExtendedTextFrame::new(utf8, "CATALOG", "MCA-5811")),
+        Frame::UserText(ExtendedTextFrame::new(utf8, "MusicBrainz Album Id", "ac37")),
+        Frame::Comment(CommentFrame::new(utf8, *b"eng", "", "Remastered")),
+        Frame::Comment(CommentFrame::new(utf8, *b"eng", "iTunNORM", " 00000A2B")),
+        Frame::Text(TextInformationFrame::new(
+            FrameId::Valid("TBPM".into()),
+            utf8,
+            "120",
+        )),
+        Frame::Private(PrivateFrame::new("com.example", vec![1, 2, 3])),
+    ] {
+        tag.insert(frame);
+    }
+    tag.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    let info = inspect(&path);
+    assert_eq!(
+        info.field(InfoField::Comment),
+        ["Remastered"],
+        "a described comment isn't the comment"
+    );
+    let others = others(&info);
+    for expected in [
+        pair("CATALOG", "MCA-5811"),
+        pair("iTunNORM", "00000A2B"),
+        pair("TBPM", "120"),
+        pair("PRIV:com.example", "<3 bytes>"),
+    ] {
+        assert!(others.contains(&expected), "{expected:?} in {others:?}");
+    }
+    assert!(
+        !others
+            .iter()
+            .any(|(key, _)| key == "MusicBrainz Album Id" || key == "COMM"),
+        "what a row shows isn't repeated: {others:?}"
+    );
+}
+
+#[test]
+fn other_vorbis_comments_are_listed_by_name_with_every_value() {
+    use lofty::config::WriteOptions;
+    use lofty::file::AudioFile as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy_of(dir.path(), "audio/same-song.flac");
+    let mut file = lofty::flac::FlacFile::read_from(
+        &mut std::fs::File::open(&path).unwrap(),
+        ParseOptions::new(),
+    )
+    .unwrap();
+    let comments = file.vorbis_comments_mut().unwrap();
+    comments.push("CATALOGNUMBER".to_owned(), "MCA-5811".to_owned());
+    comments.push("MOOD".to_owned(), "Upbeat".to_owned());
+    comments.push("MOOD".to_owned(), "Quirky".to_owned());
+    comments.push("COMPOSER".to_owned(), "Danny Elfman".to_owned());
+    file.save_to(
+        &mut std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap(),
+        WriteOptions::default(),
+    )
+    .unwrap();
+
+    let info = inspect(&path);
+    assert_eq!(
+        others(&info),
+        [
+            pair("CATALOGNUMBER", "MCA-5811"),
+            pair("MOOD", "Upbeat | Quirky")
+        ],
+        "in order, a key once, the composer a row of its own"
+    );
+    assert_eq!(info.field(InfoField::Composer), ["Danny Elfman"]);
+}
+
+#[test]
+fn other_mp4_atoms_are_listed_by_name() {
+    use lofty::config::WriteOptions;
+    use lofty::file::AudioFile as _;
+    use lofty::mp4::{Atom, AtomData, AtomIdent, DataType};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy_of(dir.path(), "audio/same-song-aac.m4a");
+    let mut file = Mp4File::read_from(
+        &mut std::fs::File::open(&path).unwrap(),
+        ParseOptions::new(),
+    )
+    .unwrap();
+    let ilst = file.ilst_mut().unwrap();
+    let freeform = |name: &str| AtomIdent::Freeform {
+        mean: "com.apple.iTunes".into(),
+        name: name.to_owned().into(),
+    };
+    ilst.insert(Atom::new(
+        freeform("iTunSMPB"),
+        AtomData::UTF8(" 00000000 00000840".to_owned()),
+    ));
+    ilst.insert(Atom::new(
+        freeform("MusicBrainz Album Id"),
+        AtomData::UTF8("ac37".to_owned()),
+    ));
+    ilst.insert(Atom::new(
+        AtomIdent::Fourcc(*b"tmpo"),
+        AtomData::UnsignedInteger(120),
+    ));
+    ilst.insert(Atom::new(
+        AtomIdent::Fourcc(*b"xtra"),
+        AtomData::Unknown {
+            code: DataType::Reserved,
+            data: vec![0; 12],
+        },
+    ));
+    file.save_to(
+        &mut std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap(),
+        WriteOptions::default(),
+    )
+    .unwrap();
+
+    let others = others(&inspect(&path));
+    for expected in [
+        pair("iTunSMPB", "00000000 00000840"),
+        pair("tmpo", "120"),
+        pair("xtra", "<12 bytes>"),
+    ] {
+        assert!(others.contains(&expected), "{expected:?} in {others:?}");
+    }
+    assert!(
+        !others.iter().any(|(key, _)| key.starts_with("MusicBrainz")),
+        "{others:?}"
+    );
+}
+
+#[test]
+fn other_ape_items_are_listed_after_the_id3v2_ones() {
+    use lofty::ape::{ApeItem, ApeTag};
+    use lofty::config::WriteOptions;
+    use lofty::tag::{ItemValue, TagExt as _};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy_of(dir.path(), "audio/same-song-128.mp3");
+    let mut ape = ApeTag::new();
+    for (key, value) in [
+        ("Catalog", ItemValue::Text("MCA-5811".to_owned())),
+        ("Blob", ItemValue::Binary(vec![0; 10])),
+        ("Title", ItemValue::Text("Same Song".to_owned())),
+    ] {
+        ape.insert(ApeItem::new(key.to_owned(), value).unwrap());
+    }
+    ape.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    let info = inspect(&path);
+    assert_eq!(
+        info.tag_formats,
+        [TagFormat::Id3v2(Some(4)), TagFormat::Ape]
+    );
+    assert_eq!(
+        others(&info),
+        [pair("Catalog", "MCA-5811"), pair("Blob", "<10 bytes>")]
     );
 }
