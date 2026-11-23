@@ -227,6 +227,16 @@ impl WriteConn<'_> {
                 )?
                 .execute(params![track_id, artist_id, position])?;
         }
+        self.tx
+            .prepare_cached("DELETE FROM track_genres WHERE track_id = ?1")?
+            .execute([track_id])?;
+        for (position, name) in (0_i64..).zip(&track.genres) {
+            self.tx
+                .prepare_cached(
+                    "INSERT INTO track_genres (track_id, position, name) VALUES (?1, ?2, ?3)",
+                )?
+                .execute(params![track_id, position, name])?;
+        }
         Ok(TrackId(track_id))
     }
 

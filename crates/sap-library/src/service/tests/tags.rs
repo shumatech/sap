@@ -451,6 +451,42 @@ fn a_file_changed_outside_sap_is_read_again() {
 }
 
 #[test]
+fn a_scan_a_tag_write_and_a_reread_each_replace_a_tracks_genres() {
+    let harness = Harness::new();
+    album(&harness);
+    let path = harness.path("Band/Album/1.flac");
+    TagWriter::new()
+        .write(&path, &[set(TagField::Genre, "Rock;Blues")])
+        .unwrap();
+    harness.scanned();
+    let one = harness.track("Band/Album/1.flac");
+    let genres = |harness: &Harness| -> Vec<String> {
+        let db = harness.db();
+        let mut statement = db
+            .prepare("SELECT name FROM track_genres WHERE track_id = ?1 ORDER BY position")
+            .unwrap();
+        statement
+            .query_map([one.0], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(genres(&harness), ["Rock", "Blues"], "scanned");
+
+    harness.write(vec![TrackEdits::Track {
+        track: one,
+        edits: vec![TagEdit::set(TagField::Genre, ["Jazz", "Funk"])],
+    }]);
+    assert_eq!(genres(&harness), ["Jazz", "Funk"], "written");
+
+    TagWriter::new()
+        .write(&path, &[set(TagField::Genre, "Soul")])
+        .unwrap();
+    harness.reread(&["Band/Album/1.flac"]);
+    assert_eq!(genres(&harness), ["Soul"], "read again");
+}
+
+#[test]
 fn art_added_beside_an_album_or_above_it_is_found_after_a_reread() {
     let harness = Harness::new();
     album(&harness);

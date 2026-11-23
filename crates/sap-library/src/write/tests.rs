@@ -129,6 +129,7 @@ fn a_track_is_replaced_by_locator() {
         .artists(&["A", "B"])
         .album("Old")
         .title("Before")
+        .genres(&["Rock", "Blues"])
         .into();
     let first = write
         .put_track(music, &before, token(1, 1), &album(&before, "A"))
@@ -137,6 +138,7 @@ fn a_track_is_replaced_by_locator() {
         .artist("C")
         .album("New")
         .title("After")
+        .genre("Jazz")
         .into();
     let second = write
         .put_track(music, &after, token(2, 2), &album(&after, "C"))
@@ -154,6 +156,11 @@ fn a_track_is_replaced_by_locator() {
         ),
         ["C"],
         "the old credits are gone"
+    );
+    assert_eq!(
+        rows(&db, "SELECT name FROM track_genres ORDER BY position"),
+        ["Jazz"],
+        "and the old genres"
     );
 }
 
@@ -267,6 +274,7 @@ fn removing_a_source_removes_its_tracks_and_orphans() {
     let only_b: Track = track("/b/y/1.flac")
         .artists(&["Only B", "Guest"])
         .album("Y")
+        .genres(&["Rock", "Blues"])
         .into();
     let shared_b: Track = track("/b/x/1.flac").artist("Shared").album("X").into();
     write
@@ -287,6 +295,11 @@ fn removing_a_source_removes_its_tracks_and_orphans() {
         rows(&db, "SELECT CAST(count(*) AS TEXT) FROM track_artists"),
         ["1"],
         "the removed tracks' credits went with them"
+    );
+    assert_eq!(
+        rows(&db, "SELECT CAST(count(*) AS TEXT) FROM track_genres"),
+        ["0"],
+        "and their genres"
     );
     assert_eq!(
         rows(

@@ -51,7 +51,7 @@ fn the_migrations_are_valid() {
 #[test]
 fn a_new_database_has_the_whole_schema() {
     let db = LibraryDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 4);
+    assert_eq!(db.schema_version().unwrap(), 5);
     assert_eq!(db.path(), None);
     assert_eq!(
         tables(&db),
@@ -62,6 +62,7 @@ fn a_new_database_has_the_whole_schema() {
             "playlists",
             "sources",
             "track_artists",
+            "track_genres",
             "tracks"
         ]
     );
@@ -80,7 +81,7 @@ fn opening_again_keeps_the_data_and_the_version() {
         parents(&db);
     }
     let db = LibraryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 4);
+    assert_eq!(db.schema_version().unwrap(), 5);
     let sources: i64 = db
         .conn()
         .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
@@ -281,4 +282,68 @@ fn replaygain_peaks_are_added_and_every_track_is_read_again() {
         .unwrap();
     // No file has that mtime, so its change token never matches and the next scan reads it.
     assert_eq!(row, (-1, 1234, Some(-6.5), None, None));
+}
+
+#[test]
+fn genres_are_split_into_their_own_rows_and_read_again() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    migrations().to_version(&mut conn, 4).unwrap();
+    conn.execute_batch(
+        "INSERT INTO sources (id, kind, name, location, priority, added_at) \
+         VALUES (1, 'folder', 'Music', '/music', 1, 0);
+         INSERT INTO artists (id, key, name) VALUES (1, 'a', 'A');
+         INSERT INTO albums (id, key, artist_id, title) VALUES (1, 'a b', 1, 'B');",
+    )
+    .unwrap();
+    for (id, genre) in [
+        (1, Some("Rock; Classic Rock")),
+        (2, Some("Metal;Heavy Metal; ;")),
+        (3, Some("Hip-Hop/Rap")),
+        (4, None),
+    ] {
+        conn.execute(
+            "INSERT INTO tracks (id, source_id, album_id, locator, directory, mtime, size, \
+             quality, codec, bitrate_mode, genre) \
+             VALUES (?1, 1, 1, ?2, '/music', 1700000000000000000, 1234, 0, 'flac', 'unknown', ?3)",
+            rusqlite::params![id, format!("/music/{id}.flac"), genre],
+        )
+        .unwrap();
+    }
+    migrations().to_latest(&mut conn).unwrap();
+    let genres: Vec<(i64, i64, String)> = conn
+        .prepare("SELECT track_id, position, name FROM track_genres ORDER BY track_id, position")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let genre = |track: i64, position: i64, name: &str| (track, position, name.to_owned());
+    assert_eq!(
+        genres,
+        [
+            genre(1, 0, "Rock"),
+            genre(1, 1, "Classic Rock"),
+            genre(2, 0, "Metal"),
+            genre(2, 1, "Heavy Metal"),
+            genre(3, 0, "Hip-Hop/Rap"),
+        ]
+    );
+    let tracks: Vec<(Option<String>, i64)> = conn
+        .prepare("SELECT genre, mtime FROM tracks ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let read_again = |genre: &str| (Some(genre.to_owned()), -1);
+    assert_eq!(
+        tracks,
+        [
+            read_again("Rock; Classic Rock"),
+            read_again("Metal; Heavy Metal"),
+            read_again("Hip-Hop/Rap"),
+            (None, 1_700_000_000_000_000_000),
+        ],
+        "the joined form the reader stores; a track with a genre read again"
+    );
 }

@@ -225,6 +225,45 @@ fn alternatives_and_negation() {
 }
 
 #[test]
+fn genre_matches_each_genre_on_its_own() {
+    let mut library = LibraryFixture::new();
+    let music = library.source("Music", "/music");
+    for (title, genres) in [
+        ("Classic", &["Rock", "Classic Rock"][..]),
+        ("Hard", &["Hard Rock"]),
+        ("Heavy", &["Metal", "Heavy Metal"]),
+        ("French", &["Électronique"]),
+        ("None", &[]),
+    ] {
+        library.add(
+            music,
+            track(&format!("/music/{title}.flac"))
+                .artist("A")
+                .album("B")
+                .title(title)
+                .genres(genres)
+                .audio(flac()),
+        );
+    }
+    let cases: [(&str, &[&str]); 11] = [
+        ("genre=rock", &["Classic", "Hard"]),
+        ("genre==rock", &["Classic"]),
+        ("g==ROCK", &["Classic"]),
+        ("genre==rock|metal", &["Classic", "Heavy"]),
+        ("genre=rock genre=classic", &["Classic"]),
+        ("genre==rock genre==metal", &[]),
+        ("genre!=rock", &["French", "Heavy", "None"]),
+        ("-genre==rock", &["French", "Hard", "Heavy", "None"]),
+        ("genre==electronique", &["French"]),
+        (r#"genre="rock; classic rock""#, &[]),
+        ("genre==metal -genre=heavy", &[]),
+    ];
+    for (filter, expected) in cases {
+        assert_eq!(titles(&library, filter), expected, "{filter}");
+    }
+}
+
+#[test]
 fn values_are_always_bound() {
     let library = library();
     for hostile in [

@@ -156,6 +156,7 @@ impl LibraryFixture {
             "albums",
             "tracks",
             "track_artists",
+            "track_genres",
             "playlists",
             "filter_history",
         ];

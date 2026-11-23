@@ -78,7 +78,12 @@ fn places(field: Field) -> &'static [Place] {
             },
         ],
         Field::Title => &[Place::Column("t.title")],
-        Field::Genre => &[Place::Column("t.genre")],
+        // Each genre on its own (DESIGN.md §3.6, *Genres*).
+        Field::Genre => &[Place::Related {
+            key: "t.id",
+            select: "SELECT ftg.track_id FROM track_genres ftg",
+            column: "ftg.name",
+        }],
         Field::Format => &[Place::Column("t.codec")],
         Field::Path => &[Place::Column("t.locator")],
         Field::Source => &[
