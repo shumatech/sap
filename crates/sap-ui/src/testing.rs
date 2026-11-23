@@ -121,7 +121,7 @@ impl FakeLibrary {
         );
         library.tracks[wish + 3].row.alternates = 1;
         for track in &mut library.tracks[wish..wish + 5] {
-            track.row.genre = Some("Progressive Rock".to_owned());
+            track.row.genres = vec!["Progressive Rock".to_owned()];
         }
         library.add(
             "Pink Floyd",
@@ -191,7 +191,7 @@ impl FakeLibrary {
                     album: title.to_owned(),
                     album_year: Some(year),
                     year: Some(year),
-                    genre: None,
+                    genres: Vec::new(),
                     disc_no: None,
                     multi_disc: false,
                     track_no: Some(number),
@@ -451,7 +451,7 @@ impl LibraryRead for FakeLibrary {
                         .iter()
                         .map(|&id| self.name(id).to_owned())
                         .collect(),
-                    genre: row.genre.clone(),
+                    genres: row.genres.clone(),
                     year: row.year,
                     track_no: row.track_no,
                     disc_no: row.disc_no,
@@ -827,7 +827,7 @@ pub(crate) fn queue_tracks() -> Vec<Track> {
                 artist: Some(artist.clone()),
                 album: Some(album.clone()),
                 year: Some(year),
-                genre: Some(genre.clone()),
+                genres: vec![genre.clone()],
                 track_no: Some(number),
                 duration: Some(Duration::from_secs(seconds)),
                 ..Track::untagged(Locator::File(path.into()), audio.clone())

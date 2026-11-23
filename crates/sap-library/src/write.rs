@@ -183,7 +183,7 @@ impl WriteConn<'_> {
                 track.artist,
                 track.album_artist,
                 track.album,
-                track.genre,
+                columns::genres_text(&track.genres),
                 track.year,
                 track.track_no,
                 track.track_total,

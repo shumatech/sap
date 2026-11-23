@@ -169,7 +169,7 @@ fn add_others(fixture: &mut LibraryFixture, music: SourceId) -> TrackId {
             .album_artist("Daft Punk")
             .album("Random Access Memories")
             .year(2013)
-            .genre("Disco")
+            .genres(&["Disco", "Funk"])
             .number(8)
             .title("Get Lucky"),
     );
@@ -359,8 +359,13 @@ fn album_tracks_in_order_with_their_details() {
     assert_eq!(rows[1].album, "Random Access Memories");
     assert_eq!(rows[1].album_year, Some(2013));
     assert_eq!(rows[1].year, Some(2013));
-    assert_eq!(rows[1].genre.as_deref(), Some("Disco"));
-    assert_eq!(rows[0].genre, None);
+    assert_eq!(rows[1].genres, ["Disco", "Funk"], "each genre, in order");
+    let full = library
+        .reader
+        .tracks(&TrackSet::Tracks(vec![rows[1].id]), &ALL)
+        .unwrap();
+    assert_eq!(full[0].genres, ["Disco", "Funk"]);
+    assert_eq!(rows[0].genres, Vec::<String>::new());
     assert_eq!(rows[1].track_no, Some(8));
 
     let wywh = library.album("Wish You Were Here");

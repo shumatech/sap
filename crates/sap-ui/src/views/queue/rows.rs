@@ -282,7 +282,7 @@ impl QueueRow<'_> {
         [
             credit,
             track.year.map(|year| year.to_string()),
-            track.genre.clone(),
+            Some(track.genres.join("; ")),
             Some(track.audio.short()),
             track.duration.map(fmt_duration),
         ]

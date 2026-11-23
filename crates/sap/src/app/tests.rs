@@ -536,7 +536,7 @@ fn mixed() -> Vec<Track> {
         track.artist = Some(artist.to_owned());
         track.album = Some(album.to_owned());
         track.year = Some(year);
-        track.genre = Some(genre.to_owned());
+        track.genres = vec![genre.to_owned()];
         track.track_no = Some(number);
         track
     };

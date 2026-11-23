@@ -183,6 +183,23 @@ pub fn duration_from(ms: i64) -> Result<Duration, DbError> {
         .map_err(|_| corrupt("tracks.duration_ms", &ms.to_string()))
 }
 
+/// What joins a track's genres in `tracks.genre`. No genre holds a `;` (the reader splits on
+/// it), so the text splits back into the same genres.
+const GENRES_JOINED: &str = "; ";
+
+/// `tracks.genre`: the genres joined, `NULL` for none.
+#[must_use]
+pub fn genres_text(genres: &[String]) -> Option<String> {
+    (!genres.is_empty()).then(|| genres.join(GENRES_JOINED))
+}
+
+/// Reads `tracks.genre`.
+#[must_use]
+pub fn genres_from(text: Option<&str>) -> Vec<String> {
+    text.map(|text| text.split(GENRES_JOINED).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
 /// A path as column text.
 ///
 /// # Errors
@@ -226,6 +243,24 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn genres_round_trip() {
+        let genres =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+        for names in [
+            genres(&[]),
+            genres(&["Rock"]),
+            genres(&["Rock", "Hip-Hop/Rap", "Drum & Bass"]),
+        ] {
+            assert_eq!(genres_from(genres_text(&names).as_deref()), names);
+        }
+        assert_eq!(genres_text(&[]), None);
+        assert_eq!(
+            genres_text(&genres(&["Rock", "Blues"])).as_deref(),
+            Some("Rock; Blues")
+        );
     }
 
     #[test]

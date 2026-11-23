@@ -85,8 +85,8 @@ pub struct TrackRow {
     /// The track's own year, which can be older than the album's (a greatest-hits album, a
     /// reissue). `None` when its tags have none: the album's isn't put in its place.
     pub year: Option<i32>,
-    /// The genre.
-    pub genre: Option<String>,
+    /// The genres, in tag order.
+    pub genres: Vec<String>,
     /// The disc number.
     pub disc_no: Option<u32>,
     /// Whether the album has more than one disc ([`Track::multi_disc`](super::Track::multi_disc)).

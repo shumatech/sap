@@ -89,7 +89,8 @@ struct Keys {
     album: Option<String>,
     title: String,
     year: Option<i32>,
-    genre: Option<String>,
+    /// The genres, compared in order so the first leads.
+    genres: Vec<String>,
     /// A missing disc number counted as disc 1.
     disc: u32,
     track: Option<u32>,
@@ -113,7 +114,7 @@ impl Keys {
                 .clone()
                 .unwrap_or_else(|| track.display_title().into_owned()),
             year: track.year,
-            genre: track.genre.clone(),
+            genres: track.genres.clone(),
             disc: track.disc(),
             track: track.track_no,
         }
@@ -141,7 +142,18 @@ impl Keys {
         match field {
             Field::Artist => text(&self.artist, &other.artist),
             Field::Album => text(&self.album, &other.album),
-            Field::Genre => text(&self.genre, &other.genre),
+            Field::Genre => present(
+                (!self.genres.is_empty()).then_some(&self.genres),
+                (!other.genres.is_empty()).then_some(&other.genres),
+                |a, b| {
+                    a.iter()
+                        .zip(b)
+                        .map(|(a, b)| natural_cmp(a, b))
+                        .find(|order| order.is_ne())
+                        .unwrap_or_else(|| a.len().cmp(&b.len()))
+                },
+                descending,
+            ),
             Field::Title => present(
                 Some(&self.title),
                 Some(&other.title),
@@ -235,7 +247,8 @@ mod tests {
     use crate::model::{AudioProperties, Codec, Locator};
     use crate::queue::{PlayQueue, QueueOp, Selection};
 
-    /// A track from `artist|album|year|disc|track|title|genre`; empty fields are missing.
+    /// A track from `artist|album|year|disc|track|title|genres`, the genres separated by `;`;
+    /// empty fields are missing.
     fn track(spec: &str) -> Arc<Track> {
         let fields: Vec<&str> = spec.split('|').collect();
         let text = |index: usize| {
@@ -255,7 +268,9 @@ mod tests {
         track.disc_no = number(3);
         track.track_no = number(4);
         track.title = text(5);
-        track.genre = text(6);
+        track.genres = text(6)
+            .map(|genres| genres.split(';').map(str::to_owned).collect())
+            .unwrap_or_default();
         Arc::new(track)
     }
 
@@ -418,6 +433,38 @@ mod tests {
         assert_eq!(
             sorted(&specs, SortSpec::new(SortKey::Artist)),
             ["a", "b", "none"]
+        );
+    }
+
+    #[test]
+    fn several_genres_sort_by_the_first_then_the_next() {
+        let specs = [
+            "A|||||rock blues|Rock;Blues",
+            "A|||||none",
+            "A|||||rock|Rock",
+            "A|||||metal rock|Metal;Rock",
+            "A|||||rock alternative|Rock;Alternative",
+        ];
+        assert_eq!(
+            sorted(&specs, SortSpec::new(SortKey::Genre)),
+            [
+                "metal rock",
+                "rock",
+                "rock alternative",
+                "rock blues",
+                "none"
+            ],
+            "a genre alone before the same with more after it"
+        );
+        assert_eq!(
+            sorted(&specs, SortSpec::new(SortKey::Genre).descending()),
+            [
+                "rock blues",
+                "rock alternative",
+                "rock",
+                "metal rock",
+                "none"
+            ]
         );
     }
 

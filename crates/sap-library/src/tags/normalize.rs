@@ -1,8 +1,16 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-//! Turning tag values as written into `Track` fields: trimmed text, `3/12` number pairs, years
-//! from dates, gains and flags.
+//! Turning tag values as written into `Track` fields: trimmed text, genres, `3/12` number pairs,
+//! years from dates, gains and flags.
+
+use std::collections::HashSet;
+
+use lofty::id3::v1::GENRES;
+use sap_core::text::fold;
+
+/// Genres with a slash in their name besides the ID3v1 list's: Apple's.
+const SLASH_GENRES: [&str; 3] = ["Hip-Hop/Rap", "R&B/Soul", "Singer/Songwriter"];
 
 /// The value without surrounding whitespace or NUL padding, or `None` when nothing is left.
 pub(super) fn clean(value: &str) -> Option<String> {
@@ -13,6 +21,59 @@ pub(super) fn clean(value: &str) -> Option<String> {
 /// Several values shown as one: `Rock; Blues`. `None` when there are none.
 pub(super) fn joined(values: &[String]) -> Option<String> {
     (!values.is_empty()).then(|| values.join("; "))
+}
+
+/// A track's genres from the values its genre tag holds (DESIGN.md §3.6, *Genres*): each split
+/// on `;`, and in an ID3v2 tag on `/` too, a name with a slash of its own kept whole; trimmed,
+/// without empty ones, and each once, ignoring case and accents, in the order read.
+pub(super) fn genres(values: &[String], id3v2: bool) -> Vec<String> {
+    let mut seen = HashSet::new();
+    values
+        .iter()
+        .flat_map(|value| value.split(';'))
+        .flat_map(|part| {
+            if id3v2 {
+                split_slashes(part)
+            } else {
+                vec![part.to_owned()]
+            }
+        })
+        .filter_map(|genre| clean(&genre))
+        .filter(|genre| seen.insert(fold(genre)))
+        .collect()
+}
+
+/// `text` split on `/`, keeping a known name with a slash (*Hip-Hop/Rap*) whole. Each known name
+/// has one slash.
+fn split_slashes(text: &str) -> Vec<String> {
+    let parts: Vec<&str> = text.split('/').map(str::trim).collect();
+    let mut genres = Vec::new();
+    let mut index = 0;
+    while let Some(&part) = parts.get(index) {
+        let pair = parts.get(index + 1).map(|next| format!("{part}/{next}"));
+        if let Some(pair) = pair.filter(|pair| has_slash(pair)) {
+            genres.push(pair);
+            index += 2;
+        } else {
+            genres.push(part.to_owned());
+            index += 1;
+        }
+    }
+    genres
+}
+
+/// Whether `name` is a known genre with a slash in it, ignoring case.
+fn has_slash(name: &str) -> bool {
+    known_slash_names().any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// The known genres with a slash in their name.
+fn known_slash_names() -> impl Iterator<Item = &'static str> {
+    GENRES
+        .iter()
+        .copied()
+        .chain(SLASH_GENRES)
+        .filter(|name| name.contains('/'))
 }
 
 /// A track or disc number, with the total when it's written as `3/12`. Zero counts as missing.
@@ -84,6 +145,76 @@ pub(super) fn r128_gain(value: &str) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn split(values: &[&str], id3v2: bool) -> Vec<String> {
+        let values: Vec<String> = values.iter().map(|&value| value.to_owned()).collect();
+        genres(&values, id3v2)
+    }
+
+    #[test]
+    fn genres_split_on_semicolons_in_any_tag() {
+        for id3v2 in [false, true] {
+            assert_eq!(split(&["Rock; Blues"], id3v2), ["Rock", "Blues"]);
+            assert_eq!(
+                split(&["Metal;Heavy Metal"], id3v2),
+                ["Metal", "Heavy Metal"]
+            );
+            assert_eq!(
+                split(&["Rock", "Classic Rock;Blues"], id3v2),
+                ["Rock", "Classic Rock", "Blues"],
+                "several values, one of them joined"
+            );
+            assert_eq!(split(&[" ;Rock;; ", ";"], id3v2), ["Rock"], "empty parts");
+            assert_eq!(split(&[], id3v2), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn genres_split_on_slashes_only_in_id3v2() {
+        assert_eq!(split(&["Rock/Blues"], true), ["Rock", "Blues"]);
+        assert_eq!(split(&["Rock / Blues"], true), ["Rock", "Blues"]);
+        assert_eq!(split(&["Rock/Blues"], false), ["Rock/Blues"]);
+        assert_eq!(
+            split(&["Drum & Bass, Jungle"], true),
+            ["Drum & Bass, Jungle"],
+            "never on & or ,"
+        );
+    }
+
+    #[test]
+    fn genres_with_a_slash_of_their_own_stay_whole() {
+        for name in ["Hip-Hop/Rap", "R&B/Soul", "Singer/Songwriter", "Pop/Funk"] {
+            assert_eq!(split(&[name], true), [name]);
+        }
+        assert_eq!(split(&["hip-hop/rap"], true), ["hip-hop/rap"], "any case");
+        assert_eq!(
+            split(&["Rock/Hip-Hop/Rap/Soul"], true),
+            ["Rock", "Hip-Hop/Rap", "Soul"],
+            "among others"
+        );
+        assert_eq!(
+            split(&["Hip-Hop / Rap"], true),
+            ["Hip-Hop/Rap"],
+            "spaced, it's kept as the name"
+        );
+        assert!(
+            known_slash_names().all(|name| name.matches('/').count() == 1),
+            "split_slashes pairs up two parts"
+        );
+    }
+
+    #[test]
+    fn genres_are_kept_once_in_the_order_read() {
+        assert_eq!(
+            split(
+                &["Rock; Électronique", "rock", "Electronique; Blues"],
+                false
+            ),
+            ["Rock", "Électronique", "Blues"],
+            "the first spelling, ignoring case and accents"
+        );
+        assert_eq!(split(&["Rock/Rock;ROCK"], true), ["Rock"]);
+    }
 
     #[test]
     fn text_is_trimmed() {

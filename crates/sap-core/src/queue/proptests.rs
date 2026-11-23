@@ -102,7 +102,7 @@ impl Tracks {
                 };
                 track.artist = pick(&["The Who", "Rush", "rush"]);
                 track.album = pick(&["Moving Pictures", "Tommy"]);
-                track.genre = pick(&["Rock"]);
+                track.genres = pick(&["Rock"]).into_iter().collect();
                 track.year =
                     (!n.is_multiple_of(3)).then(|| 1970 + i32::try_from(n % 4).unwrap_or(0));
                 track.track_no = (!n.is_multiple_of(5)).then(|| u32::try_from(n % 4).unwrap_or(0));

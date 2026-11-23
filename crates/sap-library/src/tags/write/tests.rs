@@ -91,7 +91,7 @@ fn every_field_is_written_in_every_format() {
         expected.artists = vec!["First".to_owned(), "Second".to_owned()];
         expected.album_artist = Some("Edited Album Artist".to_owned());
         expected.album = Some("Edited Album".to_owned());
-        expected.genre = Some("Rock; Blues".to_owned());
+        expected.genres = vec!["Rock".to_owned(), "Blues".to_owned()];
         (expected.track_no, expected.track_total) = (Some(7), Some(9));
         (expected.disc_no, expected.disc_total) = (Some(2), Some(3));
         assert_read(&path, expected, fixture);
@@ -113,7 +113,7 @@ fn every_field_is_removed_in_every_format() {
         expected.artists = Vec::new();
         expected.album_artist = None;
         expected.album = None;
-        expected.genre = None;
+        expected.genres = Vec::new();
         (expected.track_no, expected.track_total) = (None, None);
         (expected.disc_no, expected.disc_total) = (None, None);
         assert_read(&path, expected, fixture);
@@ -577,7 +577,7 @@ fn a_new_genre_replaces_an_mp4_numbered_genre() {
     ));
     audio.set_ilst(ilst);
     audio.save_to_path(&path, WriteOptions::default()).unwrap();
-    assert_eq!(read(&path).genre.as_deref(), Some("Rock"));
+    assert_eq!(read(&path).genres, ["Rock"]);
 
     let numbered = |path: &Path| {
         let audio = Mp4File::read_from(&mut File::open(path).unwrap(), as_written()).unwrap();
@@ -590,11 +590,11 @@ fn a_new_genre_replaces_an_mp4_numbered_genre() {
     fs::copy(&path, &removed).unwrap();
 
     write(&path, &[TagEdit::set(TagField::Genre, ["Jazz"])]);
-    assert_eq!(read(&path).genre.as_deref(), Some("Jazz"));
+    assert_eq!(read(&path).genres, ["Jazz"]);
     assert!(!numbered(&path));
     // Removing the genre removes the numbered one too, or it would read as Rock again.
     write(&removed, &[TagEdit::remove(TagField::Genre)]);
-    assert_eq!(read(&removed).genre, None);
+    assert_eq!(read(&removed).genres, Vec::<String>::new());
     assert!(!numbered(&removed));
 }
 
@@ -878,7 +878,7 @@ fn an_id3v1_tag_beside_id3v2_gets_the_fields_it_holds() {
         ],
     );
     let track = read(&path);
-    assert_eq!((track.title, track.genre), (None, None));
+    assert_eq!((track.title, track.genres), (None, Vec::new()));
     let tag = id3v1(&path);
     assert_eq!((tag.title, tag.genre), (None, None));
 }
@@ -957,3 +957,58 @@ fn an_ape_tag_beside_id3v2_gets_the_fields_it_holds() {
 }
 
 mod in_place;
+
+#[test]
+fn a_joined_genre_is_left_alone_until_the_genre_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/same-song.flac");
+    let mut file = lofty::read_from_path(&path).unwrap();
+    file.primary_tag_mut()
+        .unwrap()
+        .insert_text(ItemKey::Genre, "Rock;Blues".to_owned());
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+    let genres = |path: &Path| -> Vec<String> {
+        let audio = FlacFile::read_from(&mut File::open(path).unwrap(), as_written()).unwrap();
+        audio
+            .vorbis_comments()
+            .into_iter()
+            .flat_map(|comments| comments.get_all("GENRE"))
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(read(&path).genres, ["Rock", "Blues"]);
+
+    write(&path, &[TagEdit::set(TagField::Title, ["Edited"])]);
+    assert_eq!(genres(&path), ["Rock;Blues"], "not edited");
+    write(
+        &path,
+        &[TagEdit::set(TagField::Genre, ["Rock", "Blues", "Jazz"])],
+    );
+    assert_eq!(genres(&path), ["Rock", "Blues", "Jazz"], "separate values");
+}
+
+#[test]
+fn several_genres_in_id3v2_3_are_joined_with_semicolons() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(&dir, "audio/id3-chunk.wav");
+    assert_eq!(id3v2(&path).original_version(), Id3v2Version::V3);
+    let genre = |path: &Path| -> Option<String> {
+        id3v2_as_written(path)
+            .get_text(&FrameId::Valid(Cow::Borrowed("TCON")))
+            .map(str::to_owned)
+    };
+    write(
+        &path,
+        &[TagEdit::set(TagField::Genre, ["Rock", "Hip-Hop/Rap"])],
+    );
+    assert_eq!(genre(&path).as_deref(), Some("Rock; Hip-Hop/Rap"));
+    assert_eq!(read(&path).genres, ["Rock", "Hip-Hop/Rap"]);
+
+    // 2.4 keeps them separate values.
+    let modern = copy(&dir, "audio/same-song-128.mp3");
+    write(&modern, &[TagEdit::set(TagField::Genre, ["Rock", "Blues"])]);
+    let tcon = id3v2(&modern)
+        .get_text(&FrameId::Valid(Cow::Borrowed("TCON")))
+        .map(str::to_owned);
+    assert_eq!(tcon.as_deref(), Some("Rock\0Blues"));
+}

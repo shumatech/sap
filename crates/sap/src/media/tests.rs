@@ -25,7 +25,7 @@ fn queued() -> (PlayQueue, EntryId) {
     track.album_artist = Some("Rush".into());
     track.track_no = Some(2);
     track.disc_no = Some(1);
-    track.genre = Some("Rock".into());
+    track.genres = vec!["Rock".into()];
     track.duration = Some(secs(370));
     let mut queue = PlayQueue::new();
     let ids = queue.apply(QueueOp::Append(vec![Arc::new(track)]));
@@ -174,7 +174,7 @@ fn the_state_shows_the_track_and_what_can_be_done() {
                 album_artist: Some("Rush".into()),
                 track_no: Some(2),
                 disc_no: Some(1),
-                genre: Some("Rock".into()),
+                genres: vec!["Rock".into()],
                 length: Some(secs(370)),
                 file: Some("/music/Rush/Moving Pictures/02 Red Barchetta.flac".into()),
             }),

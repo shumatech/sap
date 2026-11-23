@@ -135,8 +135,8 @@ pub struct MediaTrack {
     pub track_no: Option<u32>,
     /// The disc number.
     pub disc_no: Option<u32>,
-    /// The genre.
-    pub genre: Option<String>,
+    /// The genres.
+    pub genres: Vec<String>,
     /// The length.
     pub length: Option<Duration>,
     /// The file.
@@ -161,7 +161,7 @@ impl MediaTrack {
             album_artist: track.album_artist.clone(),
             track_no: track.track_no,
             disc_no: track.disc_no,
-            genre: track.genre.clone(),
+            genres: track.genres.clone(),
             length: track.duration,
             file: track.locator.as_path().map(ToOwned::to_owned),
         }

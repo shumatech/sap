@@ -125,7 +125,7 @@ pub fn tag_completeness(track: &Track, has_artwork: bool) -> u32 {
         track.artist.is_some(),
         track.album_artist.is_some(),
         track.album.is_some(),
-        track.genre.is_some(),
+        !track.genres.is_empty(),
         track.year.is_some(),
         track.track_no.is_some(),
         track.disc_no.is_some(),

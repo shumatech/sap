@@ -23,7 +23,7 @@ fn numb() -> Track {
         title: Some("Comfortably Numb".into()),
         artist: Some("Pink Floyd".into()),
         album: Some("The Wall".into()),
-        genre: Some("Progressive Rock".into()),
+        genres: vec!["Progressive Rock".into()],
         year: Some(1979),
         track_no: Some(6),
         track_total: Some(13),
@@ -230,7 +230,7 @@ fn the_disc_shows_when_the_album_has_more_than_one() {
 #[test]
 fn missing_fields_go_with_their_separators() {
     let mut track = numb();
-    track.genre = None;
+    track.genres = Vec::new();
     track.disc_no = None;
     track.disc_total = None;
     track.year = None;

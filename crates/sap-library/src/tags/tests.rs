@@ -22,7 +22,7 @@ struct Seen {
     track: (Option<u32>, Option<u32>),
     disc: (Option<u32>, Option<u32>),
     year: Option<i32>,
-    genre: Option<String>,
+    genres: Vec<String>,
     compilation: bool,
     sort: (Option<String>, Option<String>),
 }
@@ -42,7 +42,7 @@ impl Seen {
             track: (track.track_no, track.track_total),
             disc: (track.disc_no, track.disc_total),
             year: track.year,
-            genre: track.genre.clone(),
+            genres: track.genres.clone(),
             compilation: track.compilation,
             sort: (track.sort_artist.clone(), track.sort_album_artist.clone()),
         }
@@ -81,7 +81,7 @@ impl Seen {
             track: (tags.track, tags.track_total),
             disc: (tags.disc, tags.disc_total),
             year: tags.year,
-            genre: normalize::joined(&tags.genres),
+            genres: tags.genres.clone(),
             compilation: tags.compilation,
             sort: (tags.artist_sort.clone(), tags.album_artist_sort.clone()),
         }
@@ -146,6 +146,92 @@ fn display_artist_and_credited_artists() {
     let single = read("audio/same-song.flac");
     assert_eq!(single.artist.as_deref(), Some("Fixture Artist"));
     assert_eq!(single.artists, ["Fixture Artist"]);
+}
+
+/// A copy of `fixture` in `dir` whose genre tag holds `genres`, written by lofty.
+fn with_genres(dir: &tempfile::TempDir, fixture: &str, genres: &[&str]) -> PathBuf {
+    use lofty::config::WriteOptions;
+    use lofty::tag::{ItemValue, TagItem};
+
+    let path = dir.path().join(fixture.rsplit('/').next().unwrap());
+    std::fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+    let mut file = lofty::read_from_path(&path).unwrap();
+    let tag = file.primary_tag_mut().unwrap();
+    tag.remove_key(ItemKey::Genre);
+    for &genre in genres {
+        tag.push(TagItem::new(
+            ItemKey::Genre,
+            ItemValue::Text(genre.to_owned()),
+        ));
+    }
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+    path
+}
+
+/// An MP3 of `no-tags.mp3`'s audio with an ID3v2 tag of `version` holding only a `TCON` frame of
+/// `text` (ISO-8859-1), as written, with no conversion by lofty.
+fn mp3_with_genre(dir: &tempfile::TempDir, version: u8, text: &str) -> PathBuf {
+    let size = |size: usize, synchsafe: bool| -> [u8; 4] {
+        let size = u32::try_from(size).unwrap();
+        if synchsafe {
+            [21, 14, 7, 0].map(|shift| u8::try_from((size >> shift) & 0x7F).unwrap())
+        } else {
+            size.to_be_bytes()
+        }
+    };
+    let mut frame = b"TCON".to_vec();
+    frame.extend(size(text.len() + 1, version == 4));
+    frame.extend([0, 0, 0]);
+    frame.extend(text.as_bytes());
+    let mut bytes = vec![b'I', b'D', b'3', version, 0, 0];
+    bytes.extend(size(frame.len(), true));
+    bytes.extend(frame);
+    bytes.extend(std::fs::read(sap_fixtures::path("audio/no-tags.mp3")).unwrap());
+    let path = dir.path().join(format!("v2.{version} {}.mp3", text.len()));
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn genres_of(path: &Path) -> Vec<String> {
+    TagReader::new()
+        .read(path)
+        .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+        .genres
+}
+
+#[test]
+fn several_genres_are_read_from_each_format() {
+    let dir = tempfile::tempdir().unwrap();
+    for fixture in [
+        "audio/same-song.flac",
+        "audio/same-song.ogg",
+        "audio/same-song-aac.m4a",
+        "audio/same-song-128.mp3",
+    ] {
+        let path = with_genres(&dir, fixture, &["Rock; Blues", "Jazz", "rock"]);
+        assert_eq!(
+            genres_of(&path),
+            ["Rock", "Blues", "Jazz"],
+            "{fixture}: separate values, one joined, a repeat"
+        );
+    }
+    // A slash is part of the name outside ID3v2.
+    for fixture in ["audio/same-song.flac", "audio/same-song-aac.m4a"] {
+        let path = with_genres(&dir, fixture, &["Rock/Pop", "Hip-Hop/Rap"]);
+        assert_eq!(genres_of(&path), ["Rock/Pop", "Hip-Hop/Rap"], "{fixture}");
+    }
+}
+
+#[test]
+fn id3v2_genres_split_on_slashes_nulls_and_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |version, text| genres_of(&mp3_with_genre(&dir, version, text));
+    assert_eq!(read(3, "Rock/Blues"), ["Rock", "Blues"]);
+    assert_eq!(read(3, "Rock; Blues"), ["Rock", "Blues"]);
+    assert_eq!(read(3, "Rock/Hip-Hop/Rap"), ["Rock", "Hip-Hop/Rap"]);
+    assert_eq!(read(3, "(17)(24)"), ["Rock", "Soundtrack"], "ID3v1 numbers");
+    assert_eq!(read(4, "Rock\0Blues/Jazz"), ["Rock", "Blues", "Jazz"]);
+    assert_eq!(read(4, "Singer/Songwriter"), ["Singer/Songwriter"]);
 }
 
 #[test]

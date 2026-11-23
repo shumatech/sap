@@ -306,7 +306,7 @@ impl TrackEntry<'_> {
             .year
             .filter(|&year| !all_albums || row.album_year != Some(year))
             .map(|year| year.to_string());
-        let genre = row.genre.clone().filter(|genre| !genre.is_empty());
+        let genre = Some(row.genres.join("; ")).filter(|genre| !genre.is_empty());
         let format = Some(row.audio.short()).filter(|format| !format.is_empty());
         // In the order shown, each with the round it goes in: 0 for never.
         let mut fields = [

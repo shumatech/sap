@@ -198,7 +198,7 @@ fn the_wall() -> Vec<Track> {
         );
         track.disc_no = Some(disc);
         track.track_total = Some(if disc == 1 { 13 } else { 13 - 1 });
-        track.genre = Some("Rock".to_owned());
+        track.genres = vec!["Rock".to_owned()];
         track.year = Some(1979);
         track
     })
@@ -242,7 +242,7 @@ fn edits_sent(harness: &mut AppHarness) -> Vec<(TrackId, Vec<TagEdit>)> {
 fn e_on_an_album_shows_the_tags_its_tracks_share() {
     let (mut harness, music, _) = animals();
     let mut pigs = library_track("Pink Floyd", "Animals", 1, "Pigs on the Wing");
-    pigs.genre = Some("Progressive Rock".to_owned());
+    pigs.genres = vec!["Progressive Rock".to_owned()];
     harness.library().add(music, pigs);
     for track in the_wall() {
         harness.library().add(music, track);

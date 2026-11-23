@@ -457,8 +457,8 @@ impl<'a> PlayerPanel<'a> {
         if let Some(year) = track.year {
             lines.push((Some("Year"), year.to_string(), StyleKey::Text));
         }
-        if let Some(genre) = &track.genre {
-            lines.push((Some("Genre"), genre.clone(), StyleKey::Text));
+        if !track.genres.is_empty() {
+            lines.push((Some("Genre"), track.genres.join("; "), StyleKey::Text));
         }
         lines.push((Some("Format"), self.format_line(track), StyleKey::Text));
         // The last line is the position bar.
@@ -595,7 +595,7 @@ fn compact_details(track: &Track) -> String {
     let groups: Vec<String> = [
         (!number.is_empty()).then(|| number.join(" · ")),
         track.year.map(|year| year.to_string()),
-        track.genre.clone(),
+        Some(track.genres.join("; ")),
         Some(track.audio.short()),
     ]
     .into_iter()

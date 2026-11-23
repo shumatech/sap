@@ -8,7 +8,9 @@ use std::borrow::Cow;
 
 use lofty::TextEncoding;
 use lofty::id3::v1::{GENRES, Id3v1Tag};
-use lofty::id3::v2::{Frame, FrameId, Id3v2Tag, TextInformationFrame, TimestampFrame, upgrade_v3};
+use lofty::id3::v2::{
+    Frame, FrameId, Id3v2Tag, Id3v2Version, TextInformationFrame, TimestampFrame, upgrade_v3,
+};
 use lofty::tag::items::Timestamp;
 use lofty::tag::{Accessor as _, ItemKey, TagType};
 
@@ -100,7 +102,13 @@ impl NativeTag for Id3v2Tag {
             self.insert(Frame::Timestamp(frame));
             return true;
         }
-        let text = values.join(&ID3_SEPARATOR.to_string());
+        // Several genres in ID3v2.3 are one value joined with `; `: lofty would write the nulls
+        // as `(Rock)Blues`, the form of ID3v1 genre numbers, which other players show as it is.
+        let text = if key == ItemKey::Genre && self.original_version() == Id3v2Version::V3 {
+            values.join(JOINED)
+        } else {
+            values.join(&ID3_SEPARATOR.to_string())
+        };
         // A name that isn't a frame id (`ARTISTS`) is a user text frame's description.
         match FrameId::new(name.to_owned()) {
             Ok(id @ FrameId::Valid(_)) if name.starts_with('T') && name != "TXXX" => {

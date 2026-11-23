@@ -30,7 +30,7 @@ fn shown() -> MediaTrack {
         album_artist: Some("Rush".into()),
         track_no: Some(2),
         disc_no: Some(1),
-        genre: Some("Rock".into()),
+        genres: vec!["Rock".into(), "Progressive Rock".into()],
         ..MediaTrack::new(&queue.entries()[0])
     }
 }
@@ -71,7 +71,11 @@ fn the_metadata_is_the_tracks() {
     assert_eq!(shown.album_artist(), Some(vec!["Rush".to_owned()]));
     assert_eq!(shown.track_number(), Some(2));
     assert_eq!(shown.disc_number(), Some(1));
-    assert_eq!(shown.genre(), Some(vec!["Rock".to_owned()]));
+    assert_eq!(
+        shown.genre(),
+        Some(vec!["Rock".to_owned(), "Progressive Rock".to_owned()]),
+        "every genre"
+    );
     assert_eq!(shown.length(), Some(Time::from_secs(370)));
     assert_eq!(
         shown.url().as_deref(),

@@ -310,7 +310,7 @@ fn metadata(state: &MediaState, art_url: Option<&str>) -> Metadata {
     metadata.set_album_artist(track.album_artist.clone().map(|artist| [artist]));
     metadata.set_track_number(track.track_no.and_then(|number| i32::try_from(number).ok()));
     metadata.set_disc_number(track.disc_no.and_then(|number| i32::try_from(number).ok()));
-    metadata.set_genre(track.genre.clone().map(|genre| [genre]));
+    metadata.set_genre((!track.genres.is_empty()).then(|| track.genres.clone()));
     metadata.set_length(track.length.map(time));
     metadata.set_url(track.file.as_deref().map(file_url));
     metadata.set_art_url(art_url);

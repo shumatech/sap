@@ -1139,7 +1139,7 @@ fn playing_every_field(theme: &str) -> World {
     track.album = Some("Moving Pictures".into());
     track.year = Some(1981);
     track.track_no = Some(1);
-    track.genre = Some("Progressive Rock".into());
+    track.genres = vec!["Progressive Rock".into()];
     world.queue.apply(QueueOp::Append(vec![Arc::new(track)]));
     world.play(0, Duration::from_secs(62));
     world

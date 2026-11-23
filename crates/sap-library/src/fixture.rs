@@ -226,7 +226,13 @@ impl TrackBuilder {
 
     /// The genre.
     pub fn genre(mut self, genre: &str) -> Self {
-        self.0.genre = Some(genre.to_owned());
+        self.0.genres = vec![genre.to_owned()];
+        self
+    }
+
+    /// Several genres.
+    pub fn genres(mut self, genres: &[&str]) -> Self {
+        self.0.genres = genres.iter().map(|&genre| genre.to_owned()).collect();
         self
     }
 

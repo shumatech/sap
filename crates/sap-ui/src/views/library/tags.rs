@@ -440,7 +440,7 @@ fn track_fields(track: &Track) -> Vec<(TagField, Original)> {
             TagField::Year,
             Original::Value(track.year.map(|year| year.to_string()).unwrap_or_default()),
         ),
-        (TagField::Genre, text(&track.genre)),
+        (TagField::Genre, Original::Value(track.genres.join("; "))),
     ]);
     fields
 }
@@ -468,7 +468,7 @@ fn album_fields(tracks: &[Track]) -> Vec<(TagField, Original)> {
             TagField::Year,
             common(&|track| track.year.map(|year| year.to_string()).unwrap_or_default()),
         ),
-        (TagField::Genre, common(&|track| text(&track.genre))),
+        (TagField::Genre, common(&|track| track.genres.join("; "))),
         (
             TagField::TrackTotal,
             common(&|track| number(track.track_total)),

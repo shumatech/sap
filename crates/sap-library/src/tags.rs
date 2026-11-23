@@ -20,7 +20,7 @@ use lofty::mp4::{AudioObjectType, Mp4Codec, Mp4File};
 use lofty::mpeg::{ChannelMode, Layer, MpegFile};
 use lofty::picture::PictureType;
 use lofty::probe::Probe;
-use lofty::tag::{ItemKey, Tag};
+use lofty::tag::{ItemKey, Tag, TagType};
 use sap_core::model::{
     AacProfile, AudioProperties, BitrateMode, Channels, Codec, Locator, MusicBrainzIds, ReplayGain,
     Track,
@@ -323,7 +323,7 @@ fn track(path: &Path, file: &TaggedFile, format: Format) -> Track {
     };
     track.album_artist = tags.text(ItemKey::AlbumArtist);
     track.album = tags.text(ItemKey::AlbumTitle);
-    track.genre = tags.text(ItemKey::Genre);
+    track.genres = tags.genres();
     track.year = [
         ItemKey::OriginalReleaseDate,
         ItemKey::RecordingDate,
@@ -375,6 +375,20 @@ impl<'a> Tags<'a> {
             .iter()
             .map(|tag| tag.get_strings(key).filter_map(clean).collect::<Vec<_>>())
             .find(|values| !values.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// The genres, from the first tag that has any (DESIGN.md §3.6, *Genres*). How they're split
+    /// depends on that tag's type.
+    fn genres(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .find_map(|tag| {
+                let values: Vec<String> =
+                    tag.get_strings(ItemKey::Genre).filter_map(clean).collect();
+                (!values.is_empty())
+                    .then(|| normalize::genres(&values, tag.tag_type() == TagType::Id3v2))
+            })
             .unwrap_or_default()
     }
 
