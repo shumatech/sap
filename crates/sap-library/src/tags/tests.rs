@@ -602,3 +602,261 @@ fn opus_r128_gains_have_no_peaks_and_bad_peaks_are_dropped() {
         }
     );
 }
+
+fn inspect(path: &Path) -> FileInfo {
+    TagReader::new()
+        .inspect(path)
+        .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+}
+
+#[test]
+fn every_fixture_is_inspected_as_it_is_read() {
+    let manifest = Manifest::load().unwrap();
+    for fixture in &manifest.audio {
+        let path = sap_fixtures::path(&fixture.path);
+        let info = inspect(&path);
+        assert_eq!(info.track, read(&fixture.path), "{}", fixture.path);
+        let metadata = std::fs::metadata(&path).unwrap();
+        assert_eq!(info.size, metadata.len(), "{}", fixture.path);
+        assert_eq!(info.modified, metadata.modified().ok(), "{}", fixture.path);
+        let expected = {
+            use sap_fixtures::Codec as Fixture;
+            match fixture.codec {
+                Fixture::Flac => Container::Flac,
+                Fixture::Mp3 => Container::MpegAudio,
+                Fixture::Alac | Fixture::Aac => Container::Mpeg4,
+                Fixture::Vorbis | Fixture::Opus => Container::Ogg,
+                Fixture::Wav => Container::Wave,
+                Fixture::Aiff => Container::Aiff,
+            }
+        };
+        assert_eq!(info.container, expected, "{}", fixture.path);
+    }
+}
+
+#[test]
+fn the_container_tags_and_pictures_are_named() {
+    let m4a = inspect(&sap_fixtures::path("audio/same-song-aac.m4a"));
+    assert_eq!(m4a.brand.as_deref(), Some("M4A "));
+    assert_eq!(m4a.tag_formats, [TagFormat::Mp4]);
+    assert_eq!(
+        m4a.pictures,
+        [PictureInfo {
+            kind: PictureKind::Other,
+            format: Some("JPEG".to_owned()),
+            dimensions: Some((300, 300)),
+            bytes: 11_222,
+        }]
+    );
+    let flac = inspect(&sap_fixtures::path("audio/same-song.flac"));
+    assert_eq!(flac.brand, None);
+    assert_eq!(flac.tag_formats, [TagFormat::VorbisComments]);
+    assert_eq!(flac.field(InfoField::Encoder), ["ffmpeg"]);
+    assert_eq!(flac.field(InfoField::Date), ["2024"]);
+    assert_eq!(
+        inspect(&sap_fixtures::path("audio/id3-chunk.wav")).tag_formats,
+        [TagFormat::Id3v2(Some(3))]
+    );
+    assert_eq!(
+        inspect(&sap_fixtures::path("audio/same-song.aiff")).tag_formats,
+        [TagFormat::Id3v2(Some(4)), TagFormat::AiffText],
+        "the tag fields are read from first, first"
+    );
+    let untagged = inspect(&sap_fixtures::path("audio/no-tags.mp3"));
+    assert_eq!(untagged.tag_formats, []);
+    assert_eq!(untagged.fields, []);
+    assert_eq!(untagged.pictures, []);
+}
+
+/// A copy of `fixture` in `dir` with `items` written to its main tag.
+fn with_items(dir: &Path, fixture: &str, items: &[(ItemKey, &str)]) -> PathBuf {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile as _, TaggedFileExt as _};
+
+    let path = dir.join(fixture.rsplit('/').next().unwrap());
+    std::fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+    let mut file = lofty::read_from_path(&path).unwrap();
+    let tag_type = file.primary_tag_type();
+    if file.tag(tag_type).is_none() {
+        file.insert_tag(Tag::new(tag_type));
+    }
+    let tag = file.tag_mut(tag_type).unwrap();
+    for (key, value) in items {
+        tag.remove_key(*key);
+        assert!(
+            tag.insert_text(*key, (*value).to_owned()),
+            "{fixture}: {key:?} written"
+        );
+    }
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+    path
+}
+
+#[test]
+fn the_fields_the_library_doesnt_keep_are_read_in_every_tag_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let items = [
+        (ItemKey::EncoderSoftware, "LAME 3.100"),
+        (ItemKey::RecordingDate, "1987-03-02"),
+        (ItemKey::OriginalReleaseDate, "1985-11-01"),
+        (ItemKey::ReleaseDate, "1987-03-02"),
+        (ItemKey::Composer, "Danny Elfman"),
+        (ItemKey::Comment, "Remastered"),
+        (ItemKey::Label, "MCA"),
+        (ItemKey::CopyrightMessage, "℗ 1987 MCA Records"),
+        (ItemKey::Isrc, "USMC18700001"),
+        (
+            ItemKey::MusicBrainzArtistId,
+            "166bc1cb-a2b7-412d-bcd5-5f439d2cf5f1",
+        ),
+        (
+            ItemKey::MusicBrainzReleaseArtistId,
+            "166bc1cb-a2b7-412d-bcd5-5f439d2cf5f1",
+        ),
+    ];
+    for fixture in [
+        "audio/same-song.flac",
+        "audio/same-song.ogg",
+        "audio/same-song-aac.m4a",
+        "audio/same-song-128.mp3",
+    ] {
+        let info = inspect(&with_items(dir.path(), fixture, &items));
+        let fields: Vec<InfoField> = info.fields.iter().map(|(field, _)| *field).collect();
+        assert_eq!(
+            fields,
+            [
+                InfoField::Encoder,
+                InfoField::Date,
+                InfoField::OriginalDate,
+                InfoField::ReleaseDate,
+                InfoField::Composer,
+                InfoField::Comment,
+                InfoField::Publisher,
+                InfoField::Copyright,
+                InfoField::Isrc,
+                InfoField::MusicBrainzArtist,
+                InfoField::MusicBrainzAlbumArtist,
+            ],
+            "{fixture}: in order"
+        );
+        assert_eq!(info.field(InfoField::Encoder), ["LAME 3.100"], "{fixture}");
+        assert_eq!(info.field(InfoField::Date), ["1987-03-02"], "{fixture}");
+        assert_eq!(info.field(InfoField::Publisher), ["MCA"], "{fixture}");
+        assert_eq!(
+            info.field(InfoField::Copyright),
+            ["℗ 1987 MCA Records"],
+            "{fixture}"
+        );
+        assert_eq!(info.track.year, Some(1985), "{fixture}: the year read");
+    }
+}
+
+#[test]
+fn lyrics_are_read_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let lyrics = "Line one\nLine two\nLine three";
+    for fixture in ["audio/same-song.flac", "audio/same-song-aac.m4a"] {
+        let path = with_items(dir.path(), fixture, &[(ItemKey::Lyrics, lyrics)]);
+        assert_eq!(
+            inspect(&path).field(InfoField::Lyrics),
+            [lyrics],
+            "{fixture}"
+        );
+    }
+}
+
+#[test]
+fn without_an_encoder_tag_the_vorbis_vendor_names_it() {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile as _, TaggedFileExt as _};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("same-song.flac");
+    std::fs::copy(sap_fixtures::path("audio/same-song.flac"), &path).unwrap();
+    let mut file = lofty::read_from_path(&path).unwrap();
+    file.primary_tag_mut()
+        .unwrap()
+        .remove_key(ItemKey::EncoderSoftware);
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+    let vendor = lofty::flac::FlacFile::read_from(
+        &mut std::fs::File::open(&path).unwrap(),
+        ParseOptions::new(),
+    )
+    .unwrap()
+    .vorbis_comments()
+    .unwrap()
+    .vendor()
+    .to_owned();
+    assert_ne!(vendor, "");
+    assert_eq!(inspect(&path).field(InfoField::Encoder), [vendor]);
+}
+
+#[test]
+fn the_front_cover_comes_first_and_every_picture_is_described() {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile as _, TaggedFileExt as _};
+    use lofty::picture::{MimeType, Picture};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("same-song-128.mp3");
+    std::fs::copy(sap_fixtures::path("audio/same-song-128.mp3"), &path).unwrap();
+    let image = |name: &str| std::fs::read(sap_fixtures::path(&format!("images/{name}"))).unwrap();
+    let mut file = lofty::read_from_path(&path).unwrap();
+    let tag = file.primary_tag_mut().unwrap();
+    for (data, kind, mime) in [
+        (image("wide.jpg"), PictureType::CoverBack, MimeType::Jpeg),
+        (image("cover.png"), PictureType::CoverFront, MimeType::Png),
+        (b"not an image".to_vec(), PictureType::Artist, MimeType::Gif),
+    ] {
+        tag.push_picture(
+            Picture::unchecked(data)
+                .pic_type(kind)
+                .mime_type(mime)
+                .build(),
+        );
+    }
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+
+    let pictures = inspect(&path).pictures;
+    let kinds: Vec<PictureKind> = pictures.iter().map(|picture| picture.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PictureKind::FrontCover,
+            PictureKind::BackCover,
+            PictureKind::Artist
+        ]
+    );
+    assert_eq!(pictures[0].format.as_deref(), Some("PNG"));
+    assert_eq!(pictures[0].bytes, image("cover.png").len());
+    assert!(pictures[0].dimensions.is_some());
+    assert_eq!(pictures[1].format.as_deref(), Some("JPEG"));
+    let (width, height) = pictures[1].dimensions.unwrap();
+    assert!(width > height, "wide.jpg: {width}x{height}");
+    assert_eq!(
+        (pictures[2].format.as_deref(), pictures[2].dimensions),
+        (Some("image/gif"), None),
+        "not an image: the MIME type as written, no size"
+    );
+}
+
+#[test]
+fn files_that_cant_be_inspected() {
+    let reader = TagReader::new();
+    assert!(matches!(
+        reader.inspect(Path::new("/nonexistent/song.flac")),
+        Err(TagError::Io { .. })
+    ));
+    assert!(matches!(
+        reader.inspect(&sap_fixtures::path("images/not-an-image.jpg")),
+        Err(TagError::Unsupported { .. })
+    ));
+    let error =
+        Inspector::inspect(&reader, &Locator::File("/nonexistent/song.flac".into())).unwrap_err();
+    assert!(
+        error
+            .0
+            .starts_with("couldn't read /nonexistent/song.flac: "),
+        "the cause is said too: {error}"
+    );
+}

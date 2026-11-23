@@ -15,8 +15,8 @@ use sap_core::model::{
     TrackRow,
 };
 use sap_core::ports::{
-    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, EditReach, LibraryError,
-    LibraryRead, Located, PlaylistRead, PlaylistTracks, Totals, TrackSet,
+    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, ChangeToken, EditReach,
+    LibraryError, LibraryRead, Located, PlaylistRead, PlaylistTracks, Totals, TrackSet,
 };
 use sap_core::queue::{PlayQueue, QueueOp};
 use sap_core::status::{PlayState, PlayerStatus};
@@ -479,6 +479,11 @@ impl LibraryRead for FakeLibrary {
                 }
             })
             .collect())
+    }
+
+    fn file_state(&self, _locator: &Locator) -> Result<Option<ChangeToken>, LibraryError> {
+        self.read()?;
+        Ok(None)
     }
 
     fn filter_history(&self) -> Result<Vec<String>, LibraryError> {

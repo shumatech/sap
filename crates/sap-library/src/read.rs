@@ -19,8 +19,8 @@ use sap_core::model::{
     PlaylistKind, ReplayGain, SourceId, SourceRow, Track, TrackId, TrackRow,
 };
 use sap_core::ports::{
-    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, EditReach, LibraryError,
-    LibraryRead, Located, Totals, TrackSet,
+    ArtistNamed, ArtistScope, ArtistUsage, ArtistView, Browse, ChangeToken, EditReach,
+    LibraryError, LibraryRead, Located, Totals, TrackSet,
 };
 use sap_core::text::{SortKey, without_article};
 
@@ -289,6 +289,24 @@ impl ReadConn {
             .optional()?)
     }
 
+    /// The size and mtime recorded for the file at `locator`.
+    fn state_of(&self, locator: &Locator) -> Result<Option<ChangeToken>, DbError> {
+        let Some(locator) = locator.as_path().and_then(Path::to_str) else {
+            return Ok(None);
+        };
+        Ok(self
+            .conn
+            .prepare_cached("SELECT size, mtime FROM tracks WHERE locator = ?1")?
+            .query_row([locator], |row| {
+                let size: i64 = row.get(0)?;
+                Ok(ChangeToken {
+                    size: size.unsigned_abs(),
+                    modified: columns::time_from(row.get(1)?),
+                })
+            })
+            .optional()?)
+    }
+
     /// Every row of `playlists`, in the order they were added.
     pub(crate) fn playlists(&self) -> Result<Vec<PlaylistRow>, DbError> {
         Ok(self
@@ -501,6 +519,10 @@ impl LibraryRead for ReadConn {
 
     fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError> {
         self.located(track).map_err(LibraryError::new)
+    }
+
+    fn file_state(&self, locator: &Locator) -> Result<Option<ChangeToken>, LibraryError> {
+        self.state_of(locator).map_err(LibraryError::new)
     }
 
     fn filter_history(&self) -> Result<Vec<String>, LibraryError> {

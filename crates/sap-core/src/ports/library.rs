@@ -7,8 +7,11 @@
 use std::error::Error;
 use std::time::Duration;
 
+use super::ChangeToken;
 use crate::filter::Query;
-use crate::model::{AlbumId, AlbumRow, ArtistId, ArtistRow, SourceRow, Track, TrackId, TrackRow};
+use crate::model::{
+    AlbumId, AlbumRow, ArtistId, ArtistRow, Locator, SourceRow, Track, TrackId, TrackRow,
+};
 
 /// Why the library couldn't be read.
 #[derive(Debug, thiserror::Error)]
@@ -173,6 +176,15 @@ pub trait LibraryRead {
     ///
     /// The library can't be read.
     fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError>;
+
+    /// The size and modified time the library recorded for the file at `locator`, or `None`
+    /// when the library doesn't have it: whether a file changed since the last scan (File
+    /// info, DESIGN.md §3.6c).
+    ///
+    /// # Errors
+    ///
+    /// The library can't be read.
+    fn file_state(&self, locator: &Locator) -> Result<Option<ChangeToken>, LibraryError>;
 
     /// The filters the Library used, newest first (DESIGN.md §3.6).
     ///

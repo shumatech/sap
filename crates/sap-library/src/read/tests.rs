@@ -984,3 +984,36 @@ fn artist_usage_counts_whole_values_and_artist_named_folds_names() {
         ArtistUsage::default()
     );
 }
+
+#[test]
+fn file_state_is_what_the_last_scan_recorded() {
+    use std::time::SystemTime;
+
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let song = track("/music/a.flac").title("A");
+    let token = ChangeToken {
+        size: 12_345,
+        modified: SystemTime::UNIX_EPOCH + Duration::from_millis(1_795_446_566_123),
+    };
+    let song: Track = song.into();
+    let album = crate::album::resolve(std::slice::from_ref(&song)).remove(0);
+    let write = fixture.write();
+    write.put_track(music, &song, token, &album).unwrap();
+    write.commit().unwrap();
+
+    let reader = fixture.reader();
+    assert_eq!(
+        reader
+            .file_state(&Locator::File("/music/a.flac".into()))
+            .unwrap(),
+        Some(token)
+    );
+    assert_eq!(
+        reader
+            .file_state(&Locator::File("/music/b.flac".into()))
+            .unwrap(),
+        None,
+        "a file the library doesn't have"
+    );
+}
