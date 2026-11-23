@@ -494,6 +494,15 @@ impl ArtResolver {
     }
 }
 
+/// Where a file's embedded picture is: the file alone.
+fn embedded_places(path: &Path) -> Places {
+    Places {
+        directories: Vec::new(),
+        parents: Vec::new(),
+        tracks: vec![path.to_owned()],
+    }
+}
+
 /// Where a file outside the library's cover may be: its own directory, and the file itself.
 fn own_places(path: &Path) -> Places {
     Places {
@@ -510,6 +519,9 @@ impl ArtProvider for ArtResolver {
             ArtKey::Artist(artist) => self.artist(*artist),
             ArtKey::File(Locator::File(path)) => Ok(self
                 .resolve(&own_places(path))
+                .map(|(_, thumbnail)| thumbnail)),
+            ArtKey::Embedded(Locator::File(path)) => Ok(self
+                .resolve(&embedded_places(path))
                 .map(|(_, thumbnail)| thumbnail)),
             ArtKey::Generic(_) => Ok(None),
         }
@@ -530,6 +542,10 @@ impl ArtProvider for ArtResolver {
                     .map_err(|error| unreadable(&error))?
             }
             ArtKey::File(Locator::File(path)) => match self.resolve(&own_places(path)) {
+                Some((found, _)) => Remembered::Found(found),
+                None => Remembered::Nothing,
+            },
+            ArtKey::Embedded(Locator::File(path)) => match self.resolve(&embedded_places(path)) {
                 Some((found, _)) => Remembered::Found(found),
                 None => Remembered::Nothing,
             },

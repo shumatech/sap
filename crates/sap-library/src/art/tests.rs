@@ -312,6 +312,68 @@ fn files_outside_the_library_use_their_own_directory() {
 }
 
 #[test]
+fn a_files_embedded_picture_is_all_it_shows() {
+    let setup = Setup::new();
+    setup
+        .copy("audio/same-song.flac", "Loose/song.flac")
+        .copy("audio/no-tags.flac", "Loose/bare.flac")
+        .copy("images/tall.png", "Loose/cover.png");
+    let resolver = setup.resolver(ArtSettings::default());
+    let file = |name: &str| Locator::File(setup.path(name));
+    assert_eq!(
+        size(
+            resolver
+                .load(&ArtKey::Embedded(file("Loose/song.flac")))
+                .unwrap()
+        ),
+        "300×300",
+        "the picture, though the folder's cover would win for the file"
+    );
+    assert_eq!(
+        size(
+            resolver
+                .load(&ArtKey::File(file("Loose/song.flac")))
+                .unwrap()
+        ),
+        "300×600"
+    );
+    assert_eq!(
+        resolver
+            .load(&ArtKey::Embedded(file("Loose/bare.flac")))
+            .unwrap(),
+        None,
+        "no picture is nothing, not the folder's cover"
+    );
+    let prefer = setup.resolver(ArtSettings {
+        prefer_embedded: true,
+        ..ArtSettings::default()
+    });
+    assert_eq!(
+        prefer
+            .load(&ArtKey::Embedded(file("Loose/bare.flac")))
+            .unwrap(),
+        None,
+        "whatever the preference"
+    );
+}
+
+#[test]
+fn a_files_embedded_picture_is_a_thumbnail_file_too() {
+    let setup = Setup::new();
+    setup
+        .copy("audio/same-song.flac", "Loose/song.flac")
+        .copy("audio/no-tags.flac", "Loose/bare.flac")
+        .copy("images/tall.png", "Loose/cover.png");
+    let resolver = setup.resolver(ArtSettings::default());
+    let key = ArtKey::Embedded(Locator::File(setup.path("Loose/song.flac")));
+    let (shown, path) = file_of(&resolver, &key).unwrap();
+    assert_eq!(shown, "300×300");
+    assert!(path.starts_with(setup.cache.path()), "{}", path.display());
+    let bare = ArtKey::Embedded(Locator::File(setup.path("Loose/bare.flac")));
+    assert_eq!(file_of(&resolver, &bare), None);
+}
+
+#[test]
 fn large_images_are_shrunk() {
     let mut setup = Setup::new();
     let album = setup.track("audio/no-tags.flac", "A/1.flac", 1);

@@ -24,6 +24,9 @@ pub enum ArtKey {
     Artist(ArtistId),
     /// The cover of a file outside the library: its directory image or embedded art.
     File(Locator),
+    /// The picture embedded in a file, and nothing else: no directory image, no built-in one
+    /// (File info, DESIGN.md §3.6c).
+    Embedded(Locator),
     /// One of the built-in images.
     Generic(GenericArt),
 }

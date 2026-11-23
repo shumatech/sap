@@ -274,7 +274,7 @@ fn shrink(image: DynamicImage) -> DynamicImage {
 
 fn generic_kind(art: &ArtKey) -> GenericArt {
     match art {
-        ArtKey::Album(_) | ArtKey::File(_) => GenericArt::Album,
+        ArtKey::Album(_) | ArtKey::File(_) | ArtKey::Embedded(_) => GenericArt::Album,
         ArtKey::Artist(_) => GenericArt::Artist,
         ArtKey::Generic(kind) => *kind,
     }
@@ -803,6 +803,14 @@ pub(crate) mod tests {
     /// The cell `request` shows at its top left, which is red for albums 1 and 5.
     fn corner(cache: &ArtworkCache, request: &ArtRequest) -> [u8; 3] {
         ready_text(cache, request).cell(0, 0).unwrap().bg
+    }
+
+    #[test]
+    fn a_files_own_picture_falls_back_like_its_cover_and_isnt_from_the_library() {
+        let embedded = ArtKey::Embedded(Locator::File("/music/a.flac".into()));
+        assert_eq!(generic_kind(&embedded), GenericArt::Album);
+        assert!(!from_library(&embedded), "a refresh doesn't load it again");
+        assert!(from_library(&ArtKey::Album(AlbumId(1))));
     }
 
     #[test]
