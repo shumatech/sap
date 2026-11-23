@@ -10,7 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use sap_core::model::{TagField, Track, TrackId};
 use sap_core::ports::{ArtistScope, Browse, EditReach, LibraryError, TrackSet};
-use sap_core::text::count_noun;
+use sap_core::text::{SHOWN_JOINED, count_noun};
 
 use super::rename::{RenameAnswer, RenameDialog};
 use super::{LibraryPane, LibraryView, Reload};
@@ -440,9 +440,20 @@ fn track_fields(track: &Track) -> Vec<(TagField, Original)> {
             TagField::Year,
             Original::Value(track.year.map(|year| year.to_string()).unwrap_or_default()),
         ),
-        (TagField::Genre, Original::Value(track.genres.join("; "))),
+        (TagField::Genre, Original::Value(genre_field(&track.genres))),
     ]);
     fields
+}
+
+/// The genres as the Genre field shows them: joined with ` / ` as sap shows them elsewhere, or
+/// with `; ` when one has a slash of its own (`Hip-Hop/Rap; Soul`), so each still reads as one.
+fn genre_field(genres: &[String]) -> String {
+    let joined = if genres.iter().any(|genre| genre.contains('/')) {
+        "; "
+    } else {
+        SHOWN_JOINED
+    };
+    genres.join(joined)
 }
 
 /// *Edit album*'s fields (DESIGN.md §3.6a): each the tracks' common value, or `multiple values`.
@@ -468,7 +479,7 @@ fn album_fields(tracks: &[Track]) -> Vec<(TagField, Original)> {
             TagField::Year,
             common(&|track| track.year.map(|year| year.to_string()).unwrap_or_default()),
         ),
-        (TagField::Genre, common(&|track| track.genres.join("; "))),
+        (TagField::Genre, common(&|track| genre_field(&track.genres))),
         (
             TagField::TrackTotal,
             common(&|track| number(track.track_total)),

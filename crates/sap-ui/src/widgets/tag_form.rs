@@ -13,7 +13,7 @@
 //! ┃   Title         ▏Dogs                                          ┃
 //! ┃ ● Track number  ▏2█                                            ┃
 //! ┃ ● Disc number   ▏removed                                       ┃
-//! ┃   Genre         ▏Progressive Rock; Rock                        ┃
+//! ┃   Genre         ▏Progressive Rock / Rock                       ┃
 //! ┃                                                                ┃
 //! ┃  3 changes · writes 2 files (1 copy)                           ┃
 //! ┃           ⏎ save   Esc cancel   ^O original                    ┃
@@ -130,12 +130,13 @@ impl Field {
         }
     }
 
-    /// The values the field holds: split on `;` where the tag has several, each trimmed.
+    /// The values the field holds: split on `;` where the tag has several, and for Genre on a
+    /// spaced slash too (`Rock / Blues`, as sap shows them; `Hip-Hop/Rap` is one); each trimmed.
     fn values_of(&self, text: &str) -> Vec<String> {
-        let split: Vec<&str> = if takes_several(self.tag) {
-            text.split(';').collect()
-        } else {
-            vec![text]
+        let split: Vec<&str> = match self.tag {
+            TagField::Genre => text.split(';').flat_map(|part| part.split(" / ")).collect(),
+            tag if takes_several(tag) => text.split(';').collect(),
+            _ => vec![text],
         };
         split
             .into_iter()

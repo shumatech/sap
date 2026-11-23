@@ -215,6 +215,25 @@ impl FakeLibrary {
         }
     }
 
+    /// Credits the track called `title` to `artist`, shown beside the title as one that isn't
+    /// the album artist.
+    pub(crate) fn set_artist(&mut self, title: &str, artist: &str) {
+        for track in &mut self.tracks {
+            if track.row.title == title {
+                track.row.artist = Some(artist.to_owned());
+            }
+        }
+    }
+
+    /// Gives the track called `title` these genres.
+    pub(crate) fn set_genres(&mut self, title: &str, genres: &[&str]) {
+        for track in &mut self.tracks {
+            if track.row.title == title {
+                track.row.genres = genres.iter().map(|&genre| genre.to_owned()).collect();
+            }
+        }
+    }
+
     /// Puts the track called `title` on `disc`, and marks its album's tracks multi-disc when one
     /// is past disc 1, as the library does.
     pub(crate) fn set_disc(&mut self, title: &str, disc: Option<u32>) {

@@ -21,10 +21,11 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use sap_core::queue::QueueEntry;
-use sap_core::text::{ellipsize_end, fmt_duration, width};
+use sap_core::text::{ellipsize_end, fmt_duration, shown_joined, values_field, width};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme::StyleKey;
+use crate::views::LIST_GENRES;
 use crate::widgets::{ListRow, RowContext, highlighted};
 
 /// The pane width the table shows Album from.
@@ -274,7 +275,8 @@ impl QueueRow<'_> {
     fn details(&self) -> String {
         let track = &self.entry.track;
         let album = track.display_album();
-        let credit = match (track.artist.as_deref(), album.as_deref()) {
+        let artist = track.artist.as_deref().map(shown_joined);
+        let credit = match (artist.as_deref(), album.as_deref()) {
             (Some(artist), Some(album)) => Some(format!("{artist} — {album}")),
             (Some(one), None) | (None, Some(one)) => Some(one.to_owned()),
             (None, None) => None,
@@ -282,7 +284,7 @@ impl QueueRow<'_> {
         [
             credit,
             track.year.map(|year| year.to_string()),
-            Some(track.genres.join("; ")),
+            values_field(&track.genres, LIST_GENRES),
             Some(track.audio.short()),
             track.duration.map(fmt_duration),
         ]
@@ -334,15 +336,19 @@ impl ListRow for QueueRow<'_> {
             QueueStyle::OneLine => {
                 let album = track.display_album().unwrap_or_default();
                 let year = track.year.map(|year| year.to_string()).unwrap_or_default();
-                let artist = track.artist.as_deref().unwrap_or_default();
-                first.table(buf, artist, &album, &year, text, secondary);
+                let artist = track
+                    .artist
+                    .as_deref()
+                    .map(shown_joined)
+                    .unwrap_or_default();
+                first.table(buf, &artist, &album, &year, text, secondary);
                 first.time(buf, &time, secondary);
                 if columns.narrow && area.height > 1 {
                     let second = Cells {
                         y: area.y + 1,
                         ..first
                     };
-                    second.text(buf, 0, artist, columns.title, secondary);
+                    second.text(buf, 0, &artist, columns.title, secondary);
                 }
             }
             QueueStyle::TwoLine => {

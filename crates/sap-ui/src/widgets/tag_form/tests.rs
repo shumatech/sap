@@ -29,7 +29,7 @@ fn track_form() -> TagForm {
             (TagField::DiscNumber, value("1")),
             (TagField::DiscTotal, value("")),
             (TagField::Year, value("1977")),
-            (TagField::Genre, value("Progressive Rock; Rock")),
+            (TagField::Genre, value("Progressive Rock / Rock")),
         ],
         Reach {
             tracks: 1,
@@ -212,6 +212,30 @@ fn only_changed_fields_make_edits() {
             TagEdit::set(TagField::DiscTotal, ["2"]),
         ])
     );
+
+    // A genre also splits on a spaced slash, as sap shows genres; an artist doesn't.
+    let mut form = track_form();
+    go_to(&mut form, TagField::Genre);
+    emptied(&mut form);
+    typed(&mut form, "Rock / Hip-Hop/Rap; Soul");
+    go_to(&mut form, TagField::Artist);
+    emptied(&mut form);
+    typed(&mut form, "Earth, Wind & Fire / The Emotions");
+    let FormAnswer::Save(edits) = press(&mut form, &["enter"]) else {
+        panic!("not saved");
+    };
+    assert_eq!(
+        edits,
+        [
+            TagEdit::set(TagField::Artist, ["Earth, Wind & Fire / The Emotions"]),
+            TagEdit::set(TagField::Genre, ["Rock", "Hip-Hop/Rap", "Soul"]),
+        ]
+    );
+    let mut form = track_form();
+    go_to(&mut form, TagField::Genre);
+    emptied(&mut form);
+    typed(&mut form, "Progressive Rock;Rock");
+    assert_eq!(form.changes(), 0, "the same genres, written another way");
 
     // A title isn't split; a track total left `multiple values` makes no edit.
     let mut form = track_form();

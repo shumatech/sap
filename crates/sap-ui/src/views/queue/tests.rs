@@ -794,3 +794,36 @@ fn an_empty_queue_has_no_rows_to_click() {
         Handled::Ignored
     );
 }
+
+#[test]
+fn several_genres_and_artists_are_shown_with_slashes() {
+    use sap_core::model::{AudioProperties, Codec, Track};
+
+    let mut world = World::new();
+    let mut track = Track::untagged(
+        Locator::File("/music/EWF/I Am/03 Boogie Wonderland.flac".into()),
+        AudioProperties::new(Codec::Flac),
+    );
+    track.title = Some("Boogie Wonderland".into());
+    track.artist = Some("Earth, Wind & Fire; The Emotions".into());
+    track.album = Some("I Am".into());
+    track.year = Some(1979);
+    track.genres = ["Disco", "Funk", "Soul", "R&B/Soul"]
+        .map(Into::into)
+        .to_vec();
+    track.duration = Some(Duration::from_secs(288));
+    world.queue.apply(QueueOp::Append(vec![Arc::new(track)]));
+    let mut view = QueueView::new();
+    view.style = QueueStyle::TwoLine;
+    let text = draw(&mut view, &world, 120, 6);
+    assert!(
+        text.contains("Earth, Wind & Fire / The Emotions — I Am · 1979 · Disco / Funk +2 · FLAC"),
+        "{text}"
+    );
+    view.style = QueueStyle::OneLine;
+    let text = draw(&mut view, &world, 200, 6);
+    assert!(
+        text.contains("Earth, Wind & Fire / The Emotions "),
+        "{text}"
+    );
+}

@@ -23,3 +23,6 @@ pub use playlists::PlaylistsView;
 pub use queue::{QueueStyle, QueueView};
 pub use settings::{Applies, Choice, Sample, SettingKind, SettingRow, SettingsView};
 pub use sources::SourcesView;
+
+/// The most genres a Library or Queue row shows, `+N` for the rest (DESIGN.md §3.6, *Genres*).
+const LIST_GENRES: usize = 2;

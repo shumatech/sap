@@ -1859,6 +1859,43 @@ fn track_details_leave_out_the_genre_then_the_year_then_the_format() {
 }
 
 #[test]
+fn several_genres_are_cut_to_one_before_the_genre_is_left_out() {
+    let mut world = world();
+    world.library.set_genres(
+        "Wish You Were Here",
+        &["Progressive Rock", "Art Rock", "Psychedelic Rock"],
+    );
+    world
+        .library
+        .set_artist("Wish You Were Here", "Pink Floyd; Stéphane Grappelli");
+    let mut view = LibraryView::default();
+    select(
+        &mut view,
+        &world,
+        ("Pink Floyd", Some("Wish You Were Here"), None),
+    );
+    assert_eq!(
+        details_by_width(&mut view, &world, "5:34 ·"),
+        [
+            "5:34 · +1 copy",
+            "5:34 · FLAC/16·44.1k · +1 copy",
+            "5:34 · 1975 · FLAC/16·44.1k · +1 copy",
+            "5:34 · 1975 · Progressive Rock +2 · FLAC/16·44.1k · +1 copy",
+            "5:34 · 1975 · Progressive Rock / Art Rock +1 · FLAC/16·44.1k · +1 copy",
+        ]
+    );
+
+    // Several credited artists, with a slash too.
+    let lines = text(&mut view, &world, 200, 30);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Wish You Were Here — Pink Floyd / Stéphane Grappelli")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
 fn under_all_albums_the_album_has_the_year_and_the_genre_goes_before_the_format() {
     let world = world();
     let mut view = LibraryView::default();
@@ -2295,6 +2332,35 @@ fn on_wish(world: &World) -> LibraryView {
     );
     view.focus = LibraryPane::Tracks;
     view
+}
+
+#[test]
+fn the_genre_field_joins_genres_with_a_slash_unless_one_has_a_slash() {
+    let shown = |genres: &[&str]| {
+        let mut world = world();
+        world.library.set_genres("Wish You Were Here", genres);
+        let mut view = on_wish(&world);
+        act(&mut view, &world, &[Action::EditTags]);
+        text(&mut view, &world, 100, 30)
+            .into_iter()
+            .find_map(|line| {
+                let (_, value) = line.split_once("Genre         ▏")?;
+                Some(
+                    value
+                        .split('┃')
+                        .next()
+                        .unwrap_or_default()
+                        .trim_end()
+                        .to_owned(),
+                )
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        shown(&["Progressive Rock", "Art Rock"]),
+        "Progressive Rock / Art Rock"
+    );
+    assert_eq!(shown(&["Hip-Hop/Rap", "Soul"]), "Hip-Hop/Rap; Soul");
 }
 
 #[test]

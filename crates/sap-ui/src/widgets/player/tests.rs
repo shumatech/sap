@@ -257,6 +257,66 @@ fn missing_fields_go_with_their_separators() {
 }
 
 #[test]
+fn several_genres_and_artists_are_shown_with_slashes_and_a_count() {
+    let mut track = numb();
+    track.artist = Some("Earth, Wind & Fire; The Emotions".into());
+    track.genres = [
+        "Rock",
+        "Blues-Rock",
+        "Hard Rock",
+        "Classic Rock",
+        "Heavy Metal",
+    ]
+    .map(Into::into)
+    .to_vec();
+    let mut case = Case::new("several");
+    case.track = Some(track.clone());
+    case.width = 91;
+    let compact = text_after_art(&case.draw(&Theme::default(), None), 3, 1);
+    assert_eq!(compact[1], "Earth, Wind & Fire / The Emotions · The Wall");
+    assert_eq!(
+        compact[2], "Disc 2 · Track 6 · 1979 · Rock / Blues-Rock +3 · FLAC/16·44.1k",
+        "two genres where they share a line"
+    );
+
+    case.layout = PlayerLayout::Expanded;
+    let expanded = text_after_art(&case.draw(&Theme::default(), None), 6, 1);
+    assert!(
+        expanded[1].starts_with("Earth, Wind & Fire / The Emotions "),
+        "{expanded:?}"
+    );
+    assert_eq!(expanded[5], "Genre   Rock / Blues-Rock / Hard Rock +2");
+
+    // The count is dim, as the labels are; the genres aren't.
+    let theme = Theme::default();
+    let icons = Icons::default();
+    let status = playing(PlayState::Playing);
+    let now = NowPlaying {
+        track: &track,
+        art: &RED_ALBUM,
+        position: Some((3, 12)),
+    };
+    let area = Rect::new(0, 0, 91, 8);
+    let mut buf = Buffer::empty(area);
+    PlayerPanel::new(Some(now), &status, &theme, &icons)
+        .layout(PlayerLayout::Expanded)
+        .render(area, &mut buf);
+    let column = |symbol: &str| {
+        (0..area.width)
+            .find(|&x| buf[(x, 5)].symbol() == symbol)
+            .unwrap()
+    };
+    let style = |x: u16| buf[(x, 5)].style();
+    assert_eq!(style(column("+")), style(column("G")), "like the label");
+    assert_ne!(style(column("+")), style(column("R")));
+
+    // Cut short, the genres give way and the count stays.
+    case.width = 32;
+    let narrow = text_after_art(&case.draw(&Theme::default(), None), 6, 1);
+    assert!(narrow[5].ends_with("… +2"), "{narrow:?}");
+}
+
+#[test]
 fn players() {
     let mut out = String::new();
     let theme = Theme::default();

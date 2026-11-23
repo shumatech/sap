@@ -23,7 +23,10 @@ use ratatui::widgets::Widget;
 use sap_core::model::{ArtKey, GainMode, GenericArt, Track};
 use sap_core::queue::RepeatMode;
 use sap_core::status::{PlayState, PlayerStatus};
-use sap_core::text::{ellipsize_end, fmt_duration, fmt_gain, width};
+use sap_core::text::{
+    ellipsize_end, fmt_duration, fmt_gain, more_values, shown_joined, shown_values, values_field,
+    width,
+};
 
 use super::progress::{ProgressBar, ProgressStyle};
 use crate::graphics::ArtPainter;
@@ -82,6 +85,12 @@ const ART_MIN_WIDTH: u16 = 40;
 
 /// The generic image next to "Nothing playing".
 const IDLE_ART: ArtKey = ArtKey::Generic(GenericArt::Album);
+
+/// The most genres the expanded layout's Genre line shows (DESIGN.md §3.4).
+const EXPANDED_GENRES: usize = 3;
+
+/// The most genres the compact layout's details show, sharing their line.
+const COMPACT_GENRES: usize = 2;
 
 /// The player panel.
 pub struct PlayerPanel<'a> {
@@ -385,7 +394,12 @@ impl<'a> PlayerPanel<'a> {
             );
         }
         if text.height > 1 {
-            let artist = track.artist.as_deref().or(track.album_artist.as_deref());
+            let artist = track
+                .artist
+                .as_deref()
+                .or(track.album_artist.as_deref())
+                .map(shown_joined);
+            let artist = artist.as_deref();
             let album = track.display_album();
             let mut x = text.x;
             let mut room = text.width;
@@ -440,30 +454,39 @@ impl<'a> PlayerPanel<'a> {
         let track = now.track;
         let status = self.expanded_status(now);
         let label_style = self.style(StyleKey::PlayerLabel);
-        let mut lines: Vec<(Option<&str>, String, StyleKey)> = vec![(
+        // Each line: its label, its value and style, and a dim `+N` after it.
+        let mut lines: Vec<(Option<&str>, String, StyleKey, Option<String>)> = vec![(
             None,
             track.display_title().into_owned(),
             StyleKey::PlayerTitle,
+            None,
         )];
         if let Some(artist) = track.artist.as_deref().or(track.album_artist.as_deref()) {
-            lines.push((None, artist.to_owned(), StyleKey::PlayerArtist));
+            lines.push((None, shown_joined(artist), StyleKey::PlayerArtist, None));
         }
         if let Some(album) = track.display_album() {
-            lines.push((None, album.into_owned(), StyleKey::PlayerAlbum));
+            lines.push((None, album.into_owned(), StyleKey::PlayerAlbum, None));
         }
         if let Some(number) = track_line(track) {
-            lines.push((Some("Track"), number, StyleKey::Text));
+            lines.push((Some("Track"), number, StyleKey::Text, None));
         }
         if let Some(year) = track.year {
-            lines.push((Some("Year"), year.to_string(), StyleKey::Text));
+            lines.push((Some("Year"), year.to_string(), StyleKey::Text, None));
         }
         if !track.genres.is_empty() {
-            lines.push((Some("Genre"), track.genres.join("; "), StyleKey::Text));
+            let (genres, left_out) = shown_values(&track.genres, EXPANDED_GENRES);
+            let more = more_values(left_out);
+            lines.push((Some("Genre"), genres, StyleKey::Text, more));
         }
-        lines.push((Some("Format"), self.format_line(track), StyleKey::Text));
+        lines.push((
+            Some("Format"),
+            self.format_line(track),
+            StyleKey::Text,
+            None,
+        ));
         // The last line is the position bar.
         let field_rows = usize::from(text.height.saturating_sub(1));
-        for (row, (label, value, key)) in lines.iter().take(field_rows).enumerate() {
+        for (row, (label, value, key, more)) in lines.iter().take(field_rows).enumerate() {
             let y = text.y + u16::try_from(row).unwrap_or(0);
             let status = status.get(row).map_or("", String::as_str);
             let status_width = text_width(status);
@@ -479,7 +502,20 @@ impl<'a> PlayerPanel<'a> {
                 x += drawn;
                 left -= drawn;
             }
-            put(buf, x, y, value, left, self.style(*key));
+            // The `+N` keeps its room; the values are cut before it.
+            let more = more.as_deref().map(|more| format!(" {more}"));
+            let more_width = more.as_deref().map_or(0, text_width);
+            let drawn = put(
+                buf,
+                x,
+                y,
+                value,
+                left.saturating_sub(more_width),
+                self.style(*key),
+            );
+            if let Some(more) = &more {
+                put(buf, x + drawn, y, more, left - drawn, label_style);
+            }
             if !status.is_empty() && status_width <= text.width {
                 put(
                     buf,
@@ -595,7 +631,7 @@ fn compact_details(track: &Track) -> String {
     let groups: Vec<String> = [
         (!number.is_empty()).then(|| number.join(" · ")),
         track.year.map(|year| year.to_string()),
-        Some(track.genres.join("; ")),
+        values_field(&track.genres, COMPACT_GENRES),
         Some(track.audio.short()),
     ]
     .into_iter()

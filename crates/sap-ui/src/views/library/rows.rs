@@ -27,9 +27,12 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use sap_core::model::{AlbumRow, ArtKey, ArtistRow, GenericArt, TrackRow};
 use sap_core::ports::Totals;
-use sap_core::text::{count_noun, ellipsize_end, fmt_duration, fmt_total, width};
+use sap_core::text::{
+    count_noun, ellipsize_end, fmt_duration, fmt_total, shown_joined, values_field, width,
+};
 
 use crate::theme::StyleKey;
+use crate::views::LIST_GENRES;
 use crate::widgets::{ListRow, RowContext, put_found};
 
 /// How a pane's entries look (`v` cycles them).
@@ -273,7 +276,7 @@ impl TrackEntry<'_> {
     fn title(&self) -> Cow<'_, str> {
         let row = self.row;
         match &row.artist {
-            Some(artist) => format!("{} — {artist}", row.title).into(),
+            Some(artist) => format!("{} — {}", row.title, shown_joined(artist)).into(),
             None => row.title.as_str().into(),
         }
     }
@@ -290,8 +293,9 @@ impl TrackEntry<'_> {
     /// The second line in `room` columns: `5:34 · 1975 · Progressive Rock · FLAC/16·44.1k`, the
     /// track's own year; or under *All albums*, where the album shows its year,
     /// `Wish You Were Here (1975) · 13:38 · Progressive Rock · FLAC/16·44.1k`, the track's year
-    /// shown only when it's another. What doesn't fit
-    /// is left out whole: the genre first, then the year, then the format.
+    /// shown only when it's another. Up to [`LIST_GENRES`] genres, `+N` for the rest. When it
+    /// doesn't fit, the genres are cut to one, then what doesn't fit is left out whole: the
+    /// genre first, then the year, then the format.
     fn details(&self, room: usize) -> String {
         let row = self.row;
         let all_albums = self.look.all_albums;
@@ -306,16 +310,16 @@ impl TrackEntry<'_> {
             .year
             .filter(|&year| !all_albums || row.album_year != Some(year))
             .map(|year| year.to_string());
-        let genre = Some(row.genres.join("; ")).filter(|genre| !genre.is_empty());
+        let genre = values_field(&row.genres, LIST_GENRES);
         let format = Some(row.audio.short()).filter(|format| !format.is_empty());
         // In the order shown, each with the round it goes in: 0 for never.
         let mut fields = [
             (album, 0),
             (disc, 0),
             (time, 0),
-            (year, 2),
-            (genre, 1),
-            (format, 3),
+            (year, 3),
+            (genre, 2),
+            (format, 4),
             (self.copies(), 0),
         ];
         let join = |fields: &[(Option<String>, u8)]| {
@@ -326,9 +330,15 @@ impl TrackEntry<'_> {
                 .join(" · ")
         };
         let mut line = join(&fields);
-        for drop in 1..=3 {
+        for drop in 1..=4 {
             if width(&line) <= room {
                 break;
+            }
+            if drop == 1 {
+                let genre = fields.iter_mut().find(|(_, when)| *when == 2);
+                if let Some((genre, _)) = genre.filter(|(genre, _)| genre.is_some()) {
+                    *genre = values_field(&row.genres, 1);
+                }
             }
             for (field, when) in &mut fields {
                 if *when == drop {
