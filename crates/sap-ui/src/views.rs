@@ -6,6 +6,7 @@
 //! changes goes to the app as an [`Intent`](crate::intent::Intent).
 
 mod errors;
+mod file_info;
 mod help;
 mod library;
 mod picker;
@@ -16,6 +17,7 @@ mod settings;
 mod sources;
 
 pub use errors::ErrorsView;
+pub use file_info::FileInfoDialog;
 pub use help::{HelpOutcome, HelpOverlay};
 pub use library::{Enter, EntryStyle, LibraryOptions, LibraryPane, LibraryView};
 pub use picker::{FilePickerView, PickerOutcome, Places, tilde};

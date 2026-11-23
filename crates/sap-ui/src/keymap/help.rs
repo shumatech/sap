@@ -195,6 +195,11 @@ const ERRORS: &[Spec] = &[
     item(&[Action::Back], "close", 8),
 ];
 
+const FILE_INFO: &[Spec] = &[
+    item(&[Action::Up, Action::Down], "scroll", 9),
+    item(&[Action::Back], "close", 8),
+];
+
 const SAVE_PLAYLIST: &[Spec] = &[
     item(&[Action::Submit], "save", 9),
     item(&[Action::Up, Action::Down], "pick existing", 8),
@@ -265,6 +270,7 @@ const fn specs(context: KeyContext) -> &'static [Spec] {
         KeyContext::StopEditing => STOP_EDITING,
         KeyContext::SortMenu => SORT_MENU,
         KeyContext::Errors => ERRORS,
+        KeyContext::FileInfo => FILE_INFO,
         KeyContext::TagForm => TAG_FORM,
         KeyContext::RenameArtist => RENAME_ARTIST,
     }
@@ -326,6 +332,7 @@ impl KeyContext {
             Self::UpdatePlaylist => "Update playlist",
             Self::StopEditing => "Stop editing",
             Self::Errors => "Errors",
+            Self::FileInfo => "File info",
             Self::TagForm => "Editing tags",
             Self::RenameArtist => "Renaming an artist",
         }

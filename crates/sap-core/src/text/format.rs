@@ -80,6 +80,34 @@ pub fn fmt_bytes(bytes: u64) -> String {
     unreachable!("the last unit always returns")
 }
 
+/// A size in binary units to three significant figures, as `mediainfo` gives it: `812 B`,
+/// `9.93 MiB`, `16.9 KiB`, `157 KiB`.
+#[must_use]
+pub fn fmt_binary_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 6] = ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let bytes = u128::from(bytes);
+    let mut divisor = 1u128;
+    for unit in UNITS {
+        divisor *= 1024;
+        let hundredths = (bytes * 100 + divisor / 2) / divisor;
+        if hundredths < 1000 {
+            return format!("{}.{:02} {unit}", hundredths / 100, hundredths % 100);
+        }
+        let tenths = (bytes * 10 + divisor / 2) / divisor;
+        if tenths < 1000 {
+            return format!("{}.{} {unit}", tenths / 10, tenths % 10);
+        }
+        let whole = (bytes + divisor / 2) / divisor;
+        if whole < 1024 || unit == "EiB" {
+            return format!("{whole} {unit}");
+        }
+    }
+    unreachable!("the last unit always returns")
+}
+
 /// How long ago `then` was, as of `now`: `just now`, `5 minutes ago`, `yesterday`, `3 days ago`,
 /// `2 weeks ago`, `4 months ago`, `2 years ago`.
 ///
@@ -128,6 +156,24 @@ mod tests {
 
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn binary_sizes_have_three_figures() {
+        assert_eq!(fmt_binary_bytes(0), "0 B");
+        assert_eq!(fmt_binary_bytes(1023), "1023 B");
+        assert_eq!(fmt_binary_bytes(1024), "1.00 KiB");
+        assert_eq!(fmt_binary_bytes(17_306), "16.9 KiB");
+        assert_eq!(fmt_binary_bytes(10_234), "9.99 KiB");
+        assert_eq!(fmt_binary_bytes(10_235), "10.0 KiB");
+        assert_eq!(fmt_binary_bytes(160_768), "157 KiB");
+        assert_eq!(
+            fmt_binary_bytes(1_048_064),
+            "1.00 MiB",
+            "1023.5 KiB rounds up a unit"
+        );
+        assert_eq!(fmt_binary_bytes(10_412_359), "9.93 MiB");
+        assert_eq!(fmt_binary_bytes(u64::MAX), "16.0 EiB");
     }
 
     #[test]

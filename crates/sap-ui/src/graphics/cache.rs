@@ -672,7 +672,7 @@ pub(crate) mod tests {
                 return Ok(None);
             }
             match key {
-                ArtKey::Album(AlbumId(1 | 5)) => {
+                ArtKey::Album(AlbumId(1 | 5)) | ArtKey::Embedded(_) => {
                     let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(50, 50, Rgb(RED)));
                     let mut bytes = Cursor::new(Vec::new());
                     image.write_to(&mut bytes, ImageFormat::Png).unwrap();

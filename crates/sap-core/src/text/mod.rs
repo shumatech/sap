@@ -15,7 +15,8 @@ mod wrap;
 
 pub use ellipsis::{ELLIPSIS, ellipsize_end, ellipsize_middle, ellipsize_path, width};
 pub use format::{
-    count_noun, fmt_bytes, fmt_count, fmt_duration, fmt_gain, fmt_relative_time, fmt_total,
+    count_noun, fmt_binary_bytes, fmt_bytes, fmt_count, fmt_duration, fmt_gain, fmt_relative_time,
+    fmt_total,
 };
 pub use natural::{SortKey, fold, natural_cmp, without_article};
 pub use values::{SHOWN_JOINED, more_values, shown_joined, shown_values, values_field};

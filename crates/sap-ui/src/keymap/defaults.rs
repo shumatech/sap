@@ -502,6 +502,7 @@ pub(super) const DEFAULTS: &[Default] = &[
         &[ctrl('t')],
         "Run the album or track command",
     ),
+    b(C::FileInfo, A::FileInfo, &[c('I')], "Close"),
     // Only `y` confirms: a reflexive Enter can't delete anything.
     b(C::Confirm, A::Confirm, &[c('y')], "Confirm"),
     b(C::Confirm, A::Cancel, &[c('n'), k(Esc)], "Cancel"),

@@ -60,6 +60,16 @@ impl<'a> ArtPainter<'a> {
         self.cache.artwork().is_some()
     }
 
+    /// Whether artwork is drawn as a picture, an image or text art, rather than the ASCII
+    /// placeholder.
+    #[must_use]
+    pub fn shows_pictures(&self) -> bool {
+        matches!(
+            self.cache.artwork(),
+            Some(Artwork::Image(_) | Artwork::Blocks)
+        )
+    }
+
     /// The width in columns of square artwork `rows` tall.
     #[must_use]
     pub fn cols(&self, rows: u16) -> u16 {

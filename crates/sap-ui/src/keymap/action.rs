@@ -125,6 +125,8 @@ named! {
         CycleView = "cycle_view",
         /// Reveal the playing track.
         Reveal = "reveal",
+        /// Show what a track's file holds, read from the file (§3.6c); in File info, close it.
+        FileInfo = "file_info",
         /// Rename.
         Rename = "rename",
 
@@ -312,6 +314,8 @@ named! {
         StopEditing = "stop_editing",
         /// The errors reported this session.
         Errors = "errors",
+        /// What a file holds (§3.6c).
+        FileInfo = "file_info",
         /// A tag dialog's fields.
         TagForm = "tag_form",
         /// *Rename artist*'s prompt.
@@ -339,7 +343,8 @@ impl KeyContext {
             | Self::Settings
             | Self::SettingsChooser
             | Self::Picker
-            | Self::Errors => Self::List,
+            | Self::Errors
+            | Self::FileInfo => Self::List,
             Self::LibraryArtists | Self::LibraryAlbums | Self::LibraryTracks => Self::Library,
             Self::Filter
             | Self::QuickFindInput
