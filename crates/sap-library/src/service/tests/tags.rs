@@ -434,6 +434,8 @@ fn a_tag_write_waits_for_the_scan_before_it_and_isnt_cancelled() {
         source: None,
         mode: ScanMode::Full,
     });
+    // Running, so the cancel below can't drop it from the queue before it starts.
+    harness.until(|event| event.starts_with("started"));
     harness.send(LibraryCommand::WriteTags(vec![TrackEdits::Track {
         track: one,
         edits: vec![set(TagField::Title, "Uno")],
@@ -442,7 +444,7 @@ fn a_tag_write_waits_for_the_scan_before_it_and_isnt_cancelled() {
     let events = harness.until(|event| event.starts_with("wrote"));
     assert!(
         events.iter().any(|event| event.starts_with("finished 1")),
-        "{events:?}"
+        "the scan ends, cancelled or not, before the write: {events:?}"
     );
     assert_eq!(events.last().map(String::as_str), Some("wrote 1 failed []"));
 }
@@ -587,6 +589,8 @@ fn a_reread_waits_for_the_scan_before_it_and_isnt_cancelled() {
         source: None,
         mode: ScanMode::Full,
     });
+    // Running, so the cancel below can't drop it from the queue before it starts.
+    harness.until(|event| event.starts_with("started"));
     harness.send(LibraryCommand::Reread(vec![Locator::File(
         harness.path("Band/Album/1.flac"),
     )]));
@@ -594,7 +598,7 @@ fn a_reread_waits_for_the_scan_before_it_and_isnt_cancelled() {
     let events = harness.until(|event| event.starts_with("reread"));
     assert!(
         events.iter().any(|event| event.starts_with("finished 1")),
-        "{events:?}"
+        "the scan ends, cancelled or not, before the reread: {events:?}"
     );
     assert_eq!(
         events.last().map(String::as_str),
