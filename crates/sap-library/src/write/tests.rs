@@ -573,6 +573,77 @@ fn release_groups_merge_and_separate() {
         ["Same 2000 (1)", "Same 2000 (2)"],
         "different release groups stay apart; a copy without one joins the first"
     );
+    assert_eq!(
+        albums_after(&[
+            (
+                "/m/a/1.flac",
+                "The Beatles",
+                "Abbey Road",
+                Some(1969),
+                Some("rg-1")
+            ),
+            (
+                "/m/b/1.flac",
+                "Beatles",
+                "Abbey Road",
+                Some(1969),
+                Some("rg-1")
+            ),
+        ]),
+        ["Abbey Road 1969 (1)", "Abbey Road 1969 (1)"],
+        "a release group under two album artists is two albums, one for each"
+    );
+}
+
+#[test]
+fn a_retagged_album_artist_moves_its_album() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let write = db.write().unwrap();
+    let music = write
+        .add_source("folder", "Music", "/music", SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let tagged = |artist: &str| -> Track {
+        let mut tagged: Track = track("/music/rhcp/1.m4a")
+            .artist(artist)
+            .album("Freaky Styley")
+            .year(1985)
+            .into();
+        tagged.musicbrainz.release_group = Some("rg-1".to_owned());
+        tagged
+    };
+    let before = tagged("The Red Hot Chili Peppers");
+    write
+        .put_track(
+            music,
+            &before,
+            token(1, 1),
+            &album(&before, "The Red Hot Chili Peppers"),
+        )
+        .unwrap();
+    let after = tagged("Red Hot Chili Peppers");
+    write
+        .put_track(
+            music,
+            &after,
+            token(2, 2),
+            &album(&after, "Red Hot Chili Peppers"),
+        )
+        .unwrap();
+    write.remove_orphans().unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT artists.name || ': ' || albums.title || ' ' || albums.mb_release_group_id \
+             FROM albums JOIN artists ON artists.id = albums.artist_id"
+        ),
+        ["Red Hot Chili Peppers: Freaky Styley rg-1"],
+        "the old album and its artist went with the old tag"
+    );
+    assert_eq!(
+        rows(&db, "SELECT name FROM artists"),
+        ["Red Hot Chili Peppers"]
+    );
 }
 
 #[test]

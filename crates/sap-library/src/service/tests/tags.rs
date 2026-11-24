@@ -202,6 +202,45 @@ fn an_album_retitled_on_every_track_is_a_new_album() {
     assert_eq!(harness.count("albums"), 1, "the old album is gone");
 }
 
+/// Gives the file at `relative` a MusicBrainz release group, as a tagger would.
+fn grouped(harness: &Harness, relative: &str, group: &str) {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile as _, TaggedFileExt as _};
+    use lofty::tag::ItemKey;
+
+    let path = harness.path(relative);
+    let mut file = lofty::read_from_path(&path).unwrap();
+    let tag = file.primary_tag_mut().unwrap();
+    tag.insert_text(ItemKey::MusicBrainzReleaseGroupId, group.to_owned());
+    file.save_to_path(&path, WriteOptions::default()).unwrap();
+}
+
+#[test]
+fn an_album_artist_edited_on_a_release_group_moves_the_album() {
+    let harness = Harness::new();
+    album(&harness);
+    for file in ["Band/Album/1.flac", "Band/Album/2.flac"] {
+        grouped(&harness, file, "rg-1");
+    }
+    harness.scanned();
+    let edits = ["Band/Album/1.flac", "Band/Album/2.flac"]
+        .map(|file| TrackEdits::Track {
+            track: harness.track(file),
+            edits: vec![set(TagField::AlbumArtist, "The Band")],
+        })
+        .to_vec();
+    harness.write(edits);
+    assert_eq!(
+        harness.rows(),
+        ["One / Album / The Band", "Two / Album / The Band"]
+    );
+    assert_eq!(harness.count("albums"), 1, "the old album is gone");
+    assert!(
+        harness.artist("The Band").is_some(),
+        "and the album artist is the new one, while Band stays as the tracks' own artist"
+    );
+}
+
 #[test]
 fn a_tracks_copies_get_its_edits() {
     let harness = Harness::new();

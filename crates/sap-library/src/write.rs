@@ -633,7 +633,9 @@ impl WriteConn<'_> {
     /// The album `track` belongs to (DESIGN.md §4.7), added if needed. `year` is the album's,
     /// its directory's latest track year, not the track's own.
     ///
-    /// 1. The album with its MusicBrainz release group.
+    /// 1. The album with its MusicBrainz release group, under the same album artist: a release
+    ///    group joins copies whatever their titles, but an album stays with its artist, so a
+    ///    retagged album artist moves the album.
     /// 2. Otherwise an album with the same normalized album artist and title whose year agrees
     ///    (equal, or unknown on either side, preferring equal) and whose release group doesn't
     ///    differ. Different known years stay apart, so same-titled albums by one artist don't
@@ -657,9 +659,11 @@ impl WriteConn<'_> {
                 .tx
                 .prepare_cached(
                     "SELECT id, year, mb_release_group_id FROM albums \
-                     WHERE mb_release_group_id = ?1 ORDER BY id LIMIT 1",
+                     WHERE mb_release_group_id = ?1 AND artist_id = ?2 ORDER BY id LIMIT 1",
                 )?
-                .query_row([group], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .query_row(params![group, artist_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
                 .optional()?;
         }
         if found.is_none() {
