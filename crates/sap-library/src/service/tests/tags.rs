@@ -242,6 +242,61 @@ fn an_album_artist_edited_on_a_release_group_moves_the_album() {
 }
 
 #[test]
+fn an_album_retitled_on_a_release_group_takes_the_new_title() {
+    let harness = Harness::new();
+    album(&harness);
+    for file in ["Band/Album/1.flac", "Band/Album/2.flac"] {
+        grouped(&harness, file, "rg-1");
+    }
+    harness.scanned();
+    let album_id = |harness: &Harness| -> i64 {
+        harness
+            .db()
+            .query_row("SELECT id FROM albums", [], |row| row.get(0))
+            .unwrap()
+    };
+    let before = album_id(&harness);
+
+    // Edited in sap.
+    let edits = ["Band/Album/1.flac", "Band/Album/2.flac"]
+        .map(|file| TrackEdits::Track {
+            track: harness.track(file),
+            edits: vec![set(TagField::Album, "Renamed")],
+        })
+        .to_vec();
+    harness.write(edits);
+    assert_eq!(
+        harness.rows(),
+        ["One / Renamed / Band", "Two / Renamed / Band"]
+    );
+    assert_eq!(album_id(&harness), before, "the same album");
+
+    // Then by another tagger, found by a rescan.
+    for file in ["Band/Album/1.flac", "Band/Album/2.flac"] {
+        let path = harness.path(file);
+        TagWriter::new()
+            .write(&path, &[set(TagField::Album, "Renamed Again")])
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .unwrap();
+    }
+    harness.send(LibraryCommand::Rescan {
+        source: None,
+        mode: ScanMode::Incremental,
+    });
+    harness.until_scanned();
+    assert_eq!(
+        harness.rows(),
+        ["One / Renamed Again / Band", "Two / Renamed Again / Band"]
+    );
+    assert_eq!(album_id(&harness), before);
+}
+
+#[test]
 fn a_tracks_copies_get_its_edits() {
     let harness = Harness::new();
     // The same song twice: the FLAC is shown, the MP3 is its copy.

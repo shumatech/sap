@@ -280,6 +280,7 @@ impl WriteConn<'_> {
         // Tracks and their credits go with it (`ON DELETE CASCADE`).
         self.tx
             .execute("DELETE FROM sources WHERE id = ?1", [source.0])?;
+        self.retitle_albums()?;
         self.remove_orphans()?;
         self.renumber_priorities()
     }
@@ -630,6 +631,73 @@ impl WriteConn<'_> {
         Ok(())
     }
 
+    /// Retitles each album whose title none of its tracks carries any more (DESIGN.md §4.7):
+    /// copies join an album whatever their titles when they share a release group, and by
+    /// normalized title otherwise, so the first copy's title would stay after every track was
+    /// retitled. The album takes the most common of its tracks' titles, the first added on a
+    /// tie, with that title's sort title; its key follows unless another album has it. It keeps
+    /// its id. Called once its tracks are all put, not per track, so an album isn't renamed
+    /// halfway through a directory.
+    ///
+    /// # Errors
+    ///
+    /// SQLite fails.
+    pub fn retitle_albums(&self) -> Result<(), DbError> {
+        // No track's album tag is the title. An untagged track's album is its directory's name,
+        // which is checked below.
+        let candidates = self
+            .tx
+            .prepare_cached(
+                "SELECT a.id, a.title, ar.key, a.year, a.mb_release_group_id FROM albums a \
+                 JOIN artists ar ON ar.id = a.artist_id \
+                 WHERE NOT EXISTS \
+                   (SELECT 1 FROM tracks t WHERE t.album_id = a.id AND t.album = a.title)",
+            )?
+            .query_map([], |row| {
+                Ok(Retitle {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    artist_key: row.get(2)?,
+                    year: row.get(3)?,
+                    group: row.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        for album in candidates {
+            let tracks = self
+                .tx
+                .prepare_cached(
+                    "SELECT album, directory, sort_album FROM tracks WHERE album_id = ?1 \
+                     ORDER BY id",
+                )?
+                .query_map([album.id], |row| {
+                    let tagged: Option<String> = row.get(0)?;
+                    let directory: String = row.get(1)?;
+                    let title = tagged.unwrap_or_else(|| directory_name(&directory));
+                    Ok((title, row.get::<_, Option<String>>(2)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            let Some((title, sort_title)) = most_common_title(&album.title, tracks) else {
+                continue;
+            };
+            let base = format!("{}{SEPARATOR}{}", album.artist_key, normalize(&title));
+            self.tx
+                .prepare_cached(
+                    "UPDATE albums SET title = ?2, sort_title = ?3, \
+                     key = CASE WHEN EXISTS (SELECT 1 FROM albums WHERE key = ?4 AND id <> ?1) \
+                                THEN key ELSE ?4 END \
+                     WHERE id = ?1",
+                )?
+                .execute(params![
+                    album.id,
+                    title,
+                    sort_title,
+                    album_key(&base, album.year, album.group.as_deref())
+                ])?;
+        }
+        Ok(())
+    }
+
     /// The album `track` belongs to (DESIGN.md §4.7), added if needed. `year` is the album's,
     /// its directory's latest track year, not the track's own.
     ///
@@ -835,6 +903,56 @@ fn search_text(track: &Track, album_artist: &str) -> String {
         .filter(|field| !field.is_empty())
         .collect::<Vec<_>>();
     fields.join(&SEPARATOR.to_string())
+}
+
+/// An album that may need retitling, with what its key is made of.
+struct Retitle {
+    id: i64,
+    title: String,
+    artist_key: String,
+    year: Option<i32>,
+    group: Option<String>,
+}
+
+/// The title an album of `tracks` (each track's album title and sort title, in the order they
+/// were added) takes in place of `current`: none while a track still carries `current` or
+/// there are no tracks, else the most common, the first on a tie, with the first sort title
+/// given alongside it.
+fn most_common_title(
+    current: &str,
+    tracks: Vec<(String, Option<String>)>,
+) -> Option<(String, Option<String>)> {
+    if tracks.is_empty() || tracks.iter().any(|(title, _)| title == current) {
+        return None;
+    }
+    let mut counted: Vec<(String, usize, Option<String>)> = Vec::new();
+    for (title, sort_title) in tracks {
+        match counted.iter_mut().find(|(seen, ..)| *seen == title) {
+            Some((_, count, sort)) => {
+                *count += 1;
+                if sort.is_none() {
+                    *sort = sort_title;
+                }
+            }
+            None => counted.push((title, 1, sort_title)),
+        }
+    }
+    let mut best: Option<(String, usize, Option<String>)> = None;
+    for entry in counted {
+        if best.as_ref().is_none_or(|(_, count, _)| entry.1 > *count) {
+            best = Some(entry);
+        }
+    }
+    best.map(|(title, _, sort_title)| (title, sort_title))
+}
+
+/// The last component of the directory `path`, as [`Track::display_album`] names an untagged
+/// track's album.
+fn directory_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// An album row as a lookup sees it: id, year and release group.

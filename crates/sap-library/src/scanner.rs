@@ -255,6 +255,7 @@ impl Scanner {
         }
 
         let write = db.write()?;
+        write.retitle_albums()?;
         write.remove_orphans()?;
         // Artwork files aren't tracks: what was found is searched for again, as it's shown.
         write.forget_source_art(source)?;

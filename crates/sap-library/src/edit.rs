@@ -393,6 +393,7 @@ fn put_written(
         tracks.extend(written);
         put_directory(&write, source, tracks)?;
         write.forget_directory_art(source, directory)?;
+        write.retitle_albums()?;
         write.remove_orphans()?;
         write.commit()
     };

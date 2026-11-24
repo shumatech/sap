@@ -674,3 +674,224 @@ fn filters_are_remembered_newest_first_up_to_the_limit() {
     assert_eq!(kept[0], "year=99");
     assert_eq!(kept[99], "year=0", "the oldest went");
 }
+
+/// Puts `path` as album `title` (none: untagged) by album artist `A` in 2000, with release
+/// group `group` and sort title `sort`.
+fn put_titled(
+    write: &WriteConn<'_>,
+    source: SourceId,
+    path: &str,
+    title: Option<&str>,
+    group: Option<&str>,
+    sort: Option<&str>,
+) {
+    let mut builder = track(path).artist("A").year(2000);
+    if let Some(title) = title {
+        builder = builder.album(title);
+    }
+    let mut written: Track = builder.into();
+    written.musicbrainz.release_group = group.map(str::to_owned);
+    written.sort_album = sort.map(str::to_owned);
+    write
+        .put_track(source, &written, token(1, 1), &album(&written, "A"))
+        .unwrap();
+}
+
+/// Each album as `id title (sort title) key`, the key's separators shown as `|`.
+fn titled(db: &LibraryDb) -> Vec<String> {
+    rows(
+        db,
+        "SELECT id || ' ' || title || ' (' || coalesce(sort_title, '-') || ') ' || \
+         replace(key, char(31), '|') FROM albums ORDER BY id",
+    )
+}
+
+#[test]
+fn an_album_retitled_on_every_track_takes_the_new_title() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    for path in ["/m/a/1.flac", "/m/a/2.flac"] {
+        put_titled(&write, source, path, Some("Abbey Road"), Some("rg-1"), None);
+    }
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    let before = titled(&db);
+    assert_eq!(before, ["1 Abbey Road (-) a|abbey road|2000|rg-1"]);
+
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("Abbey Road (2019 Mix)"),
+        Some("rg-1"),
+        None,
+    );
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(titled(&db), before, "a track still carries the old title");
+
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/2.flac",
+        Some("Abbey Road (2019 Mix)"),
+        Some("rg-1"),
+        Some("Abbey Road 2019"),
+    );
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    let key = normalize("Abbey Road (2019 Mix)");
+    assert_eq!(
+        titled(&db),
+        [format!(
+            "1 Abbey Road (2019 Mix) (Abbey Road 2019) a|{key}|2000|rg-1"
+        )],
+        "the same album, retitled, with the new title's sort title and key"
+    );
+}
+
+#[test]
+fn a_title_fixed_in_case_alone_is_taken_too() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("freaky styley"),
+        None,
+        None,
+    );
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("Freaky Styley"),
+        None,
+        None,
+    );
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(titled(&db), ["1 Freaky Styley (-) a|freaky styley|2000|"]);
+}
+
+#[test]
+fn copies_under_two_titles_keep_the_first_while_it_has_tracks() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let [first, second] = sources(&mut db, &["/m", "/n"])[..] else {
+        unreachable!()
+    };
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        first,
+        "/m/a/1.flac",
+        Some("Abbey Road"),
+        Some("rg-1"),
+        None,
+    );
+    put_titled(
+        &write,
+        second,
+        "/n/a/1.flac",
+        Some("Abbey Road (Remastered 2009)"),
+        Some("rg-1"),
+        None,
+    );
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(titled(&db), ["1 Abbey Road (-) a|abbey road|2000|rg-1"]);
+
+    let write = db.write().unwrap();
+    write.remove_source(first).unwrap();
+    write.commit().unwrap();
+    let key = normalize("Abbey Road (Remastered 2009)");
+    assert_eq!(
+        titled(&db),
+        [format!(
+            "1 Abbey Road (Remastered 2009) (-) a|{key}|2000|rg-1"
+        )],
+        "removing the source of the first copy leaves the other's title"
+    );
+}
+
+#[test]
+fn an_untagged_albums_directory_name_is_its_title() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    put_titled(&write, source, "/m/Loose/1.flac", None, None, None);
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(titled(&db), ["1 Loose (-) a|loose|2000|"]);
+}
+
+#[test]
+fn a_retitled_album_keeps_its_key_when_another_album_has_the_new_one() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("Old"),
+        Some("rg-1"),
+        None,
+    );
+    write
+        .tx
+        .execute(
+            "INSERT INTO albums (key, artist_id, title) SELECT ?1, artist_id, 'Other' FROM albums",
+            [format!("a{SEPARATOR}new{SEPARATOR}2000{SEPARATOR}rg-1")],
+        )
+        .unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("New"),
+        Some("rg-1"),
+        None,
+    );
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        titled(&db),
+        ["1 New (-) a|old|2000|rg-1", "2 Other (-) a|new|2000|rg-1"]
+    );
+}
+
+#[test]
+fn the_most_common_title_wins_and_the_first_on_a_tie() {
+    let tracks = |titles: &[(&str, Option<&str>)]| -> Vec<(String, Option<String>)> {
+        titles
+            .iter()
+            .map(|(title, sort)| ((*title).to_owned(), sort.map(str::to_owned)))
+            .collect()
+    };
+    let titled =
+        |title: &str, sort: Option<&str>| Some((title.to_owned(), sort.map(str::to_owned)));
+    assert_eq!(most_common_title("Old", Vec::new()), None, "no tracks");
+    assert_eq!(
+        most_common_title("Old", tracks(&[("New", None), ("Old", None)])),
+        None,
+        "a track carries it still"
+    );
+    assert_eq!(
+        most_common_title(
+            "Old",
+            tracks(&[("B", None), ("C", None), ("C", Some("C sort"))])
+        ),
+        titled("C", Some("C sort"))
+    );
+    assert_eq!(
+        most_common_title("Old", tracks(&[("B", None), ("C", Some("C sort"))])),
+        titled("B", None),
+        "a tie goes to the first added"
+    );
+}
