@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted. The design's changes (C1–C9) and additions (A1–A29) are folded in. |
+| **Status** | Accepted. The design's changes (C1–C9) and additions (A1–A30) are folded in. |
 | **Date** | 2026-11-23 |
 | **Design** | [`DESIGN.md`](DESIGN.md) |
 | **Plan** | [`IMPLEMENTATION.md`](IMPLEMENTATION.md) |
@@ -82,6 +82,8 @@ interface (TUI).
 - sap reads the common tag formats for metadata.
 - **Multiple genres** (A28): a track can have several genres, whether the tag holds them as
   separate values or as one value split on the separators the formats commonly use.
+- **Editions** (A30): a release's edition label (*2015 Remaster*, *Deluxe Edition*) is read from
+  the `EDITION` tag autotag writes in each format.
 
 ### 2.4 Files on disk
 
@@ -278,6 +280,14 @@ file picker opens only from the Playlists and Sources modes.
 - The filter matches each of a track's genres on its own (A28).
 - The player shows up to three of them, and the lists up to two.
 
+### 6.6a Editions
+
+- Each edition of an album is an album of its own, so an original and its remaster are two
+  albums (A30).
+- An album's edition follows its title in parentheses wherever the album is shown. A setting
+  shows it always, or only to tell apart albums of one artist that share a title.
+- The filter matches the edition, and the tag dialogs edit it.
+
 ### 6.7 Queueing
 
 - An entry in any pane can be added to the queue (A2):
@@ -445,3 +455,4 @@ Requirements the design added. A1–A23 were part of the v1 design; the dated on
 | A27 | Track and album commands (added 2026-11-19) | Optional | §6.8 | Heavy tagging belongs to dedicated tools, but running one shouldn't mean leaving sap and rescanning. |
 | A28 | Multiple genres (added 2026-11-22) | Core | §2.3, §6.6 | Taggers and stores give tracks several genres, and `genre==rock` should find them. |
 | A29 | File info (added 2026-11-23) | Optional | §6.8, §7 | The Library keeps only the tags it uses, so seeing why a track shows as it does otherwise means another program. |
+| A30 | Editions (added 2026-11-27) | Core | §2.3, §6.6a | autotag files each edition of an album apart and tags its label, and an original and its remaster shouldn't merge into one album. |

@@ -85,6 +85,7 @@ pub(super) fn rows(info: &FileInfo, now: SystemTime) -> Vec<Row> {
             ("Artist", track.artist.as_deref().map(shown_joined)),
             ("Artists", credited),
             ("Album", track.album.clone()),
+            ("Edition", track.edition.clone()),
             (
                 "Album artist",
                 track.album_artist.as_deref().map(shown_joined),
@@ -483,5 +484,21 @@ mod tests {
             value(&rows, "Artists"),
             Some("Daft Punk / Pharrell Williams")
         );
+    }
+
+    #[test]
+    fn the_edition_follows_the_album() {
+        let mut info = info();
+        info.track.album = Some("Fear of the Dark".to_owned());
+        info.track.edition = Some("2015 Remaster".to_owned());
+        info.track.album_artist = Some("Iron Maiden".to_owned());
+        let rows = rows(&info, SystemTime::UNIX_EPOCH);
+        let labels = labels(&rows);
+        let tags = labels.iter().position(|&label| label == "Tags").unwrap();
+        assert_eq!(
+            labels[tags + 1..tags + 4],
+            ["Album", "Edition", "Album artist"]
+        );
+        assert_eq!(value(&rows, "Edition"), Some("2015 Remaster"));
     }
 }

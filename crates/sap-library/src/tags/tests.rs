@@ -1074,3 +1074,207 @@ fn other_ape_items_are_listed_after_the_id3v2_ones() {
         [pair("Catalog", "MCA-5811"), pair("Blob", "<10 bytes>")]
     );
 }
+
+/// A copy of `fixture` in `dir` named `name`, changed by `edit` as its lofty type `F` and saved
+/// with `options`.
+fn edited<F: lofty::file::AudioFile>(
+    dir: &Path,
+    fixture: &str,
+    name: &str,
+    edit: impl FnOnce(&mut F),
+    options: lofty::config::WriteOptions,
+) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::copy(sap_fixtures::path(fixture), &path).unwrap();
+    let mut file = F::read_from(&mut File::open(&path).unwrap(), ParseOptions::new()).unwrap();
+    edit(&mut file);
+    file.save_to(
+        &mut std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap(),
+        options,
+    )
+    .unwrap();
+    path
+}
+
+/// An ID3v2 `TXXX` frame.
+fn user_text(description: &str, content: &str) -> lofty::id3::v2::Frame<'static> {
+    use lofty::id3::v2::{ExtendedTextFrame, Frame};
+    Frame::UserText(ExtendedTextFrame::new(
+        lofty::TextEncoding::UTF8,
+        description.to_owned(),
+        content.to_owned(),
+    ))
+}
+
+/// The paths of copies of the fixtures with `edition` in each format's edition tag, named after
+/// what they test.
+fn with_edition(dir: &Path, edition: &str) -> Vec<PathBuf> {
+    use lofty::config::WriteOptions;
+    use lofty::mp4::{Atom, AtomData, AtomIdent};
+    use lofty::ogg::{OpusFile, VorbisFile};
+
+    let default = WriteOptions::default;
+    let id3v2 = |file: &mut MpegFile| {
+        file.id3v2_mut()
+            .unwrap()
+            .insert(user_text("EDITION", edition));
+    };
+    vec![
+        edited(
+            dir,
+            "audio/same-song.flac",
+            "vorbis.flac",
+            |file: &mut FlacFile| {
+                let comments = file.vorbis_comments_mut().unwrap();
+                comments.push("EDITION".to_owned(), edition.to_owned());
+            },
+            default(),
+        ),
+        edited(
+            dir,
+            "audio/same-song.ogg",
+            "lowercase.ogg",
+            |file: &mut VorbisFile| {
+                let comments = file.vorbis_comments_mut();
+                comments.push("edition".to_owned(), format!("  {edition} "));
+            },
+            default(),
+        ),
+        edited(
+            dir,
+            "audio/same-song.opus",
+            "opus.opus",
+            |file: &mut OpusFile| {
+                let comments = file.vorbis_comments_mut();
+                comments.push("Edition".to_owned(), edition.to_owned());
+            },
+            default(),
+        ),
+        edited(
+            dir,
+            "audio/same-song-aac.m4a",
+            "freeform.m4a",
+            |file: &mut Mp4File| {
+                file.ilst_mut().unwrap().insert(Atom::new(
+                    AtomIdent::Freeform {
+                        mean: "com.apple.iTunes".into(),
+                        name: "EDITION".into(),
+                    },
+                    AtomData::UTF8(edition.to_owned()),
+                ));
+            },
+            default(),
+        ),
+        edited(
+            dir,
+            "audio/same-song-128.mp3",
+            "id3v24.mp3",
+            id3v2,
+            default(),
+        ),
+        edited(
+            dir,
+            "audio/same-song-128.mp3",
+            "id3v23.mp3",
+            id3v2,
+            default().use_id3v23(true),
+        ),
+    ]
+}
+
+#[test]
+fn the_edition_is_read_from_each_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = with_edition(dir.path(), "2015 Remaster");
+    assert_eq!(
+        inspect(paths.last().unwrap()).tag_formats[0],
+        TagFormat::Id3v2(Some(3)),
+        "the last copy's tag stayed ID3v2.3"
+    );
+    for path in paths {
+        assert_eq!(
+            read(path.to_str().unwrap()).edition.as_deref(),
+            Some("2015 Remaster"),
+            "{}",
+            path.display()
+        );
+    }
+    assert_eq!(read("audio/same-song.flac").edition, None);
+    assert_eq!(read("audio/no-tags.mp3").edition, None);
+}
+
+#[test]
+fn the_edition_is_the_first_value_of_the_first_tag_with_one() {
+    use lofty::ape::{ApeItem, ApeTag};
+    use lofty::config::WriteOptions;
+    use lofty::tag::{ItemValue, TagExt as _};
+
+    let dir = tempfile::tempdir().unwrap();
+    let edition_of = |path: &Path| read(path.to_str().unwrap()).edition;
+    let id3v2 = |name: &str, content: &'static str| {
+        edited(
+            dir.path(),
+            "audio/same-song-128.mp3",
+            name,
+            |file: &mut MpegFile| {
+                file.id3v2_mut()
+                    .unwrap()
+                    .insert(user_text("EDITION", content));
+            },
+            WriteOptions::default(),
+        )
+    };
+    let with_ape = |path: &Path, edition: &str| {
+        let mut ape = ApeTag::new();
+        ape.insert(
+            ApeItem::new("Edition".to_owned(), ItemValue::Text(edition.to_owned())).unwrap(),
+        );
+        ape.save_to_path(path, WriteOptions::default()).unwrap();
+    };
+
+    let several = id3v2("several.mp3", "Deluxe Edition\0Expanded Edition");
+    assert_eq!(edition_of(&several).as_deref(), Some("Deluxe Edition"));
+
+    let both = id3v2("both.mp3", "2015 Remaster");
+    with_ape(&both, "Deluxe Edition");
+    assert_eq!(
+        edition_of(&both).as_deref(),
+        Some("2015 Remaster"),
+        "the ID3v2 tag is read first"
+    );
+
+    let blank = id3v2("blank.mp3", "  ");
+    assert_eq!(edition_of(&blank), None, "a blank edition is none");
+    with_ape(&blank, "Deluxe Edition");
+    assert_eq!(
+        edition_of(&blank).as_deref(),
+        Some("Deluxe Edition"),
+        "a blank one leaves it to the next tag"
+    );
+}
+
+#[test]
+fn file_info_shows_the_edition_in_its_own_row() {
+    let dir = tempfile::tempdir().unwrap();
+    for path in with_edition(dir.path(), "Deluxe Edition") {
+        let info = inspect(&path);
+        assert_eq!(
+            info.track.edition.as_deref(),
+            Some("Deluxe Edition"),
+            "{}",
+            path.display()
+        );
+        let others = others(&info);
+        assert!(
+            !others
+                .iter()
+                .any(|(key, _)| key.eq_ignore_ascii_case("EDITION")),
+            "{}: not among the other tags: {others:?}",
+            path.display()
+        );
+    }
+}

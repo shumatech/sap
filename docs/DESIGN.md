@@ -608,6 +608,32 @@ Plex, Navidrome, and MusicBrainz Picard when it writes tags):
   show them all, joined with ` / ` too, or with `; ` when one has a slash of its own (§3.6a).
 - **Sorting** by genre (§3.7) compares the genres in order, so the first leads.
 
+**Editions.** A release's edition is its label among the album's releases: *2015 Remaster*,
+*Deluxe Edition*, *Expanded Edition* (A30).
+
+- **Reading:** the `EDITION` tag, which autotag writes: `EDITION` in Vorbis comments and APE,
+  `TXXX:EDITION` in ID3v2, the freeform `----:com.apple.iTunes:EDITION` in MP4. Its first value,
+  trimmed; an empty one is no edition. lofty's generic tag has no key for it, so it's read from
+  each format's own tag.
+- **Each edition is an album:** an original and its remaster are two albums, even under one
+  release group and one title (§4.7, *Album identity*), and their tracks are never copies of each
+  other (§3.10).
+- **Showing:** the edition follows the title in parentheses, `Fear of the Dark (2015 Remaster)`,
+  in the Albums pane, the album in Tracks rows under *All albums*, the Tracks pane's title, the
+  player, the Queue and MPRIS's `xesam:album`. Quick-find in the Albums pane matches it too. With
+  `library.show_editions` on, every album with an edition shows it. Off (the default), an album
+  shows it only when another album of the same album artist in the library has the same title
+  (normalized, as album identity compares them), so *Fear of the Dark* and *Fear of the Dark
+  (2015 Remaster)* tell apart and an album alone in its title stays plain. That's the whole
+  library, not the filter's view, so the text doesn't change as the filter does. A title that
+  already ends with the edition in parentheses or brackets (autotag puts an expanded edition's
+  label in its album tag: `Fear of the Dark (Expanded Edition)`) gets no second one.
+- **Not shown** in the Edit dialogs, where Album and Edition are separate rows (§3.6a), in File
+  info, or in saved playlists' `#EXTALB`.
+- **Filtering:** `edition=` (`ed`) matches the edition, and a bare word does too, so `remaster`
+  finds remasters. `album=` matches the title alone.
+- **Sorting:** albums of the same title sort by year, then edition, with no edition first.
+
 **Keys (Library panes)**
 
 | Key | Action |
@@ -690,13 +716,13 @@ Terms separated by spaces are ANDed. Field names and values are case-insensitive
 | `"…"` | Quoting for spaces | `album="dark side"` |
 
 Fields (with short aliases): `artist` (a), `albumartist` (aa), `album` (al), `title` (t),
-`genre` (g), `year` (y), `track` (n), `disc`, `format` (f, e.g. `f=flac`), `duration` (d, e.g.
+`genre` (g), `edition` (ed), `year` (y), `track` (n), `disc`, `format` (f, e.g. `f=flac`), `duration` (d, e.g.
 `d>10:00`), `bitrate` (br), `path` (p), `source` (s, matches a source's name or location, e.g.
 `s=nas`). An unknown field gets a "did you mean" suggestion.
 
 Matching ignores case and accents (`bjork` finds *Björk*). A bare word matches the title, the
 track artist and every credited artist, the album artist as tagged and as resolved (so `various`
-finds compilations), and the album (an untagged file's album is its directory). `artist==` also
+finds compilations), the album (an untagged file's album is its directory) and the edition. `artist==` also
 matches any credited artist exactly. `genre` compares each of a track's genres on its own (§3.6,
 *Genres*): for a track of `Rock / Classic Rock`, `genre==rock` and `genre==rock|metal` match;
 `genre=rock genre=classic` matches, as both terms find a genre; `genre!=rock` and `-genre==rock`
@@ -759,6 +785,7 @@ tracks and the files.
 ┃   Artist        ▏Pink Floyd                                    ┃
 ┃   Album artist  ▏                                              ┃
 ┃   Album         ▏Animals                                       ┃
+┃   Edition       ▏                                              ┃
 ┃ ● Track number  ▏2█                                            ┃
 ┃ ● Track total   ▏5                                             ┃
 ┃ ● Disc number   ▏removed                                       ┃
@@ -776,8 +803,8 @@ writes: `Daft Punk feat. Pharrell Williams` credited as `Daft Punk` and `Pharrel
 an **Artists** row after Artist: it's what the track-artist view lists, so the two can be fixed
 together. When they're the same values, editing Artist changes both.
 
-**Edit album** has the tags an album's tracks share: Album, Album artist, Year, Genre, Track total
-and Disc total. Title, Artist and the track and disc numbers belong to each track and aren't
+**Edit album** has the tags an album's tracks share: Album, Edition, Album artist, Year, Genre,
+Track total and Disc total. Title, Artist and the track and disc numbers belong to each track and aren't
 offered. A field the tracks disagree on shows a dim `multiple values`. Typing in it starts from
 empty, and what it holds when saved goes to every track; emptied, the tag is removed from every
 track; left alone, nothing changes. Track total counts one disc, so a multi-disc album usually
@@ -788,6 +815,7 @@ shows `multiple values` there.
 ┃ The Wall · Pink Floyd · 26 tracks                              ┃
 ┃                                                                ┃
 ┃   Album         ▏The Wall                                      ┃
+┃   Edition       ▏                                              ┃
 ┃   Album artist  ▏Pink Floyd                                    ┃
 ┃   Year          ▏1979                                          ┃
 ┃ ● Genre         ▏Progressive Rock█                             ┃
@@ -902,7 +930,7 @@ no file name can break out of it: quote them as in any shell script (`"$path"`).
 | `dirname` | the file's directory | the directory |
 | `"$@"` | the track's file | the album's files in the directory, in disc and track order |
 | `title`, `artist` | the track's | not set |
-| `album`, `albumartist`, `year` | the track's | the album's |
+| `album`, `edition`, `albumartist`, `year` | the track's | the album's |
 
 A value the tags don't have is set and empty. For example, `rsgain custom -a -s i "$@"` as the
 album command writes track and album ReplayGain; `fetch-cover "$albumartist" "$album" "$dirname"`
@@ -1026,7 +1054,7 @@ field the file doesn't have is left out, as everywhere in sap, and several value
      first): its type, format, size in pixels and in bytes; `· 3 pictures` after it when there
      are more. This is the one row shown when empty, as `none`: whether a file has its own cover
      is often the question.
-2. **Tags:** the Library's fields (Title, Artist, Artists when they differ, Album, Album artist,
+2. **Tags:** the Library's fields (Title, Artist, Artists when they differ, Album, Edition, Album artist,
    Track and Disc as `1 of 9`, Genre as read, §3.6 *Genres*), and those sap reads but keeps
    in part or not at all: **Date**, **Original date** and **Release date** in full, Compilation, Composer,
    Comment, Publisher, Copyright, ISRC, the four sort tags, and Lyrics as a count (`24 lines`).
@@ -1618,6 +1646,7 @@ the row is marked `↻` and its description says so.
 | Library | ⏎ in the Library | `library.enter` | replace, append, next | now |
 | | Duplicate tracks | `library.duplicates` | best, all | now |
 | | Artists pane | `library.artists` | last, album, track | now |
+| | Show editions | `library.show_editions` | off (only to tell albums apart), on | now |
 | | Prefer embedded art | `library.prefer_embedded_art` | off, on | the next rescan |
 | | Track command | `library.track_command` | a command (§3.6b), empty for none | now |
 | | Album command | `library.album_command` | a command (§3.6b), empty for none | now |
@@ -1769,11 +1798,13 @@ across sources and within a single source, since the problem is the same either 
 
 **When two files count as the same track**
 
+0. Files of different editions (§3.6, *Editions*; no edition is one of them) are never
+   duplicates: a remaster sits beside its original, not in place of it.
 1. If both files have a MusicBrainz recording ID, the IDs decide: equal means duplicate, different
    means not, whatever the other tags say.
 2. Otherwise all of the following must match after normalization:
    - artist (album artist, falling back to track artist)
-   - album title
+   - album title and edition
    - track title
    - disc number and track number, when both files have them
    - duration, within 2 seconds. This keeps apart tracks that share a title but aren't the same
@@ -2105,6 +2136,7 @@ db_path       = ""               # empty = platform data dir
 enter         = "replace"        # replace | append | next — ⏎ in the Library
 duplicates    = "best"           # best | all — show only the best copy of duplicate tracks
 artists       = "last"           # last | album | track — what the Artists pane lists; last: as t left it
+show_editions = false            # every album's edition after its title; false: only to tell same-titled albums apart
 ignore_articles = ["The"]        # skipped when sorting names that have no sort tag
 cover_names   = ["cover", "folder", "front", "album", "albumart"]
 artist_images = ["artist"]
@@ -2682,6 +2714,8 @@ erDiagram
         int artist_id FK
         text title
         text sort_title
+        text title_key "normalized title, for same-titled albums"
+        text edition "nullable"
         int year
         text art_path "image or audio file, nullable"
         text art_source "file | embedded | none, NULL until searched"
@@ -2702,6 +2736,7 @@ erDiagram
         text title
         text artist
         text album_artist
+        text edition
         text genre "the genres joined with ; "
         int year
         int track_no
@@ -2765,13 +2800,18 @@ erDiagram
   once, and rewrites `tracks.genre` joined with `; ` from those rows. SQL can't do the rest (a `/` in an ID3v2 tag, which only the file shows; repeats that
   differ in accents), so, as migration 4 did, it sets the `mtime` of every track with a genre to
   -1 and the next scan reads those files again.
+- Editions (§3.6, *Editions*): `tracks.edition` as read and `albums.edition`, which is part of
+  the album's key. `albums.title_key` is the normalized title, indexed with `artist_id`, so a read
+  can tell whether another album of the artist has the same title (`AlbumRow::title_shared`, and
+  `Track`'s, like `multi_disc`). Migration 6 adds the columns, fills `title_key`, and sets every
+  track's `mtime` to -1: any file may have the tag, so the next scan reads the whole library once.
 - `PRAGMA journal_mode=WAL`, `foreign_keys=ON`. The schema version is tracked with `user_version`
   through `rusqlite_migration`. Write transactions begin `IMMEDIATE`: with two writers (the
   service and a scan), a transaction that read before its first write would otherwise fail at
   once with `SQLITE_BUSY_SNAPSHOT` instead of waiting.
 - Indexes on `tracks(album_id)`, `track_artists(artist_id)`, `tracks(source_id)`, `tracks(identity_key)`,
   `tracks(preferred)`, `tracks(genre)`,
-  `tracks(year)` and `albums(artist_id)`. Case-insensitive comparisons use `COLLATE NOCASE`.
+  `tracks(year)`, `albums(artist_id)` and `albums(artist_id, title_key)`. Case-insensitive comparisons use `COLLATE NOCASE`.
 - **Sorting** happens in `ReadConn` after the query, not in SQL. Each row's key (`SortKey`) is
   computed once from the sort tag, or from the name without an ignored article, so changing
   `library.ignore_articles` needs no rebuild of stored keys. Keys follow `natural_cmp`'s order with
@@ -2781,7 +2821,7 @@ erDiagram
   30 ms, against about 200 ms with `natural_cmp` per comparison.
 - **Album identity** spans sources, so the same album from two sources merges (§3.10). It's the
   MusicBrainz release-group ID when present. Otherwise it's the normalized (album artist, album
-  title), split by year when copies carry different years. That keeps two albums called
+  title), split by year when copies carry different years. Either way the edition is part of it. That keeps two albums called
   *Greatest Hits* by different artists apart, and keeps Peter Gabriel's four self-titled albums
   apart, while the FLAC and MP3 copies of one album merge.
   - **An album's year is its latest track's.** An album comes out no earlier than its newest
@@ -2789,8 +2829,13 @@ erDiagram
     from 1976 to 1986 and is one album of 1986. The year is worked out per album as §3.6's
     fallbacks see it (the tracks with the same album title in one directory), and each track
     keeps its own year for filters.
-  - **Precisely:** a track joins the album with its release group and album artist; else one
-    with its (album artist, title) whose year is equal to its album's year or unknown on either side (equal
+  - **Each edition is an album.** A release group holds every edition of an album, so the
+    original and its remaster would otherwise merge, and §3.10 would hide one's tracks behind the
+    other's. A track joins only an album of its own edition (normalized; no edition matches only
+    no edition), by either path below. A retagged edition moves the track like a retagged album
+    artist.
+  - **Precisely:** a track joins the album with its release group, album artist and edition; else one
+    with its (album artist, title, edition) whose year is equal to its album's year or unknown on either side (equal
     preferred) and whose release group doesn't differ; else a new album. A copy without a year
     joins its album, and an album fills in a year or release group it lacked. When a directory
     is rewritten (a later track added, say), its tracks move to the album of the new year and an
@@ -2806,7 +2851,7 @@ erDiagram
     its tracks, beside the removal of emptied albums, not per track.
   - **Trade-off:** two same-titled albums by one artist kept loose in one directory are one
     album.
-  - The `albums.key` (artist, title, year, release group) only keeps rows unique.
+  - The `albums.key` (artist, title, year, release group, edition) only keeps rows unique.
 - **Duplicates:** every file is a row in `tracks`. Copies are grouped by §3.10's rules (identity
   key, MusicBrainz recording, numbers and duration), and exactly one per group has
   `preferred = 1`; every copy in a group of two or more has the preferred copy's id in
@@ -2900,7 +2945,7 @@ The tag dialogs (§3.6a) build a list of edits; the library service writes them.
 
 - **The edits:** `TagEdit` (in `sap-core::model`) is a field and what to do with it: set it to
   these values, or remove it. The fields are `Title`, `Artist`, `Artists`, `AlbumArtist`, `Album`,
-  `Genre`, `Year`, `TrackNumber`, `TrackTotal`, `DiscNumber`, `DiscTotal`. A track edit is its
+  `Edition`, `Genre`, `Year`, `TrackNumber`, `TrackTotal`, `DiscNumber`, `DiscTotal`. A track edit is its
   `TrackId` and its edits; an album edit is the same edits for each of its tracks. An artist
   rename works per track too: the service finds every track with a value equal to the name (by
   the artists' `key`), and replaces just that value, keeping the others and their order. The
@@ -2953,6 +2998,10 @@ The tag dialogs (§3.6a) build a list of edits; the library service writes them.
     Genres read from one joined value (§3.6, *Genres*) are written as separate values too, once
     the genre is edited: a 2.3 tag's `Rock/Blues` becomes `Rock; Blues`, which reads back the
     same. An unedited genre isn't touched.
+  - **Edition:** lofty has no key for it, so it's written as the reader reads it (§3.6,
+    *Editions*): `EDITION` in Vorbis comments and APE, `TXXX:EDITION` in ID3v2, and
+    `----:com.apple.iTunes:EDITION` in MP4, in the main tag and in each other tag that holds it.
+    Emptied, it's removed from all of them.
   - **Credited artists:** an Artist edit also rewrites an `ARTISTS` tag that held the same values
     as the old Artist, so the two stay in step; one that differed was its own row in the dialog.
 - **Writing only the tag's bytes:** an edit writes as little of the file as it can, on any

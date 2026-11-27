@@ -219,6 +219,12 @@ impl TrackBuilder {
         self
     }
 
+    /// The edition.
+    pub fn edition(mut self, edition: &str) -> Self {
+        self.0.edition = Some(edition.to_owned());
+        self
+    }
+
     /// The title.
     pub fn title(mut self, title: &str) -> Self {
         self.0.title = Some(title.to_owned());

@@ -3490,6 +3490,86 @@ merge (they're two artists anyway).
   retag found by a rescan.
 - **Commit:** `Retitle an album when its tracks are`
 
+#### Steps 59a–e — Editions
+
+A30 (DESIGN.md §3.6, *Editions*; added 2026-11-27): autotag tags each release's edition label
+(*2015 Remaster*) as `EDITION`, and files editions apart, but sap merges an original and its
+remaster under their shared release group. Decided 2026-11-27: each edition is its own album and
+never a duplicate of another; `library.show_editions` shows every edition after its album's title,
+and off (the default) only for albums of one artist that share a title, across the whole library;
+MPRIS follows it; the tag dialogs edit the edition; a full re-read after the migration is fine.
+
+#### Step 59a — Reading the edition (`sap-core`, `sap-library`)
+
+- **`Track::edition`:** read from each format's own tag (lofty's generic tag drops it): Vorbis
+  and APE `EDITION`, ID3v2 `TXXX:EDITION`, MP4 `----:com.apple.iTunes:EDITION`; the first value,
+  trimmed, empty as none. The main tag first, then the others, as the reader takes other fields.
+  Reading the format's own tag shouldn't slow a scan: measured on `testdata` before and after.
+- **File info:** Edition is a named row after Album, no longer under *Other tags*.
+- **Fixtures:** the builder gains `edition`.
+- **Tests:** each format's tag from fixture files, ID3v2.3 and 2.4; an empty value; none; File
+  info's row, and the item gone from *Other tags*.
+- **Done as:** every read now keeps the format's own tags (only File info did): `testdata`'s
+  10,148 files read in 232 ms warm, against 230 ms before. The name matches ignoring case; the MP4
+  atom only under `com.apple.iTunes`. A blank value leaves the edition to the next tag, as other
+  fields do. Rows read back with no edition until 59b stores it.
+- **Commit:** `Read the edition tag`
+
+#### Step 59b — Each edition is an album (`sap-core`, `sap-library`)
+
+- **Migration 6:** `tracks.edition`; `albums.edition` and `albums.title_key` (the normalized
+  title), filled for existing rows, with an index on `(artist_id, title_key)`; every track's
+  `mtime` set to -1 so the next scan reads the library again (DESIGN.md §4.7).
+- **Album identity:** a track joins an album only of its own edition (normalized), on the
+  release-group path and the title path; the edition is part of `albums.key`. `retitle_albums`
+  keeps `title_key` with the title.
+- **Duplicates:** copies of different editions are never grouped, before the recording rule
+  (DESIGN.md §3.10); the identity key includes the edition.
+- **Rows:** `AlbumRow` and `TrackRow` carry the edition; reads fill `Track::edition`.
+- **Tests:** migrating a version-5 database (columns, `title_key`, mtimes); the original and its
+  2015 Remaster under one release group are two albums, and by title alone; copies of one edition
+  still merge across sources; same-recording tracks of two editions both shown; a retagged edition
+  moves its album and leaves no orphan; every track field still survives the database.
+- **Commit:** `Keep each edition of an album apart`
+
+#### Step 59c — Filtering on the edition (`sap-core`, `sap-library`)
+
+- **`Field::Edition`:** `edition` (`ed`), a text field on `tracks.edition`; a bare word matches
+  it too. Filter playlists get it with the filter.
+- **Tests:** `edition=remaster`, `edition==`, `edition=a|b`, `-edition=remaster` keeping tracks
+  with no edition, a bare `remaster`, `album=` not matching the edition, a `.flt` playlist.
+- **Commit:** `Match the edition in the filter`
+
+#### Step 59d — Editing the edition (`sap-core`, `sap-library`, `sap-ui`, `sap`)
+
+- **`TagField::Edition`:** written by the native writers to the tags 59a reads, in the main tag
+  and each other tag that holds it; emptied, removed from all (DESIGN.md §4.11).
+- **Dialogs:** an Edition row after Album in Edit track and Edit album; `multiple values` when an
+  album's tracks disagree.
+- **Commands:** `edition` among the track and album commands' variables (DESIGN.md §3.6b).
+- **Tests:** written and read back in every format, ID3v2.3 staying 2.3, an MP3's APE tag
+  following; removed; the other items untouched. Through the service, one track's new edition
+  splits its album, and the album's edition moves it. Dialog snapshots; a command's `$edition`.
+- **Commit:** `Edit the edition in the tag dialogs`
+
+#### Step 59e — Showing editions (`sap-core`, `sap-ui`, `sap`)
+
+- **`library.show_editions`:** in the config and Settings (Library), default off, applied at once.
+- **`title_shared`:** on `AlbumRow`, `TrackRow` and `Track`, whether another album of the same
+  artist has the same `title_key`, from an `EXISTS` on the new index; `false` outside the library.
+- **The text:** `album_text(title, edition, show)` gives `Title (Edition)`, unless the title
+  already ends with the edition in parentheses or brackets (compared as the filter compares).
+  Shown in the Albums pane, Tracks rows under *All albums*, the Tracks pane title, the player, the
+  Queue and MPRIS; Albums-pane quick-find matches it. Not the Edit dialogs, File info, `album=`
+  or saved playlists.
+- **Sorting:** same-titled albums by year, then edition, none first.
+- **Queued tracks:** an album added or retitled changes `title_shared` for the other albums of its
+  title, so the change the Queue follows (53a) also names their tracks.
+- **Tests:** `album_text` on and off, shared and not, the suffix not doubled; each place it's
+  shown; a remaster added beside its original labelling both views; the setting toggled live; the
+  sort; a queued track of the original picking up the shared title. Snapshots updated.
+- **Commit:** `Show an album's edition after its title`
+
 ### Phase 7 — Hardening and release
 
 #### Step 46 — Fuzzing and benchmarks
@@ -3664,5 +3744,10 @@ merge (they're two artists anyway).
 | 57e | Opening File info | ☑ |
 | 58a | A release group stays with its album artist | ☑ |
 | 58b | An album's title follows its tracks | ☑ |
+| 59a | Reading the edition | ☑ |
+| 59b | Each edition is an album | ☐ |
+| 59c | Filtering on the edition | ☐ |
+| 59d | Editing the edition | ☐ |
+| 59e | Showing editions | ☐ |
 | 46 | Fuzzing and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

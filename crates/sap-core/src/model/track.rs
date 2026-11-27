@@ -66,6 +66,8 @@ pub struct Track {
     pub album_artist: Option<String>,
     /// The album title.
     pub album: Option<String>,
+    /// The release's edition label, `2015 Remaster` (DESIGN.md §3.6, *Editions*).
+    pub edition: Option<String>,
     /// The genres, in tag order, each once (DESIGN.md §3.6, *Genres*).
     pub genres: Vec<String>,
     /// The (original) release year.
@@ -113,6 +115,7 @@ impl Track {
             artists: Vec::new(),
             album_artist: None,
             album: None,
+            edition: None,
             genres: Vec::new(),
             year: None,
             track_no: None,

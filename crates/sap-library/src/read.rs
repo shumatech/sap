@@ -752,6 +752,7 @@ pub(crate) fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
         artists: Vec::new(),
         album_artist: row.get(4)?,
         album: row.get(5)?,
+        edition: None,
         genres: columns::genres_from(row.get::<_, Option<String>>(6)?.as_deref()),
         year: row.get(7)?,
         track_no: row.get(8)?,

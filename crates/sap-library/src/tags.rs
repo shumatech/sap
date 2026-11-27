@@ -106,8 +106,8 @@ impl TagReader {
     ///
     /// The file can't be read, isn't a supported audio format, or can't be parsed.
     pub fn read(&self, path: &Path) -> Result<Track, TagError> {
-        let parsed = parse(path, self.options, false)?;
-        Ok(track(path, &parsed.file, parsed.format))
+        let parsed = parse(path, self.options)?;
+        Ok(track(path, &parsed.file, parsed.format, &parsed.own))
     }
 
     /// Everything `path` holds, for File info (DESIGN.md §3.6c): what [`TagReader::read`] gives,
@@ -129,16 +129,16 @@ impl TagReader {
             container,
             brand,
             own,
-        } = parse(path, options.read_cover_art(true), true)?;
+        } = parse(path, options.read_cover_art(true))?;
         let tags = Tags::of(&file);
-        let order: Vec<TagType> = tags.0.iter().map(|tag| tag.tag_type()).collect();
+        let order = tags.types();
         let tag_formats = order
             .iter()
             .filter_map(|&tag_type| tag_format(tag_type, own.id3v2_version()))
             .collect();
         let fields = info_fields(&tags, own.vendor());
         Ok(FileInfo {
-            track: track(path, &file, format),
+            track: track(path, &file, format, &own),
             container,
             brand,
             size: metadata.len(),
@@ -167,13 +167,12 @@ struct Parsed {
     container: Container,
     /// An MP4's major brand.
     brand: Option<String>,
-    /// The format's own tags, kept only for inspecting.
+    /// The format's own tags, for what lofty's generic tags drop.
     own: OwnTags,
 }
 
-/// Parses `path` with `options`, keeping the format's own tags when `keep` is set. The format
-/// comes from the contents, not the extension.
-fn parse(path: &Path, options: ParseOptions, keep: bool) -> Result<Parsed, TagError> {
+/// Parses `path` with `options`. The format comes from the contents, not the extension.
+fn parse(path: &Path, options: ParseOptions) -> Result<Parsed, TagError> {
     let io_error = |source| TagError::Io {
         path: path.to_owned(),
         source,
@@ -189,7 +188,7 @@ fn parse(path: &Path, options: ParseOptions, keep: bool) -> Result<Parsed, TagEr
             path: path.to_owned(),
         });
     };
-    read_as(path, file_type, probe.into_inner(), options, keep)
+    read_as(path, file_type, probe.into_inner(), options)
 }
 
 /// Reads a file of `file_type` from `reader` through its concrete lofty type, for what that
@@ -199,7 +198,6 @@ fn read_as(
     file_type: FileType,
     mut reader: BufReader<File>,
     options: ParseOptions,
-    keep: bool,
 ) -> Result<Parsed, TagError> {
     let io_error = |source| TagError::Io {
         path: path.to_owned(),
@@ -214,13 +212,13 @@ fn read_as(
         format,
         container: container(file_type),
         brand: None,
-        own: if keep { own } else { OwnTags::default() },
+        own,
     };
     // A file type whose format details lofty's common properties give.
     macro_rules! concrete {
         ($type:ty, |$file:ident| $own:expr) => {{
             let $file = <$type>::read_from(&mut reader, options).map_err(parse_error)?;
-            let own = if keep { $own } else { OwnTags::default() };
+            let own = $own;
             parsed($file.into(), Format::other(file_type), own)
         }};
     }
@@ -605,8 +603,8 @@ fn aac_profile(object_type: Option<AudioObjectType>) -> AacProfile {
     }
 }
 
-/// The track for a parsed file.
-fn track(path: &Path, file: &TaggedFile, format: Format) -> Track {
+/// The track for a parsed file, with `own`, its format's own tags.
+fn track(path: &Path, file: &TaggedFile, format: Format, own: &OwnTags) -> Track {
     let properties = file.properties();
     let audio = AudioProperties {
         bitrate_kbps: format
@@ -641,6 +639,7 @@ fn track(path: &Path, file: &TaggedFile, format: Format) -> Track {
     };
     track.album_artist = tags.text(ItemKey::AlbumArtist);
     track.album = tags.text(ItemKey::AlbumTitle);
+    track.edition = own.edition(&tags.types());
     track.genres = tags.genres();
     track.year = [
         ItemKey::OriginalReleaseDate,
@@ -685,6 +684,11 @@ impl<'a> Tags<'a> {
             .iter()
             .filter(|tag| !primary.is_some_and(|primary| ptr::eq(*tag, primary)));
         Self(primary.into_iter().chain(others).collect())
+    }
+
+    /// The tags' types, in the order fields are read.
+    fn types(&self) -> Vec<TagType> {
+        self.0.iter().map(|tag| tag.tag_type()).collect()
     }
 
     /// Every non-empty value of `key`, from the first tag that has one.
