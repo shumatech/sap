@@ -319,3 +319,65 @@ fn counts_follow_the_filter() {
         "Björk, Daft Punk feat. Pharrell Williams, Simon & Garfunkel and Paul Simon"
     );
 }
+
+/// *Fear of the Dark* three times: the original, the 2015 Remaster and the Expanded Edition,
+/// each with its title track, titled after the edition.
+fn editions() -> LibraryFixture {
+    let mut library = LibraryFixture::new();
+    let music = library.source("Music", "/music");
+    for (directory, edition, title) in [
+        ("orig", None, "Original"),
+        ("2015", Some("2015 Remaster"), "Remaster"),
+        ("exp", Some("Expanded Edition"), "Expanded"),
+    ] {
+        let mut builder = track(&format!("/music/{directory}/1.flac"))
+            .artist("Iron Maiden")
+            .album("Fear of the Dark")
+            .title(title)
+            .year(1992);
+        if let Some(edition) = edition {
+            builder = builder.edition(edition);
+        }
+        library.add(music, builder);
+    }
+    library
+}
+
+#[test]
+fn edition_matches_the_edition() {
+    let library = editions();
+    assert_eq!(titles(&library, "edition=remaster"), ["Remaster"]);
+    assert_eq!(
+        titles(&library, "ed=REMASTER"),
+        ["Remaster"],
+        "the alias, any case"
+    );
+    assert_eq!(titles(&library, "edition==remaster"), Vec::<String>::new());
+    assert_eq!(titles(&library, "edition==\"2015 remaster\""), ["Remaster"]);
+    assert_eq!(
+        titles(&library, "edition=remaster|expanded"),
+        ["Expanded", "Remaster"]
+    );
+    assert_eq!(
+        titles(&library, "-edition=remaster"),
+        ["Expanded", "Original"],
+        "no edition is kept by a negation"
+    );
+    assert_eq!(
+        titles(&library, "edition!=edition"),
+        ["Original", "Remaster"]
+    );
+}
+
+#[test]
+fn a_word_matches_the_edition_but_album_doesnt() {
+    let library = editions();
+    assert_eq!(titles(&library, "remaster"), ["Remaster"]);
+    assert_eq!(titles(&library, "dark expanded"), ["Expanded"]);
+    assert_eq!(
+        titles(&library, "album=remaster"),
+        Vec::<String>::new(),
+        "the album is its title alone"
+    );
+    assert_eq!(titles(&library, "album=dark").len(), 3);
+}

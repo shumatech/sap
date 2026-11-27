@@ -84,6 +84,7 @@ fn places(field: Field) -> &'static [Place] {
             select: "SELECT ftg.track_id FROM track_genres ftg",
             column: "ftg.name",
         }],
+        Field::Edition => &[Place::Column("t.edition")],
         Field::Format => &[Place::Column("t.codec")],
         Field::Path => &[Place::Column("t.locator")],
         Field::Source => &[

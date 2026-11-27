@@ -3546,6 +3546,8 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
   it too. Filter playlists get it with the filter.
 - **Tests:** `edition=remaster`, `edition==`, `edition=a|b`, `-edition=remaster` keeping tracks
   with no edition, a bare `remaster`, `album=` not matching the edition, a `.flt` playlist.
+- **Done as:** a bare word goes through `tracks.search`, which now holds the edition too;
+  migration 6's re-read rewrites it for every track that has one.
 - **Commit:** `Match the edition in the filter`
 
 #### Step 59d — Editing the edition (`sap-core`, `sap-library`, `sap-ui`, `sap`)
@@ -3754,7 +3756,7 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 | 58b | An album's title follows its tracks | ☑ |
 | 59a | Reading the edition | ☑ |
 | 59b | Each edition is an album | ☑ |
-| 59c | Filtering on the edition | ☐ |
+| 59c | Filtering on the edition | ☑ |
 | 59d | Editing the edition | ☐ |
 | 59e | Showing editions | ☐ |
 | 46 | Fuzzing and benchmarks | ☐ |

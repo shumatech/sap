@@ -931,8 +931,8 @@ impl WriteConn<'_> {
 }
 
 /// What a bare word in the filter matches: the title, the track artist and every credited one,
-/// the album artist as tagged and as resolved, and the album, each folded and joined by the
-/// separator, which folding removes from the fields themselves.
+/// the album artist as tagged and as resolved, the album and the edition, each folded and joined
+/// by the separator, which folding removes from the fields themselves.
 fn search_text(track: &Track, album_artist: &str) -> String {
     let album = track.display_album().unwrap_or_default();
     let fields = [track.title.as_deref(), track.artist.as_deref()]
@@ -942,6 +942,7 @@ fn search_text(track: &Track, album_artist: &str) -> String {
             track.album_artist.as_deref(),
             Some(album_artist),
             Some(album.as_ref()),
+            track.edition.as_deref(),
         ])
         .flatten()
         .map(fold)

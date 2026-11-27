@@ -78,6 +78,8 @@ pub enum Field {
     Title,
     /// The genre.
     Genre,
+    /// The edition (DESIGN.md §3.6, *Editions*).
+    Edition,
     /// The year.
     Year,
     /// The track number.
@@ -108,12 +110,13 @@ pub enum FieldKind {
 }
 
 /// Every field, with its name and short aliases (DESIGN.md §3.6).
-pub const FIELDS: [(Field, &str, &[&str]); 13] = [
+pub const FIELDS: [(Field, &str, &[&str]); 14] = [
     (Field::Artist, "artist", &["a"]),
     (Field::AlbumArtist, "albumartist", &["aa"]),
     (Field::Album, "album", &["al"]),
     (Field::Title, "title", &["t"]),
     (Field::Genre, "genre", &["g"]),
+    (Field::Edition, "edition", &["ed"]),
     (Field::Year, "year", &["y"]),
     (Field::Track, "track", &["n"]),
     (Field::Disc, "disc", &[]),

@@ -1352,3 +1352,23 @@ fn options_set_later_change_what_plays_and_how_paths_are_written() {
         "{text}"
     );
 }
+
+#[test]
+fn a_filter_line_can_name_an_edition() {
+    let mut setup = Setup::new();
+    let source = setup.source;
+    for (directory, edition) in [("orig", None), ("2015", Some("2015 Remaster"))] {
+        let path = setup.path(&format!("Iron Maiden/{directory}/1.flac"));
+        let mut builder = track(path.to_str().unwrap())
+            .artist("Iron Maiden")
+            .album("Fear of the Dark")
+            .title(directory)
+            .year(1992);
+        if let Some(edition) = edition {
+            builder = builder.edition(edition);
+        }
+        setup.library.add(source, builder);
+    }
+    let (_, id) = setup.playlist("Remasters.flt", "edition=remaster\n");
+    assert_eq!(titles(&setup.relative().tracks(id).unwrap()), ["2015"]);
+}
