@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use sap_core::dedup::normalize;
+use sap_core::dedup::{edition_key, normalize};
 use sap_core::model::Track;
 
 /// The album artist of a compilation, or of an album whose tracks have different artists and no
@@ -47,8 +47,9 @@ pub struct TrackAlbum {
 
 /// The album of each of `tracks`, which are one directory's tracks (DESIGN.md §3.6, §4.7).
 ///
-/// "The album" is the tracks with the same album title (or, untagged, the directory name) in the
-/// same directory, since that's the only grouping available before an album artist is known.
+/// "The album" is the tracks with the same album title (or, untagged, the directory name) and
+/// edition in the same directory, since that's the only grouping available before an album artist
+/// is known.
 /// Its year is the latest of its tracks' years. For each track, the artist is:
 ///
 /// 1. Its own album artist tag.
@@ -59,10 +60,11 @@ pub struct TrackAlbum {
 ///    with no artist at all goes under the empty name.
 #[must_use]
 pub fn resolve(tracks: &[Track]) -> Vec<TrackAlbum> {
-    let mut albums: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut albums: HashMap<(String, String), Vec<usize>> = HashMap::new();
     for (index, track) in tracks.iter().enumerate() {
         let title = track.display_album().unwrap_or_default();
-        albums.entry(normalize(&title)).or_default().push(index);
+        let key = (normalize(&title), edition_key(track.edition.as_deref()));
+        albums.entry(key).or_default().push(index);
     }
     let mut resolved: Vec<Option<TrackAlbum>> = vec![None; tracks.len()];
     for indices in albums.values() {
@@ -141,6 +143,27 @@ mod tests {
             .into_iter()
             .map(|album| album.artist.name)
             .collect()
+    }
+
+    #[test]
+    fn each_edition_in_a_directory_is_its_own_album() {
+        let tracks: Vec<Track> = vec![
+            track("/m/fotd/1.flac")
+                .artist("Iron Maiden")
+                .album("Fear of the Dark")
+                .year(1992)
+                .into(),
+            track("/m/fotd/2.flac")
+                .artist("Bruce Dickinson")
+                .album("Fear of the Dark")
+                .edition("2015 Remaster")
+                .year(2015)
+                .into(),
+        ];
+        let resolved = resolve(&tracks);
+        assert_eq!(resolved[0].year, Some(1992), "not the remaster's year");
+        assert_eq!(resolved[1].year, Some(2015));
+        assert_eq!(resolved[1].artist.name, "Bruce Dickinson", "its own artist");
     }
 
     #[test]

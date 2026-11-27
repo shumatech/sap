@@ -3530,6 +3530,14 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
   2015 Remaster under one release group are two albums, and by title alone; copies of one edition
   still merge across sources; same-recording tracks of two editions both shown; a retagged edition
   moves its album and leaves no orphan; every track field still survives the database.
+- **Done as:** the edition goes at the end of `albums.key` and the identity key, and only when
+  there is one, so every stored key stays valid and the migration rewrites none. `title_key` is
+  filled by the migration's hook (`normalize` is Rust's). `album::resolve` groups a directory's
+  tracks by title and edition, so two editions in one directory get their own years and artists.
+  An album's edition takes its tracks' most common spelling once none carries its own, beside
+  the retitling (`retitle_albums`), keeping its key. Tests: the writer's rules with and without a
+  release group, the key, a retagged edition, a respelled one, `title_key` on a retitle; rows
+  carrying the edition; the migration; `same_track` across editions.
 - **Commit:** `Keep each edition of an album apart`
 
 #### Step 59c — Filtering on the edition (`sap-core`, `sap-library`)
@@ -3745,7 +3753,7 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 | 58a | A release group stays with its album artist | ☑ |
 | 58b | An album's title follows its tracks | ☑ |
 | 59a | Reading the edition | ☑ |
-| 59b | Each edition is an album | ☐ |
+| 59b | Each edition is an album | ☑ |
 | 59c | Filtering on the edition | ☐ |
 | 59d | Editing the edition | ☐ |
 | 59e | Showing editions | ☐ |

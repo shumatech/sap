@@ -8,7 +8,7 @@
 mod identity;
 mod quality;
 
-pub use identity::{DURATION_TOLERANCE, TrackIdentity, group, normalize};
+pub use identity::{DURATION_TOLERANCE, TrackIdentity, edition_key, group, normalize};
 pub use quality::{
     CODEC_FACTORS, Candidate, QualityScore, TIE_PERCENT, pick_preferred, tag_completeness,
 };

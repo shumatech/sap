@@ -64,6 +64,8 @@ pub struct AlbumRow {
     pub artist: String,
     /// The title.
     pub title: String,
+    /// The edition (DESIGN.md §3.6, *Editions*).
+    pub edition: Option<String>,
     /// The year.
     pub year: Option<i32>,
     /// Tracks matching the filter.
@@ -83,6 +85,8 @@ pub struct TrackRow {
     pub artist: Option<String>,
     /// The album, with its year, shown under *All albums*.
     pub album: String,
+    /// The album's edition.
+    pub edition: Option<String>,
     /// The album's year, shown with it under *All albums*; the track's when the album has none.
     pub album_year: Option<i32>,
     /// The track's own year, which can be older than the album's (a greatest-hits album, a

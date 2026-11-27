@@ -51,7 +51,7 @@ fn the_migrations_are_valid() {
 #[test]
 fn a_new_database_has_the_whole_schema() {
     let db = LibraryDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 5);
+    assert_eq!(db.schema_version().unwrap(), 6);
     assert_eq!(db.path(), None);
     assert_eq!(
         tables(&db),
@@ -81,7 +81,7 @@ fn opening_again_keeps_the_data_and_the_version() {
         parents(&db);
     }
     let db = LibraryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 5);
+    assert_eq!(db.schema_version().unwrap(), 6);
     let sources: i64 = db
         .conn()
         .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
@@ -309,7 +309,7 @@ fn genres_are_split_into_their_own_rows_and_read_again() {
         )
         .unwrap();
     }
-    migrations().to_latest(&mut conn).unwrap();
+    migrations().to_version(&mut conn, 5).unwrap();
     let genres: Vec<(i64, i64, String)> = conn
         .prepare("SELECT track_id, position, name FROM track_genres ORDER BY track_id, position")
         .unwrap()
@@ -346,4 +346,53 @@ fn genres_are_split_into_their_own_rows_and_read_again() {
         ],
         "the joined form the reader stores; a track with a genre read again"
     );
+}
+
+#[test]
+fn editions_get_their_columns_and_every_track_is_read_again() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    migrations().to_version(&mut conn, 5).unwrap();
+    conn.execute_batch(
+        "INSERT INTO sources (id, kind, name, location, priority, added_at) \
+         VALUES (1, 'folder', 'Music', '/music', 1, 0);
+         INSERT INTO artists (id, key, name) VALUES (1, 'iron maiden', 'Iron Maiden');
+         INSERT INTO albums (id, key, artist_id, title) \
+         VALUES (1, 'k1', 1, 'Fear  of the Dark'), (2, 'k2', 1, 'Don’t Look to the Eyes');
+         INSERT INTO tracks (id, source_id, album_id, locator, directory, mtime, size, \
+           quality, codec, bitrate_mode) \
+         VALUES (1, 1, 1, '/music/1.flac', '/music', 1700000000000000000, 1, 0, 'flac', \
+           'unknown');",
+    )
+    .unwrap();
+    migrations().to_latest(&mut conn).unwrap();
+    let albums: Vec<(String, String, Option<String>)> = conn
+        .prepare("SELECT key, title_key, edition FROM albums ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        albums,
+        [
+            ("k1".to_owned(), "fear of the dark".to_owned(), None),
+            ("k2".to_owned(), "don't look to the eyes".to_owned(), None),
+        ],
+        "keys kept, titles normalized as album identity normalizes them"
+    );
+    let track: (i64, Option<String>) = conn
+        .query_row("SELECT mtime, edition FROM tracks", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(track, (-1, None), "read again for its edition");
+    let index: String = conn
+        .query_row(
+            "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'albums' \
+             AND sql LIKE '%title_key%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, "albums_artist_title");
 }

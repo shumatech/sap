@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
-use sap_core::dedup::{QualityScore, TrackIdentity, normalize};
+use sap_core::dedup::{QualityScore, TrackIdentity, edition_key, normalize};
 use sap_core::model::{
     ArtistId, Locator, PlaylistId, PlaylistKind, SourceId, SourceStatus, Track, TrackId,
 };
@@ -37,7 +37,7 @@ pub struct Stored {
 const SEPARATOR: char = '\u{1F}';
 
 /// The `tracks` columns [`WriteConn::put_track`] writes, after `source_id` and `album_id`.
-const WRITTEN_COLUMNS: [&str; 36] = [
+const WRITTEN_COLUMNS: [&str; 37] = [
     "locator",
     "directory",
     "mtime",
@@ -49,6 +49,7 @@ const WRITTEN_COLUMNS: [&str; 36] = [
     "artist",
     "album_artist",
     "album",
+    "edition",
     "genre",
     "year",
     "track_no",
@@ -183,6 +184,7 @@ impl WriteConn<'_> {
                 track.artist,
                 track.album_artist,
                 track.album,
+                track.edition,
                 columns::genres_text(&track.genres),
                 track.year,
                 track.track_no,
@@ -637,7 +639,8 @@ impl WriteConn<'_> {
     /// retitled. The album takes the most common of its tracks' titles, the first added on a
     /// tie, with that title's sort title; its key follows unless another album has it. It keeps
     /// its id. Called once its tracks are all put, not per track, so an album isn't renamed
-    /// halfway through a directory.
+    /// halfway through a directory. An album's edition, which its tracks share normalized,
+    /// takes their most common spelling the same way.
     ///
     /// # Errors
     ///
@@ -648,7 +651,8 @@ impl WriteConn<'_> {
         let candidates = self
             .tx
             .prepare_cached(
-                "SELECT a.id, a.title, ar.key, a.year, a.mb_release_group_id FROM albums a \
+                "SELECT a.id, a.title, ar.key, a.year, a.mb_release_group_id, a.edition \
+                 FROM albums a \
                  JOIN artists ar ON ar.id = a.artist_id \
                  WHERE NOT EXISTS \
                    (SELECT 1 FROM tracks t WHERE t.album_id = a.id AND t.album = a.title)",
@@ -660,6 +664,7 @@ impl WriteConn<'_> {
                     artist_key: row.get(2)?,
                     year: row.get(3)?,
                     group: row.get(4)?,
+                    edition: row.get(5)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -683,7 +688,7 @@ impl WriteConn<'_> {
             let base = format!("{}{SEPARATOR}{}", album.artist_key, normalize(&title));
             self.tx
                 .prepare_cached(
-                    "UPDATE albums SET title = ?2, sort_title = ?3, \
+                    "UPDATE albums SET title = ?2, sort_title = ?3, title_key = ?5, \
                      key = CASE WHEN EXISTS (SELECT 1 FROM albums WHERE key = ?4 AND id <> ?1) \
                                 THEN key ELSE ?4 END \
                      WHERE id = ?1",
@@ -692,14 +697,34 @@ impl WriteConn<'_> {
                     album.id,
                     title,
                     sort_title,
-                    album_key(&base, album.year, album.group.as_deref())
+                    album_key(
+                        &base,
+                        album.year,
+                        album.group.as_deref(),
+                        &edition_key(album.edition.as_deref())
+                    ),
+                    normalize(&title),
                 ])?;
         }
+        // An edition follows its tracks the same way. Every track of an album has its edition
+        // normalized, so the key stays.
+        self.tx.execute_batch(
+            "UPDATE albums SET edition = \
+               (SELECT t.edition FROM tracks t WHERE t.album_id = albums.id \
+                GROUP BY t.edition ORDER BY count(*) DESC, min(t.id) LIMIT 1) \
+             WHERE edition IS NOT NULL \
+               AND NOT EXISTS (SELECT 1 FROM tracks t \
+                               WHERE t.album_id = albums.id AND t.edition = albums.edition) \
+               AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = albums.id);",
+        )?;
         Ok(())
     }
 
     /// The album `track` belongs to (DESIGN.md §4.7), added if needed. `year` is the album's,
     /// its directory's latest track year, not the track's own.
+    ///
+    /// Either way the album is of the track's edition (normalized; no edition is one of them), so
+    /// an original and its remaster are two albums.
     ///
     /// 1. The album with its MusicBrainz release group, under the same album artist: a release
     ///    group joins copies whatever their titles, but an album stays with its artist, so a
@@ -720,36 +745,47 @@ impl WriteConn<'_> {
         let title = track.display_album().unwrap_or_default();
         let base = format!("{}{SEPARATOR}{}", normalize(artist), normalize(&title));
         let group = track.musicbrainz.release_group.as_deref();
+        let edition = edition_key(track.edition.as_deref());
+        let album_match = |row: &rusqlite::Row<'_>| -> rusqlite::Result<AlbumMatch> {
+            Ok(AlbumMatch {
+                id: row.get(0)?,
+                year: row.get(1)?,
+                group: row.get(2)?,
+                edition: edition_key(row.get::<_, Option<String>>(3)?.as_deref()),
+            })
+        };
 
         let mut found: Option<AlbumMatch> = None;
         if let Some(group) = group {
             found = self
                 .tx
                 .prepare_cached(
-                    "SELECT id, year, mb_release_group_id FROM albums \
-                     WHERE mb_release_group_id = ?1 AND artist_id = ?2 ORDER BY id LIMIT 1",
+                    "SELECT id, year, mb_release_group_id, edition FROM albums \
+                     WHERE mb_release_group_id = ?1 AND artist_id = ?2 ORDER BY id",
                 )?
-                .query_row(params![group, artist_id], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })
-                .optional()?;
+                .query_map(params![group, artist_id], album_match)?
+                .collect::<Result<Vec<AlbumMatch>, _>>()?
+                .into_iter()
+                .find(|album| album.edition == edition);
         }
         if found.is_none() {
             // Every key that starts with `base` and the separator: the separator sorts just
             // below a space.
             let mut statement = self.tx.prepare_cached(
-                "SELECT id, year, mb_release_group_id FROM albums \
+                "SELECT id, year, mb_release_group_id, edition FROM albums \
                  WHERE key >= ?1 AND key < ?2 ORDER BY id",
             )?;
             let candidates = statement
                 .query_map(
                     params![format!("{base}{SEPARATOR}"), format!("{base} ")],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    album_match,
                 )?
                 .collect::<Result<Vec<AlbumMatch>, _>>()?;
-            let compatible = |(_, album_year, album_group): &&AlbumMatch| {
-                album_year.zip(year).is_none_or(|(a, b)| a == b)
-                    && album_group
+            let compatible = |album: &&AlbumMatch| {
+                album.edition == edition
+                    && album.year.zip(year).is_none_or(|(a, b)| a == b)
+                    && album
+                        .group
                         .as_deref()
                         .zip(group)
                         .is_none_or(|(a, b)| a == b)
@@ -757,15 +793,15 @@ impl WriteConn<'_> {
             found = candidates
                 .iter()
                 .filter(compatible)
-                .find(|(_, album_year, _)| album_year.is_some() && *album_year == year)
+                .find(|album| album.year.is_some() && album.year == year)
                 .or_else(|| candidates.iter().find(compatible))
                 .cloned();
         }
 
-        if let Some((id, album_year, album_group)) = found {
-            let year = album_year.or(year);
-            let group = album_group.as_deref().or(group);
-            if year != album_year || group != album_group.as_deref() {
+        if let Some(album) = found {
+            let year = album.year.or(year);
+            let group = album.group.as_deref().or(group);
+            if year != album.year || group != album.group.as_deref() {
                 self.tx
                     .prepare_cached(
                         "UPDATE albums SET year = ?2, mb_release_group_id = ?3, \
@@ -773,24 +809,33 @@ impl WriteConn<'_> {
                                     THEN key ELSE ?4 END \
                          WHERE id = ?1",
                     )?
-                    .execute(params![id, year, group, album_key(&base, year, group)])?;
+                    .execute(params![
+                        album.id,
+                        year,
+                        group,
+                        album_key(&base, year, group, &edition)
+                    ])?;
             }
-            return Ok(id);
+            return Ok(album.id);
         }
         Ok(self
             .tx
             .prepare_cached(
-                "INSERT INTO albums (key, artist_id, title, sort_title, year, mb_release_group_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+                "INSERT INTO albums \
+                   (key, artist_id, title, title_key, sort_title, year, mb_release_group_id, \
+                    edition) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
             )?
             .query_row(
                 params![
-                    album_key(&base, year, group),
+                    album_key(&base, year, group, &edition),
                     artist_id,
                     title,
+                    normalize(&title),
                     track.sort_album,
                     year,
                     group,
+                    track.edition,
                 ],
                 |row| row.get(0),
             )?)
@@ -912,6 +957,7 @@ struct Retitle {
     artist_key: String,
     year: Option<i32>,
     group: Option<String>,
+    edition: Option<String>,
 }
 
 /// The title an album of `tracks` (each track's album title and sort title, in the order they
@@ -955,17 +1001,30 @@ fn directory_name(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// An album row as a lookup sees it: id, year and release group.
-type AlbumMatch = (i64, Option<i32>, Option<String>);
+/// An album row as a lookup sees it.
+#[derive(Debug, Clone)]
+struct AlbumMatch {
+    id: i64,
+    year: Option<i32>,
+    group: Option<String>,
+    /// The normalized edition, empty for none.
+    edition: String,
+}
 
 /// An album's unique key: the normalized artist and title, then the year and release group,
-/// which keep apart albums that share the rest.
-fn album_key(base: &str, year: Option<i32>, group: Option<&str>) -> String {
+/// which keep apart albums that share the rest, then the normalized `edition` when there is
+/// one. An album with no edition has the key it had before editions.
+fn album_key(base: &str, year: Option<i32>, group: Option<&str>, edition: &str) -> String {
     let year = year.map(|year| year.to_string()).unwrap_or_default();
-    format!(
+    let mut key = format!(
         "{base}{SEPARATOR}{year}{SEPARATOR}{}",
         group.unwrap_or_default()
-    )
+    );
+    if !edition.is_empty() {
+        key.push(SEPARATOR);
+        key.push_str(edition);
+    }
+    key
 }
 
 /// `INSERT … ON CONFLICT (locator) DO UPDATE` for every column in [`WRITTEN_COLUMNS`].

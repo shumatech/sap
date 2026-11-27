@@ -241,8 +241,8 @@ fn paths_that_arent_utf8_are_refused() {
 #[test]
 fn the_upsert_names_every_column_once() {
     let sql = upsert_track_sql();
-    assert!(sql.contains("?38)"), "{sql}");
-    assert!(!sql.contains("?39"));
+    assert!(sql.contains("?39)"), "{sql}");
+    assert!(!sql.contains("?40"));
     assert!(
         !sql.contains("locator = excluded"),
         "the conflict key isn't updated"
@@ -893,5 +893,238 @@ fn the_most_common_title_wins_and_the_first_on_a_tie() {
         most_common_title("Old", tracks(&[("B", None), ("C", Some("C sort"))])),
         titled("B", None),
         "a tie goes to the first added"
+    );
+}
+
+/// A track of Iron Maiden's *Fear of the Dark* to write: path, edition, release group and title.
+type Edition<'a> = (&'a str, Option<&'a str>, Option<&'a str>, &'a str);
+
+/// Puts each track, of recording `r1` when titled *Wasting Love*, in source 1.
+fn put_editions(write: &WriteConn<'_>, source: SourceId, tracks: &[Edition<'_>]) {
+    for &(path, edition, group, title) in tracks {
+        let mut written: Track = track(path)
+            .artist("Iron Maiden")
+            .album("Fear of the Dark")
+            .title(title)
+            .year(1992)
+            .into();
+        written.edition = edition.map(str::to_owned);
+        written.musicbrainz.release_group = group.map(str::to_owned);
+        if title == "Wasting Love" {
+            written.musicbrainz.recording = Some("r1".to_owned());
+        }
+        write
+            .put_track(
+                source,
+                &written,
+                token(1, 1),
+                &album(&written, "Iron Maiden"),
+            )
+            .unwrap();
+    }
+}
+
+/// Each album as `title [edition] title_key (tracks)`, sorted.
+fn editions(db: &LibraryDb) -> Vec<String> {
+    let mut albums = rows(
+        db,
+        "SELECT al.title || ' [' || coalesce(al.edition, '-') || '] ' || al.title_key || \
+           ' (' || count(t.id) || ')' \
+         FROM albums al JOIN tracks t ON t.album_id = al.id GROUP BY al.id",
+    );
+    albums.sort();
+    albums
+}
+
+#[test]
+fn each_edition_is_an_album_of_its_own() {
+    for group in [Some("rg-1"), None] {
+        let mut db = LibraryDb::open_in_memory().unwrap();
+        let source = sources(&mut db, &["/m"])[0];
+        let write = db.write().unwrap();
+        put_editions(
+            &write,
+            source,
+            &[
+                ("/m/orig/1.flac", None, group, "Wasting Love"),
+                (
+                    "/m/2015/1.flac",
+                    Some("2015 Remaster"),
+                    group,
+                    "Wasting Love",
+                ),
+                (
+                    "/m/2015/2.flac",
+                    Some("2015 Remaster"),
+                    group,
+                    "Fear of the Dark",
+                ),
+                (
+                    "/m/2015 mp3/1.mp3",
+                    Some("2015  remaster"),
+                    group,
+                    "Fear of the Dark",
+                ),
+            ],
+        );
+        write.commit().unwrap();
+        assert_eq!(
+            editions(&db),
+            [
+                "Fear of the Dark [-] fear of the dark (1)",
+                "Fear of the Dark [2015 Remaster] fear of the dark (3)",
+            ],
+            "{group:?}: the original apart, the remaster's copies together"
+        );
+        assert_eq!(
+            rows(
+                &db,
+                "SELECT locator FROM tracks WHERE preferred = 1 ORDER BY locator"
+            ),
+            ["/m/2015/1.flac", "/m/2015/2.flac", "/m/orig/1.flac"],
+            "{group:?}: one recording, but both editions show it; the MP3 is a copy"
+        );
+    }
+}
+
+#[test]
+fn an_album_with_an_edition_has_it_at_the_end_of_its_key() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    put_editions(
+        &write,
+        source,
+        &[
+            ("/m/orig/1.flac", None, Some("rg-1"), "Wasting Love"),
+            (
+                "/m/2015/1.flac",
+                Some("2015 Remaster"),
+                Some("rg-1"),
+                "Wasting Love",
+            ),
+        ],
+    );
+    write.commit().unwrap();
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT replace(key, char(31), '|') FROM albums ORDER BY id"
+        ),
+        [
+            "iron maiden|fear of the dark|1992|rg-1",
+            "iron maiden|fear of the dark|1992|rg-1|2015 remaster",
+        ],
+        "without an edition, the key it always had"
+    );
+}
+
+#[test]
+fn a_retagged_edition_moves_its_track() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    put_editions(
+        &write,
+        source,
+        &[
+            ("/m/fotd/1.flac", None, Some("rg-1"), "Wasting Love"),
+            ("/m/fotd/2.flac", None, Some("rg-1"), "Fear of the Dark"),
+        ],
+    );
+    write.commit().unwrap();
+    let write = db.write().unwrap();
+    put_editions(
+        &write,
+        source,
+        &[
+            (
+                "/m/fotd/1.flac",
+                Some("Expanded Edition"),
+                Some("rg-1"),
+                "Wasting Love",
+            ),
+            (
+                "/m/fotd/2.flac",
+                Some("Expanded Edition"),
+                Some("rg-1"),
+                "Fear of the Dark",
+            ),
+        ],
+    );
+    write.remove_orphans().unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        editions(&db),
+        ["Fear of the Dark [Expanded Edition] fear of the dark (2)"],
+        "the album without an edition went"
+    );
+}
+
+#[test]
+fn an_edition_respelled_on_every_track_takes_the_new_spelling() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    let fotd = |edition| {
+        [
+            ("/m/fotd/1.flac", Some(edition), None, "Wasting Love"),
+            ("/m/fotd/2.flac", Some(edition), None, "Fear of the Dark"),
+            ("/m/fotd/3.flac", Some(edition), None, "Childhood's End"),
+        ]
+    };
+    put_editions(&write, source, &fotd("2015 remaster"));
+    write.commit().unwrap();
+    let key = rows(&db, "SELECT key FROM albums");
+
+    let write = db.write().unwrap();
+    put_editions(&write, source, &fotd("2015 Remaster")[..2]);
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        editions(&db),
+        ["Fear of the Dark [2015 remaster] fear of the dark (3)"],
+        "a track still carries the old spelling"
+    );
+
+    let write = db.write().unwrap();
+    put_editions(&write, source, &fotd("2015 Remaster")[2..]);
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        editions(&db),
+        ["Fear of the Dark [2015 Remaster] fear of the dark (3)"]
+    );
+    assert_eq!(rows(&db, "SELECT key FROM albums"), key, "the key stays");
+}
+
+#[test]
+fn a_retitled_album_takes_its_title_key_too() {
+    let mut db = LibraryDb::open_in_memory().unwrap();
+    let source = sources(&mut db, &["/m"])[0];
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("Abbey Road"),
+        Some("rg-1"),
+        None,
+    );
+    write.commit().unwrap();
+    let write = db.write().unwrap();
+    put_titled(
+        &write,
+        source,
+        "/m/a/1.flac",
+        Some("Abbey  ROAD!"),
+        Some("rg-1"),
+        None,
+    );
+    write.retitle_albums().unwrap();
+    write.commit().unwrap();
+    assert_eq!(
+        rows(&db, "SELECT title || ' ' || title_key FROM albums"),
+        ["Abbey  ROAD! abbey road!"]
     );
 }

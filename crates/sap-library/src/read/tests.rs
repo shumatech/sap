@@ -474,6 +474,7 @@ fn every_track_field_survives_the_database() {
         .artists(&["A", "B"])
         .album_artist("AA")
         .album("Al")
+        .edition("Ed")
         .title("T")
         .genre("G")
         .year(2001)
@@ -1015,5 +1016,44 @@ fn file_state_is_what_the_last_scan_recorded() {
             .unwrap(),
         None,
         "a file the library doesn't have"
+    );
+}
+
+#[test]
+fn album_and_track_rows_carry_the_albums_edition() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let fotd = |path: &str| {
+        track(path)
+            .artist("Iron Maiden")
+            .album("Fear of the Dark")
+            .title(path)
+            .year(1992)
+    };
+    fixture.add(music, fotd("/music/orig/1.flac"));
+    fixture.add(music, fotd("/music/2015/1.flac").edition("2015 Remaster"));
+    let reader = fixture.reader();
+    let albums: Vec<_> = reader
+        .albums(ArtistScope::All, &ALL)
+        .unwrap()
+        .into_iter()
+        .map(|album| album.edition)
+        .collect();
+    assert_eq!(albums, [None, Some("2015 Remaster".to_owned())]);
+    let tracks: Vec<_> = reader
+        .track_rows(&TrackSet::AllAlbums(ArtistScope::All), &ALL)
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.title, row.edition))
+        .collect();
+    assert_eq!(
+        tracks,
+        [
+            ("/music/orig/1.flac".to_owned(), None),
+            (
+                "/music/2015/1.flac".to_owned(),
+                Some("2015 Remaster".to_owned())
+            ),
+        ]
     );
 }

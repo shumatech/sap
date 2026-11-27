@@ -18,8 +18,11 @@ const SEPARATOR: char = '\u{1F}';
 /// What decides whether two files are the same track.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TrackIdentity {
-    /// The normalized artist, album and title, or `None` if any of them is missing.
+    /// The normalized artist, album and title, then the edition when there is one, or `None` if
+    /// the artist, album or title is missing.
     pub key: Option<String>,
+    /// The normalized edition, empty for none (DESIGN.md §3.6, *Editions*).
+    pub edition: String,
     /// The MusicBrainz recording ID.
     pub recording: Option<String>,
     /// The disc number.
@@ -40,13 +43,21 @@ impl TrackIdentity {
             track.album.as_deref(),
             track.title.as_deref(),
         ];
+        let edition = edition_key(track.edition.as_deref());
+        // Without an edition the key is as it was before editions, so stored keys stay valid.
         let key = parts
             .iter()
             .map(|part| part.map(normalize).filter(|part| !part.is_empty()))
             .collect::<Option<Vec<String>>>()
-            .map(|parts| parts.join(&SEPARATOR.to_string()));
+            .map(|mut parts| {
+                if !edition.is_empty() {
+                    parts.push(edition.clone());
+                }
+                parts.join(&SEPARATOR.to_string())
+            });
         Self {
             key,
+            edition,
             recording: track
                 .musicbrainz
                 .recording
@@ -62,6 +73,7 @@ impl TrackIdentity {
 
     /// Whether two files are the same track:
     ///
+    /// 0. Files of different editions never are: a remaster sits beside its original.
     /// 1. If both have a MusicBrainz recording ID, the IDs decide.
     /// 2. Otherwise the normalized artist, album and title must match, the disc and track numbers
     ///    must match where both files have them, and the lengths must be within
@@ -69,6 +81,9 @@ impl TrackIdentity {
     /// 3. A file missing its artist, album or title is never a duplicate by tags.
     #[must_use]
     pub fn same_track(&self, other: &Self) -> bool {
+        if self.edition != other.edition {
+            return false;
+        }
         if let (Some(a), Some(b)) = (&self.recording, &other.recording) {
             return a == b;
         }
@@ -99,6 +114,12 @@ pub fn normalize(text: &str) -> String {
         })
         .collect();
     folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// An edition as albums and duplicates compare it: normalized, and empty for none.
+#[must_use]
+pub fn edition_key(edition: Option<&str>) -> String {
+    edition.map(normalize).unwrap_or_default()
 }
 
 /// Groups copies of the same track: every pair that matches ends up in one group, even through
@@ -182,6 +203,37 @@ mod tests {
         assert!(a.same_track(&identity("pink floyd", "the wall", "comfortably  numb")));
         assert!(!a.same_track(&identity("Pink Floyd", "Pulse", "Comfortably Numb")));
         assert!(!a.same_track(&identity("Pink Floyd", "The Wall", "Hey You")));
+    }
+
+    #[test]
+    fn editions_are_never_copies_of_each_other() {
+        let original = track("Iron Maiden", "Fear of the Dark", "Wasting Love");
+        let mut remaster = original.clone();
+        remaster.edition = Some("2015 Remaster".to_owned());
+        let mut respelled = original.clone();
+        respelled.edition = Some(" 2015  remaster".to_owned());
+        let [original, remaster, respelled] =
+            [original, remaster, respelled].map(|track| TrackIdentity::of(&track));
+        assert!(!original.same_track(&remaster));
+        assert!(remaster.same_track(&respelled), "compared normalized");
+        assert_eq!(
+            original.key.as_deref(),
+            Some("iron maiden\u{1f}fear of the dark\u{1f}wasting love"),
+            "no edition, no key change"
+        );
+        assert_eq!(
+            remaster.key.as_deref(),
+            Some("iron maiden\u{1f}fear of the dark\u{1f}wasting love\u{1f}2015 remaster")
+        );
+
+        let recorded = |mut identity: TrackIdentity| {
+            identity.recording = Some("4cd1".to_owned());
+            identity
+        };
+        assert!(
+            !recorded(original).same_track(&recorded(remaster)),
+            "not even with one recording"
+        );
     }
 
     #[test]

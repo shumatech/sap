@@ -2851,7 +2851,11 @@ erDiagram
     its tracks, beside the removal of emptied albums, not per track.
   - **Trade-off:** two same-titled albums by one artist kept loose in one directory are one
     album.
-  - The `albums.key` (artist, title, year, release group, edition) only keeps rows unique.
+  - The `albums.key` (artist, title, year, release group, edition) only keeps rows unique. The
+    edition comes last and only when there is one, as in the tracks' identity key, so keys
+    stored before editions stay valid.
+  - **An edition's spelling follows its tracks** as the title does: copies join by normalized
+    edition, so once no track carries the album's spelling, it takes their most common one.
 - **Duplicates:** every file is a row in `tracks`. Copies are grouped by §3.10's rules (identity
   key, MusicBrainz recording, numbers and duration), and exactly one per group has
   `preferred = 1`; every copy in a group of two or more has the preferred copy's id in
