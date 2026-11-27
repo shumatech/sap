@@ -14,17 +14,24 @@ use lofty::id3::v2::{
 use lofty::tag::items::Timestamp;
 use lofty::tag::{Accessor as _, ItemKey, TagType};
 
-use super::{JOINED, NativeTag, Numbers, Pair, pair_text};
+use super::{JOINED, Key, NativeTag, Numbers, Pair, pair_text};
 use crate::tags::normalize;
+use crate::tags::other::EDITION;
 
 /// What an ID3v2 frame holds, by lofty's mapping: a text or date frame by its id (a 2.3 id as
-/// the 2.4 one it became: `TYER` is `TDRC`), a user text frame (`TXXX`) by its description.
-fn frame_key(frame: &Frame<'_>) -> Option<ItemKey> {
+/// the 2.4 one it became: `TYER` is `TDRC`), a user text frame (`TXXX`) by its description, which
+/// for the edition is `EDITION` in any case.
+fn frame_key(frame: &Frame<'_>) -> Option<Key> {
     match frame {
-        Frame::UserText(text) => ItemKey::from_key(TagType::Id3v2, &text.description),
+        Frame::UserText(text) if text.description.eq_ignore_ascii_case(EDITION) => {
+            Some(Key::Edition)
+        }
+        Frame::UserText(text) => {
+            ItemKey::from_key(TagType::Id3v2, &text.description).map(Key::Item)
+        }
         Frame::Text(_) | Frame::Timestamp(_) => {
             let id = frame.id_str();
-            ItemKey::from_key(TagType::Id3v2, upgrade_v3(id).unwrap_or(id))
+            ItemKey::from_key(TagType::Id3v2, upgrade_v3(id).unwrap_or(id)).map(Key::Item)
         }
         _ => None,
     }
@@ -50,7 +57,7 @@ fn encoding(old: Option<TextEncoding>, text: &str) -> TextEncoding {
 }
 
 impl NativeTag for Id3v2Tag {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
         let mut values = Vec::new();
         let frames: &[Frame<'_>] = self;
         for frame in frames {
@@ -71,15 +78,15 @@ impl NativeTag for Id3v2Tag {
         values
     }
 
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
-        let Some(name) = key.map_key(TagType::Id3v2) else {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
+        let Some(name) = key.usual(TagType::Id3v2) else {
             return false;
         };
         let old = self.iter().find_map(|frame| match frame {
             Frame::Text(text) if frame_key(frame) == Some(key) => Some(text.encoding),
             _ => None,
         });
-        let recording = key == ItemKey::RecordingDate;
+        let recording = key == ItemKey::RecordingDate.into();
         self.retain(|frame| {
             frame_key(frame) != Some(key)
                 && !(recording && RECORDING_PARTS.contains(&frame.id_str()))
@@ -88,7 +95,7 @@ impl NativeTag for Id3v2Tag {
             return true;
         }
         // A date is a timestamp frame, which lofty also writes as 2.3's `TYER` and `TORY`.
-        if key.is_timestamp() {
+        if matches!(key, Key::Item(key) if key.is_timestamp()) {
             let year = values.iter().find_map(|value| normalize::year_of(value));
             let Some(year) = year.and_then(|year| u16::try_from(year).ok()) else {
                 return true;
@@ -104,7 +111,7 @@ impl NativeTag for Id3v2Tag {
         }
         // Several genres in ID3v2.3 are one value joined with `; `: lofty would write the nulls
         // as `(Rock)Blues`, the form of ID3v1 genre numbers, which other players show as it is.
-        let text = if key == ItemKey::Genre && self.original_version() == Id3v2Version::V3 {
+        let text = if key == ItemKey::Genre.into() && self.original_version() == Id3v2Version::V3 {
             values.join(JOINED)
         } else {
             values.join(&ID3_SEPARATOR.to_string())
@@ -149,7 +156,10 @@ impl NativeTag for Id3v2Tag {
 /// ID3v1's fixed fields: title, artist and album of 30 bytes each (lofty cuts them to fit), a
 /// year, a track number, and a genre from the list of 192.
 impl NativeTag for Id3v1Tag {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
+        let Key::Item(key) = key else {
+            return Vec::new();
+        };
         let value = match key {
             ItemKey::TrackTitle => self.title.clone(),
             ItemKey::TrackArtist => self.artist.clone(),
@@ -165,7 +175,10 @@ impl NativeTag for Id3v1Tag {
     }
 
     /// A genre not on the list can't be kept, so the old one goes.
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
+        let Key::Item(key) = key else {
+            return false;
+        };
         let text = (!values.is_empty()).then(|| values.join(JOINED));
         match key {
             ItemKey::TrackTitle => self.title = text,

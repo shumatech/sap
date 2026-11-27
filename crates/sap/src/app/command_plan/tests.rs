@@ -74,6 +74,10 @@ impl Library {
                 "In the Flesh",
             ),
         ];
+        let tracks = tracks.map(|mut track| {
+            track.edition = Some("2011 Remaster".to_owned());
+            track
+        });
         let ids = fixture.add_album(music, &tracks);
         let copies: Vec<Track> = tracks
             .iter()
@@ -213,6 +217,7 @@ fn a_track_runs_the_track_command_on_it_and_its_copies() {
             ("title", "In the Flesh".to_owned()),
             ("artist", "Pink Floyd".to_owned()),
             ("album", "The Wall".to_owned()),
+            ("edition", "2011 Remaster".to_owned()),
             ("albumartist", "Pink Floyd".to_owned()),
             ("year", "1979".to_owned()),
         ]
@@ -241,6 +246,7 @@ fn a_missing_tag_is_set_and_empty() {
         .unwrap();
     let env = env(&plan.runs[0]);
     assert!(env.contains(&("albumartist", String::new())), "{env:?}");
+    assert!(env.contains(&("edition", String::new())), "{env:?}");
     assert!(env.contains(&("year", String::new())), "{env:?}");
 }
 
@@ -286,6 +292,7 @@ fn an_album_runs_the_album_command_once_per_directory_in_disc_and_track_order() 
             ("title", "-".to_owned()),
             ("artist", "-".to_owned()),
             ("album", "The Wall".to_owned()),
+            ("edition", "2011 Remaster".to_owned()),
             ("albumartist", "Pink Floyd".to_owned()),
             ("year", "1979".to_owned()),
         ]

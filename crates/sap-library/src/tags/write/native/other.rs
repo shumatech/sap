@@ -9,10 +9,10 @@ use lofty::iff::aiff::AiffTextChunks;
 use lofty::iff::wav::RiffInfoList;
 use lofty::tag::{ItemKey, ItemValue, TagType};
 
-use super::{JOINED, NativeTag, Numbers, Pair, listed_numbers, names, set_listed_numbers};
+use super::{JOINED, Key, NativeTag, Numbers, Pair, listed_numbers, names, set_listed_numbers};
 
 impl NativeTag for ApeTag {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
         self.into_iter()
             .filter(|item| names(TagType::Ape, item.key(), key))
             .filter_map(|item| item.value().text())
@@ -20,8 +20,8 @@ impl NativeTag for ApeTag {
             .collect()
     }
 
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
-        let Some(name) = key.map_key(TagType::Ape) else {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
+        let Some(name) = key.usual(TagType::Ape) else {
             return false;
         };
         let old: Vec<String> = (&*self)
@@ -50,15 +50,15 @@ impl NativeTag for ApeTag {
 }
 
 impl NativeTag for RiffInfoList {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
         self.into_iter()
             .filter(|(name, _)| names(TagType::RiffInfo, name, key))
             .map(|(_, value)| value.clone())
             .collect()
     }
 
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
-        let Some(name) = key.map_key(TagType::RiffInfo) else {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
+        let Some(name) = key.usual(TagType::RiffInfo) else {
             return false;
         };
         let old: Vec<String> = (&*self)
@@ -86,20 +86,20 @@ impl NativeTag for RiffInfoList {
 
 /// AIFF's text chunks name the title (`NAME`) and the artist (`AUTH`), and nothing else sap edits.
 impl NativeTag for AiffTextChunks {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
         let value = match key {
-            ItemKey::TrackTitle => &self.name,
-            ItemKey::TrackArtist => &self.author,
+            Key::Item(ItemKey::TrackTitle) => &self.name,
+            Key::Item(ItemKey::TrackArtist) => &self.author,
             _ => return Vec::new(),
         };
         value.iter().cloned().collect()
     }
 
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
         let text = (!values.is_empty()).then(|| values.join(JOINED));
         match key {
-            ItemKey::TrackTitle => self.name = text,
-            ItemKey::TrackArtist => self.author = text,
+            Key::Item(ItemKey::TrackTitle) => self.name = text,
+            Key::Item(ItemKey::TrackArtist) => self.author = text,
             _ => return false,
         }
         true

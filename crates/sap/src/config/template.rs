@@ -81,11 +81,12 @@ prefer_embedded_art = false
 art_cache_size = "200 MB"
 # Run by Ctrl-T on a track, with sh -c in its folder; empty means none. Also on each track of
 # an album or artist when there's no album command. Its values are environment variables:
-# $path, $filename, $dirname, $title, $artist, $album, $albumartist and $year; "$@" is the file.
+# $path, $filename, $dirname, $title, $artist, $album, $edition, $albumartist and $year; "$@" is
+# the file.
 track_command = ""
 # Run by Ctrl-T once per folder of an album (or of each of an artist's), with sh -c in the
 # folder; empty means none. "$@" is the folder's files, and its values are environment
-# variables: $dirname, $album, $albumartist and $year.
+# variables: $dirname, $album, $edition, $albumartist and $year.
 album_command = ""
 
 [playlists]

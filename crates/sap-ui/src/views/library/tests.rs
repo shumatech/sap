@@ -2689,3 +2689,74 @@ fn more_than_one_run_is_asked_about_first() {
     );
     assert_eq!(view.tag_dialog(), None);
 }
+
+#[test]
+fn the_tag_dialogs_edit_the_edition_after_the_album() {
+    let mut world = world();
+    let fotd = world.library.add(
+        "Iron Maiden",
+        "Fear of the Dark",
+        1992,
+        &[
+            (1, "Be Quick or Be Dead", 204),
+            (2, "From Here to Eternity", 218),
+        ],
+    );
+    world.library.set_edition(fotd, "2015 Remaster");
+    let mut view = LibraryView::default().with_home(PathBuf::from("/music"));
+    select(
+        &mut view,
+        &world,
+        (
+            "Iron Maiden",
+            Some("Fear of the Dark"),
+            Some("Be Quick or Be Dead"),
+        ),
+    );
+    view.focus = LibraryPane::Tracks;
+    act(&mut view, &world, &[Action::EditTags]);
+    let shown = text(&mut view, &world, 100, 30);
+    let row = |label: &str| {
+        shown
+            .iter()
+            .position(|line| line.contains(&format!("{label:<14}▏")))
+            .unwrap_or_else(|| panic!("{label}\n{}", shown.join("\n")))
+    };
+    assert_eq!(row("Edition"), row("Album") + 1, "{}", shown.join("\n"));
+    assert!(
+        shown[row("Edition")].contains("▏2015 Remaster"),
+        "{}",
+        shown.join("\n")
+    );
+    // Title, Artist, Album artist, Album, then Edition.
+    for _ in 0..4 {
+        act(&mut view, &world, &[Action::Down]);
+    }
+    act(&mut view, &world, &[Action::ClearLine]);
+    typed(&mut view, &world, "Expanded Edition");
+    let id = view.tracks.selected().unwrap().id;
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::EditTags {
+            tracks: vec![id],
+            edits: vec![TagEdit::set(TagField::Edition, ["Expanded Edition"])],
+        })
+    );
+
+    // Edit album: Album, then Edition; emptied, it's removed from every track.
+    view.focus = LibraryPane::Albums;
+    act(&mut view, &world, &[Action::EditTags]);
+    assert_eq!(view.tag_dialog(), Some("Edit album"));
+    let shown = text(&mut view, &world, 100, 30).join("\n");
+    assert!(shown.contains("Edition       ▏2015 Remaster"), "{shown}");
+    act(&mut view, &world, &[Action::Down]);
+    act(&mut view, &world, &[Action::ClearLine]);
+    let tracks: Vec<TrackId> = view.tracks.rows().iter().map(|row| row.id).collect();
+    assert_eq!(
+        act(&mut view, &world, &[Action::Submit]),
+        Handled::Intent(Intent::EditTags {
+            tracks,
+            edits: vec![TagEdit::remove(TagField::Edition)],
+        })
+    );
+}

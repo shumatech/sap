@@ -71,6 +71,7 @@ fn every_field() -> Vec<TagEdit> {
         TagEdit::set(TagField::Artist, ["First", "Second"]),
         TagEdit::set(TagField::AlbumArtist, ["Edited Album Artist"]),
         TagEdit::set(TagField::Album, ["Edited Album"]),
+        TagEdit::set(TagField::Edition, ["Edited Edition"]),
         TagEdit::set(TagField::Genre, ["Rock", "Blues"]),
         TagEdit::set(TagField::TrackNumber, ["7"]),
         TagEdit::set(TagField::TrackTotal, ["9"]),
@@ -91,6 +92,7 @@ fn every_field_is_written_in_every_format() {
         expected.artists = vec!["First".to_owned(), "Second".to_owned()];
         expected.album_artist = Some("Edited Album Artist".to_owned());
         expected.album = Some("Edited Album".to_owned());
+        expected.edition = Some("Edited Edition".to_owned());
         expected.genres = vec!["Rock".to_owned(), "Blues".to_owned()];
         (expected.track_no, expected.track_total) = (Some(7), Some(9));
         (expected.disc_no, expected.disc_total) = (Some(2), Some(3));
@@ -113,6 +115,7 @@ fn every_field_is_removed_in_every_format() {
         expected.artists = Vec::new();
         expected.album_artist = None;
         expected.album = None;
+        expected.edition = None;
         expected.genres = Vec::new();
         (expected.track_no, expected.track_total) = (None, None);
         (expected.disc_no, expected.disc_total) = (None, None);
@@ -1011,4 +1014,84 @@ fn several_genres_in_id3v2_3_are_joined_with_semicolons() {
         .get_text(&FrameId::Valid(Cow::Borrowed("TCON")))
         .map(str::to_owned);
     assert_eq!(tcon.as_deref(), Some("Rock\0Blues"));
+}
+
+#[test]
+fn the_edition_keeps_its_place_and_spelling_and_an_ape_tag_holding_it_follows() {
+    use lofty::ape::{ApeItem, ApeTag};
+    use lofty::ogg::VorbisFile;
+
+    let dir = tempfile::tempdir().unwrap();
+    // A Vorbis comment named in lowercase stays where it was, as spelled.
+    let ogg = copy(&dir, "audio/same-song.ogg");
+    let mut audio = VorbisFile::read_from(&mut File::open(&ogg).unwrap(), as_written()).unwrap();
+    let comments = audio.vorbis_comments_mut();
+    comments.insert("edition".to_owned(), "Old".to_owned());
+    comments.push("MOOD".to_owned(), "Dark".to_owned());
+    audio.save_to_path(&ogg, WriteOptions::default()).unwrap();
+    let before = items(&ogg);
+    write(&ogg, &[TagEdit::set(TagField::Edition, ["2015 Remaster"])]);
+    let after = items(&ogg);
+    let at =
+        |items: &[String], prefix: &str| items.iter().position(|item| item.starts_with(prefix));
+    let edition = r#"("edition""#;
+    assert!(
+        at(&before, edition) < at(&before, r#"("MOOD""#),
+        "{before:?}"
+    );
+    assert_eq!(at(&after, edition), at(&before, edition), "{after:?}");
+    assert!(
+        after.contains(&r#"("edition", "2015 Remaster")"#.to_owned()),
+        "{after:?}"
+    );
+
+    // An MP3's APE tag gets it when it holds one; an ID3v2.3 tag stays 2.3.
+    let mp3 = copy(&dir, "audio/same-song-128.mp3");
+    let mut audio = MpegFile::read_from(&mut File::open(&mp3).unwrap(), as_written()).unwrap();
+    let mut ape = ApeTag::default();
+    ape.insert(ApeItem::new("Edition".to_owned(), ItemValue::Text("Old".to_owned())).unwrap());
+    audio.set_ape(ape);
+    audio
+        .save_to_path(&mp3, WriteOptions::new().use_id3v23(true))
+        .unwrap();
+    write(&mp3, &[TagEdit::set(TagField::Edition, ["2015 Remaster"])]);
+    let audio = MpegFile::read_from(&mut File::open(&mp3).unwrap(), as_written()).unwrap();
+    let ape = audio.ape().unwrap();
+    assert_eq!(
+        ape.get("Edition").and_then(|item| item.value().text()),
+        Some("2015 Remaster")
+    );
+    let id3v2 = audio.id3v2().unwrap();
+    assert_eq!(id3v2.original_version(), lofty::id3::v2::Id3v2Version::V3);
+    assert_eq!(
+        id3v2.get_user_text("EDITION"),
+        Some("2015 Remaster"),
+        "a TXXX frame"
+    );
+
+    write(&mp3, &[TagEdit::remove(TagField::Edition)]);
+    let audio = MpegFile::read_from(&mut File::open(&mp3).unwrap(), as_written()).unwrap();
+    assert_eq!(audio.id3v2().unwrap().get_user_text("EDITION"), None);
+    assert!(
+        audio.ape().is_none_or(|ape| ape.get("Edition").is_none()),
+        "gone from both, or the reader would fall back to the APE tag"
+    );
+    assert_eq!(read(&mp3).edition, None);
+}
+
+#[test]
+fn a_tag_beside_the_main_one_without_an_edition_gets_none() {
+    use lofty::ape::{ApeItem, ApeTag};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mp3 = copy(&dir, "audio/same-song-128.mp3");
+    let mut audio = MpegFile::read_from(&mut File::open(&mp3).unwrap(), as_written()).unwrap();
+    let mut ape = ApeTag::default();
+    ape.insert(ApeItem::new("Title".to_owned(), ItemValue::Text("T".to_owned())).unwrap());
+    audio.set_ape(ape);
+    audio.save_to_path(&mp3, WriteOptions::default()).unwrap();
+    write(&mp3, &[TagEdit::set(TagField::Edition, ["Deluxe Edition"])]);
+    let audio = MpegFile::read_from(&mut File::open(&mp3).unwrap(), as_written()).unwrap();
+    assert_eq!(audio.ape().unwrap().get("Edition"), None);
+    assert_eq!(read(&mp3).edition.as_deref(), Some("Deluxe Edition"));
 }

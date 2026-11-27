@@ -36,6 +36,7 @@ struct FakeAlbum {
     artist: ArtistId,
     title: String,
     year: Option<i32>,
+    edition: Option<String>,
 }
 
 /// A track of a [`FakeLibrary`].
@@ -179,6 +180,7 @@ impl FakeLibrary {
             artist,
             title: title.to_owned(),
             year: Some(year),
+            edition: None,
         });
         let first = self.tracks.len();
         for &(number, name, seconds) in tracks {
@@ -205,6 +207,18 @@ impl FakeLibrary {
             });
         }
         first
+    }
+
+    /// Gives the album at `album` (where its first track is, as [`FakeLibrary::add`] returns
+    /// it) an edition, on its row and its tracks'.
+    pub(crate) fn set_edition(&mut self, album: usize, edition: &str) {
+        let id = self.tracks[album].album;
+        for fake in self.albums.iter_mut().filter(|fake| fake.id == id) {
+            fake.edition = Some(edition.to_owned());
+        }
+        for track in self.tracks.iter_mut().filter(|track| track.album == id) {
+            track.row.edition = Some(edition.to_owned());
+        }
     }
 
     /// Gives the track called `title` a year of its own.
@@ -417,7 +431,7 @@ impl LibraryRead for FakeLibrary {
                         id: album.id,
                         artist: artist.to_owned(),
                         title: album.title.clone(),
-                        edition: None,
+                        edition: album.edition.clone(),
                         year: album.year,
                         track_count: tracks.len() as u64,
                         duration: tracks.iter().filter_map(|track| track.row.duration).sum(),
@@ -467,6 +481,7 @@ impl LibraryRead for FakeLibrary {
                     ),
                     album_artist: Some(self.name(album.artist).to_owned()),
                     album: Some(row.album.clone()),
+                    edition: row.edition.clone(),
                     artists: track
                         .artists
                         .iter()

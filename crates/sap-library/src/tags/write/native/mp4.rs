@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst};
 use lofty::tag::{Accessor as _, ItemKey, TagType};
 
-use super::{NativeTag, Numbers, Pair, names};
+use super::{Key, NativeTag, Numbers, Pair, names};
 
 /// An MP4 atom's name as lofty's mapping spells it: `©nam`, or `----:mean:name` for a freeform
 /// atom.
@@ -39,7 +39,7 @@ fn atom_ident(name: &str) -> Option<AtomIdent<'static>> {
 const NUMBERED_GENRE: AtomIdent<'static> = AtomIdent::Fourcc(*b"gnre");
 
 impl NativeTag for Ilst {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
         self.into_iter()
             .filter(|atom| names(TagType::Mp4Ilst, &atom_name(atom.ident()), key))
             .flat_map(Atom::data)
@@ -50,11 +50,12 @@ impl NativeTag for Ilst {
             .collect()
     }
 
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
-        let Some(ident) = key.map_key(TagType::Mp4Ilst).and_then(atom_ident) else {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
+        let Some(ident) = key.usual(TagType::Mp4Ilst).and_then(atom_ident) else {
             return false;
         };
-        let numbered = |atom: &Atom<'_>| key == ItemKey::Genre && *atom.ident() == NUMBERED_GENRE;
+        let numbered =
+            |atom: &Atom<'_>| key == ItemKey::Genre.into() && *atom.ident() == NUMBERED_GENRE;
         self.retain(|atom| {
             !names(TagType::Mp4Ilst, &atom_name(atom.ident()), key) && !numbered(atom)
         });

@@ -18,13 +18,14 @@ use sap_ui::views::tilde;
 
 /// The variables a run gets, in the order they're set (DESIGN.md §3.6b). Those a run has no
 /// value for are unset, so none is taken from sap's own environment.
-pub(crate) const VARIABLES: [&str; 8] = [
+pub(crate) const VARIABLES: [&str; 9] = [
     "path",
     "filename",
     "dirname",
     "title",
     "artist",
     "album",
+    "edition",
     "albumartist",
     "year",
 ];
@@ -63,6 +64,7 @@ pub(crate) struct CommandPlan {
 #[derive(Debug, Clone, Default)]
 struct AlbumValues {
     title: String,
+    edition: Option<String>,
     artist: String,
     year: Option<i32>,
 }
@@ -71,6 +73,7 @@ impl From<&AlbumRow> for AlbumValues {
     fn from(row: &AlbumRow) -> Self {
         Self {
             title: row.title.clone(),
+            edition: row.edition.clone(),
             artist: row.artist.clone(),
             year: row.year,
         }
@@ -195,6 +198,7 @@ fn album_values(
     }
     Ok(AlbumValues {
         title: first.album.clone().unwrap_or_default(),
+        edition: first.edition.clone(),
         artist: first.album_artist.clone().unwrap_or_default(),
         year: first.year,
     })
@@ -254,6 +258,7 @@ fn track_run(track: &Track, home: &Path) -> Run {
         Some(value(track.title.as_deref())),
         Some(value(track.artist.as_deref())),
         Some(value(track.album.as_deref())),
+        Some(value(track.edition.as_deref())),
         Some(value(track.album_artist.as_deref())),
         Some(year(track.year)),
     ];
@@ -274,6 +279,7 @@ fn album_run(directory: &Path, files: &[Track], album: &AlbumValues, home: &Path
         None,
         None,
         Some(album.title.clone().into()),
+        Some(value(album.edition.as_deref())),
         Some(album.artist.clone().into()),
         Some(year(album.year)),
     ];

@@ -432,6 +432,7 @@ fn track_fields(track: &Track) -> Vec<(TagField, Original)> {
     fields.extend([
         (TagField::AlbumArtist, text(&track.album_artist)),
         (TagField::Album, text(&track.album)),
+        (TagField::Edition, text(&track.edition)),
         (TagField::TrackNumber, number(track.track_no)),
         (TagField::TrackTotal, number(track.track_total)),
         (TagField::DiscNumber, number(track.disc_no)),
@@ -471,6 +472,7 @@ fn album_fields(tracks: &[Track]) -> Vec<(TagField, Original)> {
     let number = |value: Option<u32>| value.map(|n| n.to_string()).unwrap_or_default();
     vec![
         (TagField::Album, common(&|track| text(&track.album))),
+        (TagField::Edition, common(&|track| text(&track.edition))),
         (
             TagField::AlbumArtist,
             common(&|track| text(&track.album_artist)),

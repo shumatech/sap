@@ -406,7 +406,7 @@ pub(crate) const SETTINGS: &[Spec] = &[
         }),
         hint: Some(
             "e.g. rsgain custom -s i \"$path\" · $path $filename $dirname $title $artist $album \
-             $albumartist $year \"$@\"",
+             $edition $albumartist $year \"$@\"",
         ),
         ..spec("library.track_command", LIBRARY, "Track command", |c| {
             c.library.track_command.clone()
@@ -418,8 +418,8 @@ pub(crate) const SETTINGS: &[Spec] = &[
             set: |c, v| set_text(&mut c.library.album_command, v),
         }),
         hint: Some(
-            "e.g. rsgain custom -a -s i \"$@\" · $dirname $album $albumartist $year, \"$@\" the \
-             folder's files",
+            "e.g. rsgain custom -a -s i \"$@\" · $dirname $album $edition $albumartist $year, \
+             \"$@\" the folder's files",
         ),
         ..spec("library.album_command", LIBRARY, "Album command", |c| {
             c.library.album_command.clone()

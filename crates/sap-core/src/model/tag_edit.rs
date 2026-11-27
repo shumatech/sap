@@ -18,6 +18,8 @@ pub enum TagField {
     AlbumArtist,
     /// The album title.
     Album,
+    /// The release's edition label (`EDITION`; DESIGN.md §3.6, *Editions*).
+    Edition,
     /// The genre.
     Genre,
     /// The (original) release year, as the reader takes it from the dates.
@@ -51,6 +53,7 @@ impl TagField {
             Self::Artists => "Artists",
             Self::AlbumArtist => "Album artist",
             Self::Album => "Album",
+            Self::Edition => "Edition",
             Self::Genre => "Genre",
             Self::Year => "Year",
             Self::TrackNumber => "Track number",

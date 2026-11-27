@@ -4,12 +4,12 @@
 //! Vorbis comments (FLAC, Ogg Vorbis, Opus): named items, each value its own comment.
 
 use lofty::ogg::tag::VorbisComments;
-use lofty::tag::{ItemKey, TagType};
+use lofty::tag::TagType;
 
-use super::{NativeTag, Numbers, Pair, listed_numbers, names, set_listed_numbers};
+use super::{Key, NativeTag, Numbers, Pair, listed_numbers, names, set_listed_numbers};
 
 impl NativeTag for VorbisComments {
-    fn values(&self, key: ItemKey) -> Vec<String> {
+    fn values(&self, key: Key) -> Vec<String> {
         self.items()
             .filter(|(name, _)| names(TagType::VorbisComments, name, key))
             .map(|(_, value)| value.to_owned())
@@ -18,8 +18,8 @@ impl NativeTag for VorbisComments {
 
     /// The new values go where the first old one was, under its name as written (`title`
     /// stays lowercase), so the comments keep their order and spelling.
-    fn replace(&mut self, key: ItemKey, values: &[String]) -> bool {
-        let Some(usual) = key.map_key(TagType::VorbisComments) else {
+    fn replace(&mut self, key: Key, values: &[String]) -> bool {
+        let Some(usual) = key.usual(TagType::VorbisComments) else {
             return false;
         };
         let mut kept = Vec::new();

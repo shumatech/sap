@@ -44,7 +44,7 @@ use lofty::probe::Probe;
 use lofty::tag::{ItemKey, TagType};
 use sap_core::model::{TagChange, TagEdit, TagField};
 
-use self::native::{NativeTag, Numbers, Pair};
+use self::native::{Key, NativeTag, Numbers, Pair};
 
 mod native;
 
@@ -494,9 +494,9 @@ enum Refused {
 /// the main one only gets the edits of fields it holds.
 fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit], mut which: Tag) -> Result<(), Refused> {
     let main = matches!(which, Tag::Main(_));
-    let credits = tag.values(ItemKey::TrackArtists);
+    let credits = tag.values(ItemKey::TrackArtists.into());
     let in_step = !credits.is_empty()
-        && credits == tag.values(ItemKey::TrackArtist)
+        && credits == tag.values(ItemKey::TrackArtist.into())
         && !edits.iter().any(|edit| edit.field == TagField::Artists);
     for edit in edits {
         let values: Vec<String> = match &edit.change {
@@ -540,7 +540,7 @@ fn apply<T: NativeTag>(tag: &mut T, edits: &[TagEdit], mut which: Tag) -> Result
             return Err(Refused::NoField(edit.field));
         }
         if edit.field == TagField::Artist && in_step {
-            tag.replace(ItemKey::TrackArtists, &values);
+            tag.replace(ItemKey::TrackArtists.into(), &values);
         }
     }
     Ok(())
@@ -577,14 +577,14 @@ const DATES: [ItemKey; 4] = [
 fn set_year<T: NativeTag>(tag: &mut T, year: Option<u32>, which: Tag) {
     let Some(year) = year else {
         for key in DATES {
-            if !tag.values(key).is_empty() {
-                tag.replace(key, &[]);
+            if !tag.values(key.into()).is_empty() {
+                tag.replace(key.into(), &[]);
             }
         }
         return;
     };
     let read = DATES.into_iter().find_map(|key| {
-        let values = tag.values(key);
+        let values = tag.values(key.into());
         let first = values
             .iter()
             .position(|value| super::normalize::clean(value).is_some())?;
@@ -595,11 +595,12 @@ fn set_year<T: NativeTag>(tag: &mut T, year: Option<u32>, which: Tag) {
         Some((_, _, _, old)) if u32::try_from(old).ok() == Some(year) => {}
         Some((key, mut values, first, _)) => {
             values[first] = year.to_string();
-            tag.replace(key, &values);
+            tag.replace(key.into(), &values);
         }
         None if matches!(which, Tag::Main(_)) => {
             let year = [year.to_string()];
-            let _ = tag.replace(ItemKey::RecordingDate, &year) || tag.replace(ItemKey::Year, &year);
+            let _ = tag.replace(ItemKey::RecordingDate.into(), &year)
+                || tag.replace(ItemKey::Year.into(), &year);
         }
         None => {}
     }
@@ -616,9 +617,10 @@ const fn numbers_of(field: TagField) -> Option<(Pair, bool)> {
     }
 }
 
-/// The lofty key for a field, the one [`super::TagReader`] reads it from.
-const fn key(field: TagField) -> ItemKey {
-    match field {
+/// The key for a field, the one [`super::TagReader`] reads it from.
+const fn key(field: TagField) -> Key {
+    let key = match field {
+        TagField::Edition => return Key::Edition,
         TagField::Title => ItemKey::TrackTitle,
         TagField::Artist => ItemKey::TrackArtist,
         TagField::Artists => ItemKey::TrackArtists,
@@ -630,7 +632,8 @@ const fn key(field: TagField) -> ItemKey {
         TagField::TrackTotal => ItemKey::TrackTotal,
         TagField::DiscNumber => ItemKey::DiscNumber,
         TagField::DiscTotal => ItemKey::DiscTotal,
-    }
+    };
+    Key::Item(key)
 }
 
 #[cfg(test)]

@@ -275,8 +275,9 @@ fn e_on_an_album_shows_the_tags_its_tracks_share() {
 #[test]
 fn an_album_edit_sends_each_changed_field_to_every_track() {
     let (mut harness, _, tracks) = on_the_wall();
-    // Year emptied, the track total typed over `multiple values`, the genre left alone.
-    harness.keys("right e down down ctrl-u down down 1 3");
+    // Past Album, Edition and Album artist: the year emptied, the track total typed over
+    // `multiple values`, the genre left alone.
+    harness.keys("right e down down down ctrl-u down down 1 3");
     let screen = harness.snapshot(100, 30);
     assert!(screen.contains("2 changes · writes 4 tracks"), "{screen}");
     harness.keys("enter");
@@ -289,7 +290,7 @@ fn an_album_edit_sends_each_changed_field_to_every_track() {
 
     // `multiple values` typed in then emptied removes the tag from every track.
     let (mut harness, _, tracks) = on_the_wall();
-    harness.keys("right e down down down down x ctrl-u enter");
+    harness.keys("right e down down down down down x ctrl-u enter");
     let edits = vec![TagEdit::remove(TagField::TrackTotal)];
     let expected: Vec<_> = tracks.iter().map(|&track| (track, edits.clone())).collect();
     assert_eq!(edits_sent(&mut harness), expected);

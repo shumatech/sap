@@ -3560,6 +3560,12 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 - **Tests:** written and read back in every format, ID3v2.3 staying 2.3, an MP3's APE tag
   following; removed; the other items untouched. Through the service, one track's new edition
   splits its album, and the album's edition moves it. Dialog snapshots; a command's `$edition`.
+- **Done as:** the native tags take a `Key`, lofty's `ItemKey` or the edition, which each tag
+  type names as the reader reads it (ID3v1, RIFF INFO and AIFF text chunks have no place for
+  it). A Vorbis comment keeps its place and spelling (`edition`), as other fields do. The
+  dialogs' rows are checked in text rather than snapshots, as the other dialog tests are; the
+  app test that counts rows to reach Year and Track total counts the new one. The config
+  template and the Settings hints list `$edition`.
 - **Commit:** `Edit the edition in the tag dialogs`
 
 #### Step 59e — Showing editions (`sap-core`, `sap-ui`, `sap`)
@@ -3757,7 +3763,7 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 | 59a | Reading the edition | ☑ |
 | 59b | Each edition is an album | ☑ |
 | 59c | Filtering on the edition | ☑ |
-| 59d | Editing the edition | ☐ |
+| 59d | Editing the edition | ☑ |
 | 59e | Showing editions | ☐ |
 | 46 | Fuzzing and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

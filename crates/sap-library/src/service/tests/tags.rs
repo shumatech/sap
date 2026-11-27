@@ -660,3 +660,65 @@ fn a_reread_waits_for_the_scan_before_it_and_isnt_cancelled() {
         Some("reread 1 failed []")
     );
 }
+
+/// Each album as `title [edition] (tracks)`, sorted.
+fn editions(harness: &Harness) -> Vec<String> {
+    let db = harness.db();
+    let mut statement = db
+        .prepare(
+            "SELECT al.title || ' [' || coalesce(al.edition, '-') || '] (' || count(t.id) || ')' \
+             FROM albums al JOIN tracks t ON t.album_id = al.id GROUP BY al.id \
+             ORDER BY 1",
+        )
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn an_edited_edition_splits_its_album_and_the_albums_moves_it() {
+    let harness = Harness::new();
+    album(&harness);
+    for file in ["Band/Album/1.flac", "Band/Album/2.flac"] {
+        grouped(&harness, file, "rg-1");
+    }
+    harness.scanned();
+
+    // One track's edition: it leaves for an album of its own.
+    harness.write(vec![TrackEdits::Track {
+        track: harness.track("Band/Album/2.flac"),
+        edits: vec![set(TagField::Edition, "2015 Remaster")],
+    }]);
+    assert_eq!(
+        harness.file("Band/Album/2.flac").edition.as_deref(),
+        Some("2015 Remaster")
+    );
+    assert_eq!(
+        editions(&harness),
+        ["Album [-] (1)", "Album [2015 Remaster] (1)"]
+    );
+
+    // The album's: both tracks move, and the emptied album goes.
+    let edits = ["Band/Album/1.flac", "Band/Album/2.flac"]
+        .map(|file| TrackEdits::Track {
+            track: harness.track(file),
+            edits: vec![set(TagField::Edition, "Deluxe Edition")],
+        })
+        .to_vec();
+    harness.write(edits);
+    assert_eq!(editions(&harness), ["Album [Deluxe Edition] (2)"]);
+
+    // Removed from both: back to an album without one.
+    let edits = ["Band/Album/1.flac", "Band/Album/2.flac"]
+        .map(|file| TrackEdits::Track {
+            track: harness.track(file),
+            edits: vec![TagEdit::remove(TagField::Edition)],
+        })
+        .to_vec();
+    harness.write(edits);
+    assert_eq!(editions(&harness), ["Album [-] (2)"]);
+    assert_eq!(harness.file("Band/Album/1.flac").edition, None);
+}
