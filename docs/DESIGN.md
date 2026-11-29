@@ -1969,7 +1969,10 @@ renamed over it (§4.11).
 list) up to the global ones. Typing narrows it: every word must be in a row's keys or what it
 does. `↑↓` choose, wrapping around, and `⏎` closes it and runs the highlighted command as if its
 key were pressed, so it doubles as a command palette. Global chords still work while it's open.
-From inline mode `?` switches to full screen to show it.
+From inline mode `?` switches to full screen to show it. Under a rule on its last row: sap's
+version (`Cargo.toml`'s), then, when built from a checkout, the commit in parentheses, `-dirty`
+when there were changes not committed; and the copyright. `sap --version` prints the same
+version.
 
 ```
 ┏ Keys · Queue ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
@@ -1982,6 +1985,8 @@ From inline mode `?` switches to full screen to show it.
 ┃    s            Sort selection (or whole queue if none)        ┃
 ┃                                                                ┃
 ┃  ↑↓ choose   ⏎ run   Esc close                                 ┃
+┃ ────────────────────────────────────────────────────────────── ┃
+┃  sap 0.1.0 (1a2b3c4) · Copyright © 2026 Scott Shumate          ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
 

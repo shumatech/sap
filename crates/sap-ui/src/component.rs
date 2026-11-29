@@ -215,6 +215,8 @@ pub struct ViewCtx<'a> {
     pub settings: &'a [SettingRow],
     /// The track and album commands (DESIGN.md §3.6b).
     pub commands: Commands<'a>,
+    /// sap's version and the commit it was built from, for the help overlay's last line.
+    pub version: &'static str,
 }
 
 /// A view or overlay: it takes keys in its [`KeyContext`] and draws itself.

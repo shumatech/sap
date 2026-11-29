@@ -19,6 +19,8 @@ the queue's keys, then the lists' and the global ones
 │    ┃    i           Move the selection to play next                       ┃    │
 │    ┃                                                                      ┃    │
 │    ┃  ↑↓ choose   ⏎ run   Esc close                                ↓ more ┃    │
+│    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
+│    ┃  sap 0.1.0 (1a2b3c4-dirty) · Copyright © 2026 Scott Shumate          ┃    │
 │    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
 │                                                                                │
 │................................................................................│
@@ -37,6 +39,8 @@ the queue's keys, then the lists' and the global ones
 │....a....b.................................................................a....│
 │....a......................................................................a....│
 │....a..ccccccccccccccccccccccccccccc................................cccccc.a....│
+│....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
+│....a..cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..........a....│
 │....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
 │................................................................................│
 a: fg Cyan
@@ -57,6 +61,8 @@ searching
 │    ┃    Ctrl-A      Select all                                            ┃    │
 │    ┃                                                                      ┃    │
 │    ┃  ↑↓ choose   ⏎ run   Esc close                                ↓ more ┃    │
+│    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
+│    ┃  sap 0.1.0 (1a2b3c4-dirty) · Copyright © 2026 Scott Shumate          ┃    │
 │    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
 │                                                                                │
 │................................................................................│
@@ -69,6 +75,8 @@ searching
 │....a....bbbbbb............................................................a....│
 │....a......................................................................a....│
 │....a..ccccccccccccccccccccccccccccc................................cccccc.a....│
+│....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
+│....a..cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..........a....│
 │....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
 │................................................................................│
 a: fg Cyan
@@ -86,6 +94,8 @@ nothing matches
 │    ┃  No keys match.                                                      ┃    │
 │    ┃                                                                      ┃    │
 │    ┃  ↑↓ choose   ⏎ run   Esc close                                       ┃    │
+│    ┃ ──────────────────────────────────────────────────────────────────── ┃    │
+│    ┃  sap 0.1.0 (1a2b3c4-dirty) · Copyright © 2026 Scott Shumate          ┃    │
 │    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    │
 │                                                                                │
 │................................................................................│
@@ -95,6 +105,8 @@ nothing matches
 │....a..cccccccccccccc......................................................a....│
 │....a......................................................................a....│
 │....a..ccccccccccccccccccccccccccccc.......................................a....│
+│....a.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.a....│
+│....a..cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..........a....│
 │....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa....│
 │................................................................................│
 a: fg Cyan

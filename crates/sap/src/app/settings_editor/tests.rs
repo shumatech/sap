@@ -51,7 +51,10 @@ fn every_help_line_fits_a_reasonable_terminal() {
 #[test]
 fn a_bare_comment_line_keeps_the_rest_for_the_file() {
     let help = description("library.track_command");
-    assert!(help.starts_with("A command Ctrl-T runs on a track"), "{help}");
+    assert!(
+        help.starts_with("A command Ctrl-T runs on a track"),
+        "{help}"
+    );
     assert!(!help.contains("$albumartist"), "{help}");
 }
 

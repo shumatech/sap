@@ -293,6 +293,7 @@ macro_rules! view_ctx {
                 track: &$app.editor.config().library.track_command,
                 album: &$app.editor.config().library.album_command,
             },
+            version: env!("SAP_VERSION"),
         }
     };
 }

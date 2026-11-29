@@ -40,13 +40,13 @@ fn snapshot_help_overlays() {
     let mut out = String::new();
     let mut overlay = HelpOverlay::new(KeyContext::Queue, &world.ctx());
     let _ = writeln!(out, "the queue's keys, then the lists' and the global ones");
-    out.push_str(&draw(&mut overlay, &world, 80, 18));
+    out.push_str(&draw(&mut overlay, &world, 80, 20));
     search(&mut overlay, &world, "sel");
     let _ = writeln!(out, "searching");
-    out.push_str(&draw(&mut overlay, &world, 80, 12));
+    out.push_str(&draw(&mut overlay, &world, 80, 14));
     search(&mut overlay, &world, "zzz");
     let _ = writeln!(out, "nothing matches");
-    out.push_str(&draw(&mut overlay, &world, 80, 9));
+    out.push_str(&draw(&mut overlay, &world, 80, 11));
     insta::assert_snapshot!(out);
 }
 

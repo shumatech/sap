@@ -14,6 +14,8 @@
 //! ┃    Ctrl-A         Select all                                   ┃
 //! ┃                                                                ┃
 //! ┃  ↑↓ choose   ⏎ run   Esc close                                 ┃
+//! ┃ ────────────────────────────────────────────────────────────── ┃
+//! ┃  sap 0.1.0 (1a2b3c4) · Copyright © 2026 Scott Shumate          ┃
 //! ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 //! ```
 
@@ -34,8 +36,9 @@ const MAX_WIDTH: u16 = 84;
 /// The widest the keys column gets; longer keys are cut.
 const MAX_KEYS: usize = 18;
 
-/// The rows above the list (the search, a rule) and below it (a blank, the keys).
-const CHROME: u16 = 4;
+/// The rows above the list (the search, a rule) and below it (a blank, the keys, a rule, the
+/// version).
+const CHROME: u16 = 6;
 
 /// One line of the list: a group's title, or one of its bindings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +204,7 @@ impl Component for HelpOverlay {
         }
         let more = self.render_list(frame, inner, ctx);
         render_keys(frame, inner, ctx, more);
+        render_version(frame, inner, ctx);
         self.render_search(frame, inner, ctx);
     }
 }
@@ -305,7 +309,7 @@ impl HelpOverlay {
     }
 }
 
-/// The keys line at the bottom, with `↓ more` on its right when there's more below.
+/// The keys line above the version, with `↓ more` on its right when there's more below.
 fn render_keys(frame: &mut Frame<'_>, inner: Rect, ctx: &ViewCtx<'_>, more: bool) {
     let columns = usize::from(inner.width - 2);
     let label = |action| key_label_in(ctx, KeyContext::HelpOverlay, action);
@@ -318,7 +322,7 @@ fn render_keys(frame: &mut Frame<'_>, inner: Rect, ctx: &ViewCtx<'_>, more: bool
     );
     let dim = ctx.theme.style(StyleKey::TextDim);
     let buf = frame.buffer_mut();
-    let keys_y = inner.bottom() - 1;
+    let keys_y = inner.bottom() - 3;
     buf.set_stringn(inner.x + 2, keys_y, &keys, columns - 1, dim);
     if more {
         let more = "↓ more";
@@ -327,6 +331,19 @@ fn render_keys(frame: &mut Frame<'_>, inner: Rect, ctx: &ViewCtx<'_>, more: bool
             buf.set_stringn(x, keys_y, more, columns, dim);
         }
     }
+}
+
+/// A rule, and sap's version and copyright under it on the last row.
+fn render_version(frame: &mut Frame<'_>, inner: Rect, ctx: &ViewCtx<'_>) {
+    let theme = ctx.theme;
+    let columns = usize::from(inner.width - 2);
+    let buf = frame.buffer_mut();
+    let rule = "─".repeat(columns);
+    let border = theme.style(StyleKey::Border);
+    buf.set_stringn(inner.x + 1, inner.bottom() - 2, &rule, columns, border);
+    let line = format!("sap {} · Copyright © 2026 Scott Shumate", ctx.version);
+    let dim = theme.style(StyleKey::TextDim);
+    buf.set_stringn(inner.x + 2, inner.bottom() - 1, &line, columns - 1, dim);
 }
 
 #[cfg(test)]

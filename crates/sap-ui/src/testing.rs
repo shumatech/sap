@@ -856,6 +856,7 @@ impl World {
                 track: &self.track_command,
                 album: &self.album_command,
             },
+            version: "0.1.0 (1a2b3c4-dirty)",
         }
     }
 }
