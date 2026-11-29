@@ -379,9 +379,10 @@ impl ArtResolver {
         Ok(places)
     }
 
-    /// Where an artist's image may be: the directories of the artist's tracks (as album artist
-    /// or credited, preferred copies first), each followed by its parents up to the top of the
-    /// source.
+    /// Where an artist's image may be: the directories of the artist's tracks, each followed by
+    /// its parents up to the top of the source. Their own albums' come first, then those they're
+    /// only credited on, since those sit in another artist's folder (`Tom Petty and the
+    /// Heartbreakers/` sorts before `Tom Petty/`); preferred copies first in each.
     fn artist_directories(&self, artist: ArtistId) -> Result<Vec<PathBuf>, DbError> {
         let conn = self.conn();
         let mut statement = conn.prepare_cached(
@@ -389,7 +390,8 @@ impl ArtResolver {
              JOIN sources s ON s.id = t.source_id \
              WHERE t.album_id IN (SELECT id FROM albums WHERE artist_id = ?1) \
                 OR t.id IN (SELECT track_id FROM track_artists WHERE artist_id = ?1) \
-             ORDER BY t.preferred DESC, t.directory",
+             ORDER BY t.album_id IN (SELECT id FROM albums WHERE artist_id = ?1) DESC, \
+                      t.preferred DESC, t.directory",
         )?;
         let mut rows = statement.query([artist.0])?;
         let mut tracks: Vec<PathBuf> = Vec::new();

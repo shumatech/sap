@@ -490,6 +490,33 @@ fn credited_artists_have_images_too() {
 }
 
 #[test]
+fn an_artists_own_albums_are_searched_before_those_theyre_credited_on() {
+    let mut setup = Setup::new();
+    // `X and the Band/` sorts before `X/`: a space is before a slash.
+    setup.copy("audio/no-tags.flac", "X and the Band/Hits/1.flac");
+    setup.copy("audio/no-tags.flac", "X/Solo/1.flac");
+    setup.copy("images/wide.jpg", "X and the Band/artist.jpg");
+    setup.copy("images/tall.png", "X/artist.png");
+    let source = setup.source;
+    for (relative, album_artist, album) in [
+        ("X and the Band/Hits/1.flac", "X and the Band", "Hits"),
+        ("X/Solo/1.flac", "X", "Solo"),
+    ] {
+        let path = setup.path(relative).display().to_string();
+        setup.library.add(
+            source,
+            track(&path)
+                .artist("X")
+                .album_artist(album_artist)
+                .album(album)
+                .title("T"),
+        );
+    }
+    assert_eq!(setup.artist_image("X"), "300×600", "X's own folder");
+    assert_eq!(setup.artist_image("X and the Band"), "640×360");
+}
+
+#[test]
 fn results_are_remembered() {
     let mut setup = Setup::new();
     let album = setup.track("audio/same-song.flac", "X/A/1.flac", 1);

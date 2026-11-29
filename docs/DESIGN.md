@@ -487,8 +487,10 @@ after the album, `Title · Album · Disc 2` or *Album (year) · Disc 2 · time �
 **Artwork sources**
 
 - *Artist image:* `artist.jpg` (also `.jpeg`, `.png`, `.webp`, case-insensitive) in the directory
-  of one of the artist's tracks (as album artist or credited, preferred copies first), then its
-  parents, up to and including the top of its source folder. Only the first 8 track directories
+  of one of the artist's tracks, then its parents, up to and including the top of its source
+  folder. Their own albums' tracks come before those they're only credited on, which sit in
+  another artist's folder (*Tom Petty and the Heartbreakers/* sorts before *Tom Petty/*);
+  preferred copies first in each. Only the first 8 track directories
   are searched, since *Various Artists* can have hundreds and an artist folder is reached from any
   of them. Otherwise a generic artist silhouette.
 - *Album art:* in order of priority (when an album's tracks come from several sources, the
