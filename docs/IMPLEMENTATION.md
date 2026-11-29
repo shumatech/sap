@@ -83,7 +83,16 @@ Needed, all from Arch `extra`:
 | `cargo-llvm-cov` | Step 1 (informational) | Coverage report (`cargo xtask coverage`). Uses the toolchain's `llvm-tools` component. |
 | `cargo-insta` | Step 26 | Reviewing UI snapshot changes |
 
-Step 46 also needs a nightly toolchain for `cargo-fuzz` (`rustup toolchain install nightly`).
+Later steps need:
+
+| Package | Needed from | Purpose |
+|---|---|---|
+| nightly toolchain (`rustup toolchain install nightly`) | Step 46a | `cargo-fuzz` |
+| `perf`, `cargo-flamegraph` | Step 46b | `cargo xtask profile` |
+| `valgrind` | Step 46d | `cargo xtask perf` (Cachegrind), on demand only |
+
+The `gungraun` runner for step 46d may be a `cargo install`. Its exact install comes with that
+step.
 
 ---
 
@@ -215,7 +224,7 @@ produces about 1.2 GB. `testdata/SAMPLE.toml` records each tree with its audio a
 | **M2 — Inline player** | 30 | `sap testdata/music/<album>` plays gaplessly inline, with art, transport keys and volume. |
 | **M3 — Full-screen v1 core** | 40 | All four modes, the file picker, dialogs, help, and session restore. Everything marked *Core* in the design. |
 | **M4 — v1 complete** | 45c | Mouse, MPRIS, and the optional features. |
-| **M5 — Release-ready** | 47 | Fuzzing, benchmarks, packaging, completions and man page. |
+| **M5 — Release-ready** | 47 | Fuzzing, performance work, packaging, completions and man page. |
 
 ---
 
@@ -3636,15 +3645,66 @@ column without showing anything.
 
 ### Phase 7 — Hardening and release
 
-#### Step 46 — Fuzzing and benchmarks
+#### Step 46a — Fuzz targets
 
 - **Fuzz targets** with `cargo-fuzz`: the filter parser, the M3U reader, and the tag reader on
   arbitrary bytes.
-- **Benchmarks** with `divan`, using the §7.7 targets.
+- **Tests:** each fuzz target runs briefly in the gate when nightly is available.
+- **Commit:** `Add fuzz targets`
+
+#### Step 46b — Performance workloads and profiling
+
+DESIGN.md §7.7. This step builds the tools. The profiling itself is step 46c.
+
+- **Synthetic library:** a seeded generator in `sap_library::fixture` that builds the §7.7 library
+  at a given size (10k, 100k). The same seed gives the same rows.
+- **Workloads:** the §7.7 scenarios as key scripts on `AppHarness`. The harness is `pub(crate)`
+  today. A non-default `perf` feature exposes it and the workloads to benchmarks and xtask.
+- **`cargo xtask profile <workload>`:** a release build with debug info under `perf`, a flamegraph
+  in `target/profile/`, and the wall time per phase. With no argument it lists the workloads.
+- **Frame timings:** the `sap_timing` target in the run loop. That covers the phase times, the
+  triggering event and its wait, and the bytes per frame. The counting writer goes in front of
+  stdout. The summary is written at exit, and the library service logs each query's time.
+  Timings are off by default and cost one flag check per event.
 - **Tests:**
-  - Each fuzz target runs briefly in the gate when nightly is available.
-  - The benchmarks compile in the gate.
-- **Commit:** `Add fuzz targets and benchmarks`
+  - The generator is deterministic and produces the requested size.
+  - Every workload runs at 10k in the gate, as a smoke test.
+  - The summary's percentiles and formatting, from recorded frames.
+  - With timings off, no histograms are allocated.
+- **Manual check:** run sap with `SAP_LOG=sap_timing=debug` in kitty and in tmux inside kitty, then
+  read the summary in the log.
+- **Commit:** `Add performance workloads and profiling`
+
+#### Step 46c — Profiling pass
+
+- **Profile** every workload at 100k tracks with `xtask profile`, both with the deterministic
+  artwork protocol and with the kitty encoder. Also run the real app with frame timings in kitty
+  and in tmux inside kitty.
+- **Findings:** a table in this step with each finding, its evidence (a profile, timings, counts),
+  the proposed change and its size. I stop for review here.
+- **Follow-up:** each finding you approve becomes a step of its own (46c1, 46c2, …), done before
+  46d. A finding that changes the design goes through §1.1's redesign route. Profiles aren't
+  committed.
+- **Commit:** `Record profiling findings` (docs only)
+
+#### Step 46d — Performance budgets and benchmarks
+
+DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the improved behavior.
+
+- **Counters**, behind the `perf` feature: a counting terminal backend (bytes, cells changed),
+  statement counts on the read and write connections, and artwork decode and encode counts.
+- **Allocations:** a test binary of its own, with `dhat` in its testing mode as the global
+  allocator, measuring update and render.
+- **Budgets:** the §7.7 invariants as assertions, and each workload's totals at 10k and 100k as
+  `insta` snapshots.
+- **`cargo xtask perf [--against <rev>]`:** the §7.7 instruction-count benchmarks with
+  `gungraun`. Before starting, confirm the crate's current name and how its runner is installed.
+  The command builds the revision (default `HEAD`) in a worktree under `target/`, compares, and
+  flags changes over 2%. It isn't part of the gate.
+- **Tests:**
+  - The budgets run in the gate.
+  - `xtask perf` against `HEAD` on a clean tree reports no change (manual).
+- **Commit:** `Add performance budgets and benchmarks`
 
 #### Step 47 — Packaging and release tooling
 
@@ -3815,5 +3875,8 @@ column without showing anything.
 | 59e | Showing editions | ☑ |
 | 60 | The inline player's theme | ☑ |
 | 61 | No ASCII artwork | ☑ |
-| 46 | Fuzzing and benchmarks | ☐ |
+| 46a | Fuzz targets | ☐ |
+| 46b | Performance workloads and profiling | ☐ |
+| 46c | Profiling pass | ☐ |
+| 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |
