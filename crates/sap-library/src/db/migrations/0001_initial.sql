@@ -34,12 +34,18 @@ CREATE TABLE artists (
 
 CREATE TABLE albums (
     id                  INTEGER PRIMARY KEY,
-    -- The album identity (§4.7), so copies from several sources are one album.
+    -- The album identity (§4.7), so copies from several sources are one album. The edition is
+    -- part of it; an album with none has the key it would have without editions.
     key                 TEXT    NOT NULL UNIQUE,
     -- The album artist.
     artist_id           INTEGER NOT NULL REFERENCES artists (id),
     title               TEXT    NOT NULL,
+    -- The title normalized as album identity normalizes it, for telling whether another album of
+    -- the artist has the same one.
+    title_key           TEXT    NOT NULL,
     sort_title          TEXT,
+    -- Editions (DESIGN.md §3.6, *Editions*), such as `Deluxe Edition`.
+    edition             TEXT,
     year                INTEGER,
     -- Found on demand: NULL until the art resolver has looked.
     art_path            TEXT,
@@ -74,6 +80,8 @@ CREATE TABLE tracks (
     artist              TEXT,
     album_artist        TEXT,
     album               TEXT,
+    edition             TEXT,
+    -- The genres joined with `; `; `track_genres` has them one by one.
     genre               TEXT,
     year                INTEGER,
     track_no            INTEGER,
@@ -87,8 +95,12 @@ CREATE TABLE tracks (
     sort_title          TEXT,
     mb_release_id       TEXT,
     mb_release_group_id TEXT,
+    -- ReplayGain (DESIGN.md §3.15): the gains in dB, and the peaks, linear, so a gain can be
+    -- capped short of clipping.
     rg_track_gain       REAL,
     rg_album_gain       REAL,
+    rg_track_peak       REAL,
+    rg_album_peak       REAL,
     -- The encoding.
     duration_ms         INTEGER,
     codec               TEXT    NOT NULL,
@@ -107,9 +119,26 @@ CREATE TABLE track_artists (
     PRIMARY KEY (track_id, position)
 ) STRICT, WITHOUT ROWID;
 
--- Playlist files outside the playlist directory that the user opened.
-CREATE TABLE external_playlists (
-    path     TEXT    PRIMARY KEY,
+-- Each of a track's genres (DESIGN.md §3.6, *Genres*), in the order read, for the filter to
+-- match one at a time.
+CREATE TABLE track_genres (
+    track_id INTEGER NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    PRIMARY KEY (track_id, position)
+) STRICT, WITHOUT ROWID;
+
+-- Every playlist the Playlists view lists (DESIGN.md §3.8), wherever its file is. `kind` says
+-- what it's made of:
+--   'm3u':    an M3U file at `path`;
+--   'filter': a `.flt` file of Library filters at `path`.
+-- Either way `name` is NULL: the playlist's name is its file's, without the extension. A kind
+-- with no file would keep its own `name`.
+CREATE TABLE playlists (
+    id       INTEGER PRIMARY KEY,
+    kind     TEXT    NOT NULL,
+    path     TEXT    UNIQUE,
+    name     TEXT,
     added_at INTEGER NOT NULL
 ) STRICT;
 
@@ -128,5 +157,5 @@ CREATE INDEX tracks_copy_group ON tracks (copy_group);
 CREATE INDEX tracks_genre ON tracks (genre COLLATE NOCASE);
 CREATE INDEX tracks_year ON tracks (year);
 CREATE INDEX track_artists_artist ON track_artists (artist_id);
-CREATE INDEX albums_artist ON albums (artist_id);
+CREATE INDEX albums_artist_title ON albums (artist_id, title_key);
 CREATE INDEX albums_release_group ON albums (mb_release_group_id);

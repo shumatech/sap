@@ -3643,6 +3643,24 @@ column without showing anything.
   art.
 - **Commit:** `Remove the ASCII artwork mode`
 
+#### Step 62 — One migration per release (`sap-library`)
+
+DESIGN.md §4.7: each release has at most one migration from the release before it. The
+migrations made while developing are squashed before a release; nothing has been released, so
+all six become `0001`.
+
+- **`0001_initial.sql`:** the schema as migrations 1–6 left it, with each later column beside
+  the ones it goes with (`albums.title_key` and `edition`, `tracks.edition`, the ReplayGain
+  peaks) and `track_genres` and `playlists` made directly. `external_playlists` is gone.
+  `title_key` loses the `DEFAULT ''` that only `ALTER TABLE` needed. `albums_artist` goes:
+  `albums_artist_title` starts with `artist_id`.
+- **`migrations()`:** one migration and no hook; `fill_title_keys` goes.
+- **The development database** is rebuilt: it's at version 6, which this sap refuses as too new.
+- **Step 47** squashes again if the schema changes before the release.
+- **Tests:** the upgrade tests for migrations 2–6 go; a new database is at version 1 and has
+  every table.
+- **Commit:** `Squash the schema migrations into one`
+
 ### Phase 7 — Hardening and release
 
 #### Step 46a — Fuzz targets
@@ -3710,6 +3728,8 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 
 - **`xtask dist`:** release build, shell completions, man page and tarball.
 - **Packaging:** an AUR `PKGBUILD`.
+- **Migrations:** any added since step 62 are squashed into `0001` (DESIGN.md §4.7), and the
+  development database is rebuilt.
 - **CI:** we choose the hosting service (GitHub or GitLab) at this step, then add its
   configuration, which runs `cargo xtask ci`.
 - **Docs:** a README with install and usage.
@@ -3875,6 +3895,7 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 59e | Showing editions | ☑ |
 | 60 | The inline player's theme | ☑ |
 | 61 | No ASCII artwork | ☑ |
+| 62 | One migration per release | ☑ |
 | 46a | Fuzz targets | ☐ |
 | 46b | Performance workloads and profiling | ☐ |
 | 46c | Profiling pass | ☐ |

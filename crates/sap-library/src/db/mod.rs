@@ -10,40 +10,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, Transaction};
-use rusqlite_migration::{HookResult, M, MigrationDefinitionError, Migrations};
-use sap_core::dedup::normalize;
+use rusqlite::Connection;
+use rusqlite_migration::{M, MigrationDefinitionError, Migrations};
 
-/// The schema, one migration per version. Released migrations are never edited: a change is a
-/// new migration.
+/// The schema, one migration per release that changed it (DESIGN.md §4.7). Released migrations
+/// are never edited. Between releases, a schema change is a new migration, and before a release
+/// the migrations added since the last one are squashed into one; before the first release,
+/// that's `0001`.
 #[must_use]
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![
-        M::up(include_str!("migrations/0001_initial.sql")),
-        M::up(include_str!("migrations/0002_playlists.sql")),
-        M::up(include_str!("migrations/0003_playlist_kinds.sql")),
-        M::up(include_str!("migrations/0004_replaygain_peaks.sql")),
-        M::up(include_str!("migrations/0005_track_genres.sql")),
-        M::up_with_hook(
-            include_str!("migrations/0006_editions.sql"),
-            fill_title_keys,
-        ),
-    ])
-}
-
-/// Fills in each album's `title_key`, its title normalized as album identity normalizes it.
-fn fill_title_keys(tx: &Transaction<'_>) -> HookResult {
-    let titles = tx
-        .prepare("SELECT id, title FROM albums")?
-        .query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut update = tx.prepare("UPDATE albums SET title_key = ?2 WHERE id = ?1")?;
-    for (id, title) in titles {
-        update.execute(rusqlite::params![id, normalize(&title)])?;
-    }
-    Ok(())
+    Migrations::new(vec![M::up(include_str!("migrations/0001_initial.sql"))])
 }
 
 /// How long a connection waits for another one's lock before giving up.

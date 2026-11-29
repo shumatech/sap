@@ -846,7 +846,8 @@ fn a_retitled_album_keeps_its_key_when_another_album_has_the_new_one() {
     write
         .tx
         .execute(
-            "INSERT INTO albums (key, artist_id, title) SELECT ?1, artist_id, 'Other' FROM albums",
+            "INSERT INTO albums (key, artist_id, title, title_key) \
+             SELECT ?1, artist_id, 'Other', 'other' FROM albums",
             [format!("a{SEPARATOR}new{SEPARATOR}2000{SEPARATOR}rg-1")],
         )
         .unwrap();

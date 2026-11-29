@@ -490,7 +490,7 @@ fn credited_artists_have_images_too() {
 }
 
 #[test]
-fn an_artists_own_albums_are_searched_before_those_theyre_credited_on() {
+fn an_artists_own_albums_are_searched_before_those_they_are_credited_on() {
     let mut setup = Setup::new();
     // `X and the Band/` sorts before `X/`: a space is before a slash.
     setup.copy("audio/no-tags.flac", "X and the Band/Hits/1.flac");

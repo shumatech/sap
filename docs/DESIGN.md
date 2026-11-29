@@ -2802,30 +2802,31 @@ erDiagram
 - `playlists` lists every playlist the Playlists view shows (§3.8). An `m3u` or `filter` row has
   its `path` and no `name` (the file's name is used); the kind comes from the file's extension
   when it's added (`.flt` is `filter`). A kind without a file would keep its own `name`, with
-  what defines it in columns a later migration adds. Migration 2 made the table, moving in the
-  opened playlists of the first schema's `external_playlists`; migration 3 renames its `file`
-  kind to `m3u`, since filter playlists are files too.
+  what defines it in columns of its own.
 - `track_genres` holds each of a track's genres (§3.6, *Genres*), for the filter to match one at
   a time; its rows go with their track (`ON DELETE CASCADE`). `tracks.genre` keeps them joined
   with `; `, which splits back into the same list since no genre holds a `;`, so a track is
   still rebuilt from its row alone, and sorting needs no join. There's no shared `genres` table
-  while nothing lists genres; a Genres view would add one. Migration 5 makes the table and fills
-  it from `tracks.genre` split on `;` and trimmed, in SQL, so a filter on one genre works at
-  once, and rewrites `tracks.genre` joined with `; ` from those rows. SQL can't do the rest (a `/` in an ID3v2 tag, which only the file shows; repeats that
-  differ in accents), so, as migration 4 did, it sets the `mtime` of every track with a genre to
-  -1 and the next scan reads those files again.
+  while nothing lists genres; a Genres view would add one.
 - Editions (§3.6, *Editions*): `tracks.edition` as read and `albums.edition`, which is part of
   the album's key. `albums.title_key` is the normalized title, indexed with `artist_id`, so a read
   can tell whether another album of the artist has the same title (`AlbumRow::title_shared`, and
-  `Track`'s, like `multi_disc`). Migration 6 adds the columns, fills `title_key`, and sets every
-  track's `mtime` to -1: any file may have the tag, so the next scan reads the whole library once.
-- `PRAGMA journal_mode=WAL`, `foreign_keys=ON`. The schema version is tracked with `user_version`
-  through `rusqlite_migration`. Write transactions begin `IMMEDIATE`: with two writers (the
-  service and a scan), a transaction that read before its first write would otherwise fail at
-  once with `SQLITE_BUSY_SNAPSHOT` instead of waiting.
-- Indexes on `tracks(album_id)`, `track_artists(artist_id)`, `tracks(source_id)`, `tracks(identity_key)`,
-  `tracks(preferred)`, `tracks(genre)`,
-  `tracks(year)`, `albums(artist_id)` and `albums(artist_id, title_key)`. Case-insensitive comparisons use `COLLATE NOCASE`.
+  `Track`'s, like `multi_disc`).
+- **Migrations.** The schema version is tracked with `user_version` through
+  `rusqlite_migration`. Each release that changes the schema adds one migration from the release
+  before it, and released migrations are never edited. While developing, a schema change is a new
+  migration, so a development database keeps upgrading. Before a release, the migrations added
+  since the last release are squashed into one; a development database made since then is
+  rebuilt. The first release's schema is `0001`. A migration that adds something only a file can
+  supply sets the `mtime` of the tracks concerned to -1, a time no file has, so the next scan
+  reads those files again.
+- `PRAGMA journal_mode=WAL`, `foreign_keys=ON`. Write transactions begin `IMMEDIATE`: with two
+  writers (the service and a scan), a transaction that read before its first write would
+  otherwise fail at once with `SQLITE_BUSY_SNAPSHOT` instead of waiting.
+- Indexes on `tracks(album_id)`, `track_artists(artist_id)`, `tracks(source_id)`,
+  `tracks(identity_key)`, `tracks(preferred)`, `tracks(genre)`, `tracks(year)` and
+  `albums(artist_id, title_key)`, which also serves lookups by `artist_id`. Case-insensitive
+  comparisons use `COLLATE NOCASE`.
 - **Sorting** happens in `ReadConn` after the query, not in SQL. Each row's key (`SortKey`) is
   computed once from the sort tag, or from the name without an ignored article, so changing
   `library.ignore_articles` needs no rebuild of stored keys. Keys follow `natural_cmp`'s order with
