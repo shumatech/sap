@@ -969,7 +969,7 @@ impl App {
             &state.status,
             state.playing.as_ref(),
             current,
-            state.ui.repeat,
+            &state.ui,
             !state.queue.is_empty(),
         );
         if self.media_shown.as_ref() != Some(&shown) {

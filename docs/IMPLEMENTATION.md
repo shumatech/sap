@@ -3584,6 +3584,17 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 - **Tests:** `album_text` on and off, shared and not, the suffix not doubled; each place it's
   shown; a remaster added beside its original labelling both views; the setting toggled live; the
   sort; a queued track of the original picking up the shared title. Snapshots updated.
+- **Done as:** `UiState::show_editions` carries the setting to every view, and `MediaState::new`
+  takes the `UiState` for it. The Library view puts each album's shown title into its rows as it
+  reads them (so the pane, the breadcrumb, quick-find and *Edit album*'s heading agree), and
+  reads them again when the setting changes. Queued tracks needed nothing new: 53a reads every
+  queued library track again on each change, `title_shared` with it. `with_edition` leaves a
+  title alone when nothing's added, without copying. The Queue's row building moved out of its
+  `render`, which the new field took past clippy's length. Tests: `with_edition` and
+  `shown_album`; `title_shared` and the order from the reader; the Albums pane under both
+  settings and live, *All albums*, quick-find and the breadcrumb; the player in both layouts;
+  both Queue styles; MPRIS; the setting applied at once; a queued remaster after its original
+  is added. The Settings snapshot counts 28.
 - **Commit:** `Show an album's edition after its title`
 
 ### Phase 7 — Hardening and release
@@ -3764,6 +3775,6 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 | 59b | Each edition is an album | ☑ |
 | 59c | Filtering on the edition | ☑ |
 | 59d | Editing the edition | ☑ |
-| 59e | Showing editions | ☐ |
+| 59e | Showing editions | ☑ |
 | 46 | Fuzzing and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

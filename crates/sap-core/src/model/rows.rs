@@ -7,12 +7,13 @@
 //! agree with the filter bar. The fields follow the entry styles in §3.6 and §3.9; `sap-library`'s
 //! `ReadConn` fills them.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::audio::AudioProperties;
 use super::ids::{AlbumId, ArtistId, PlaylistId, SourceId, TrackId};
-use super::track::Locator;
+use super::track::{Locator, with_edition};
 use crate::filter::ParseError;
 
 /// Which artwork to show.
@@ -66,6 +67,8 @@ pub struct AlbumRow {
     pub title: String,
     /// The edition (DESIGN.md §3.6, *Editions*).
     pub edition: Option<String>,
+    /// Whether another album of the artist has the same title, so the edition tells them apart.
+    pub title_shared: bool,
     /// The year.
     pub year: Option<i32>,
     /// Tracks matching the filter.
@@ -87,6 +90,9 @@ pub struct TrackRow {
     pub album: String,
     /// The album's edition.
     pub edition: Option<String>,
+    /// Whether another album of the album's artist has its title
+    /// ([`AlbumRow::title_shared`]).
+    pub title_shared: bool,
     /// The album's year, shown with it under *All albums*; the track's when the album has none.
     pub album_year: Option<i32>,
     /// The track's own year, which can be older than the album's (a greatest-hits album, a
@@ -108,7 +114,30 @@ pub struct TrackRow {
     pub alternates: u32,
 }
 
+impl AlbumRow {
+    /// The title as shown: with the edition when `show_editions` is set or the title is shared
+    /// ([`with_edition`]).
+    #[must_use]
+    pub fn shown_title(&self, show_editions: bool) -> Cow<'_, str> {
+        with_edition(
+            &self.title,
+            self.edition.as_deref(),
+            show_editions || self.title_shared,
+        )
+    }
+}
+
 impl TrackRow {
+    /// The album as shown, as [`AlbumRow::shown_title`] shows it.
+    #[must_use]
+    pub fn shown_album(&self, show_editions: bool) -> Cow<'_, str> {
+        with_edition(
+            &self.album,
+            self.edition.as_deref(),
+            show_editions || self.title_shared,
+        )
+    }
+
     /// The disc the track is on, a missing disc number (or 0) counted as disc 1.
     #[must_use]
     pub fn disc(&self) -> u32 {

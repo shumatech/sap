@@ -247,3 +247,39 @@ fn queued_tracks_show_the_tags_the_library_has_after_it_changes() {
     harness.keys("u");
     assert_eq!(titles(&harness), ["Pigs on the Wing (Part One)", "Dogs"]);
 }
+
+#[test]
+fn a_queued_remaster_shows_its_edition_once_its_original_is_added() {
+    let mut harness = AppHarness::new();
+    let music = harness.library().source("Music", "/music");
+    let mut remaster = library_track("Iron Maiden", "Fear of the Dark", 1, "Be Quick or Be Dead");
+    remaster.locator = Locator::File("/music/Iron Maiden/fotd 2015/01.flac".into());
+    remaster.edition = Some("2015 Remaster".to_owned());
+    harness.library().add(music, remaster);
+    harness.keys("enter");
+    let player = |harness: &mut AppHarness| {
+        let screen = harness.snapshot(100, 30);
+        screen
+            .lines()
+            .skip_while(|line| !line.contains('┗'))
+            .nth(2)
+            .unwrap()
+            .to_owned()
+    };
+    let line = player(&mut harness);
+    assert!(
+        line.contains("Fear of the Dark") && !line.contains("Remaster"),
+        "alone in its title: {line}"
+    );
+
+    harness.library().add(
+        music,
+        library_track("Iron Maiden", "Fear of the Dark", 1, "Be Quick or Be Dead"),
+    );
+    harness.event(AppEvent::Library(LibraryEvent::Changed));
+    let line = player(&mut harness);
+    assert!(
+        line.contains("Fear of the Dark (2015 Remaster)"),
+        "the original beside it: {line}"
+    );
+}

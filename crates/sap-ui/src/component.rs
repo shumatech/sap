@@ -166,6 +166,9 @@ pub struct UiState {
     pub hide_inline_help: bool,
     /// Which ReplayGain values are applied (`playback.replaygain`), for the player to show.
     pub replay_gain: GainMode,
+    /// Whether every album's edition follows its title (`library.show_editions`), not only
+    /// to tell albums with the same title apart.
+    pub show_editions: bool,
 }
 
 /// What components read while handling keys and drawing. Nothing in it can be changed: a

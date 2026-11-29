@@ -151,6 +151,14 @@ fn seeks_stay_inside_the_track_playing() {
     assert_eq!(set(entry, 10).intent(&stopped, false), None);
 }
 
+/// The UI state with `repeat`.
+fn repeat(repeat: RepeatMode) -> UiState {
+    UiState {
+        repeat,
+        ..UiState::default()
+    }
+}
+
 #[test]
 fn the_state_shows_the_track_and_what_can_be_done() {
     let (queue, entry) = queued();
@@ -159,7 +167,7 @@ fn the_state_shows_the_track_and_what_can_be_done() {
         &status(PlayState::Playing, Some(entry), 100),
         Some(heard),
         None,
-        RepeatMode::All,
+        &repeat(RepeatMode::All),
         true,
     );
     assert_eq!(
@@ -187,14 +195,14 @@ fn the_state_shows_the_track_and_what_can_be_done() {
     // Muted, the volume is 0.
     let mut muted = status(PlayState::Paused, Some(entry), 100);
     muted.muted = true;
-    let state = MediaState::new(&muted, Some(heard), None, RepeatMode::Off, true);
+    let state = MediaState::new(&muted, Some(heard), None, &UiState::default(), true);
     assert_eq!((state.status, state.volume), (MediaStatus::Paused, 0));
     // Stopped: the entry that plays next, and nothing to seek.
     let state = MediaState::new(
         &status(PlayState::Stopped, None, 0),
         None,
         Some(heard),
-        RepeatMode::Off,
+        &UiState::default(),
         true,
     );
     assert_eq!(state.status, MediaStatus::Stopped);
@@ -205,7 +213,7 @@ fn the_state_shows_the_track_and_what_can_be_done() {
         &status(PlayState::Stopped, None, 0),
         None,
         None,
-        RepeatMode::Off,
+        &UiState::default(),
         false,
     );
     assert_eq!((state.track, state.can_play), (None, false));
@@ -219,7 +227,7 @@ fn an_untagged_track_is_known_by_its_file() {
         AudioProperties::new(Codec::Flac),
     );
     queue.apply(QueueOp::Append(vec![Arc::new(track)]));
-    let track = MediaTrack::new(&queue.entries()[0]);
+    let track = MediaTrack::new(&queue.entries()[0], false);
     assert_eq!(track.title, "take 3");
     assert_eq!(track.artists, Vec::<String>::new());
     assert_eq!(track.album.as_deref(), Some("odd"));
@@ -254,5 +262,50 @@ fn a_jump_in_the_position_is_a_seek_and_playing_on_is_not() {
     assert!(
         !watch.jumped(Some(other), secs(90), true, at(34)),
         "the first after stopping"
+    );
+}
+
+#[test]
+fn the_album_has_its_edition_as_sap_shows_it() {
+    let mut queue = PlayQueue::new();
+    let mut track = Track::untagged(
+        Locator::File("/music/Iron Maiden/fotd/1.flac".into()),
+        AudioProperties::new(Codec::Flac),
+    );
+    track.album = Some("Fear of the Dark".to_owned());
+    track.edition = Some("2015 Remaster".to_owned());
+    let mut shared = track.clone();
+    shared.title_shared = true;
+    queue.apply(QueueOp::Append(vec![Arc::new(track), Arc::new(shared)]));
+    let album = |index: usize, show: bool| MediaTrack::new(&queue.entries()[index], show).album;
+    assert_eq!(album(0, false).as_deref(), Some("Fear of the Dark"));
+    assert_eq!(
+        album(0, true).as_deref(),
+        Some("Fear of the Dark (2015 Remaster)")
+    );
+    assert_eq!(
+        album(1, false).as_deref(),
+        Some("Fear of the Dark (2015 Remaster)"),
+        "another album has its title"
+    );
+    let shown = |show_editions| {
+        let ui = UiState {
+            show_editions,
+            ..UiState::default()
+        };
+        MediaState::new(
+            &PlayerStatus::default(),
+            None,
+            Some(&queue.entries()[0]),
+            &ui,
+            true,
+        )
+        .track
+        .and_then(|track| track.album)
+    };
+    assert_eq!(
+        shown(true).as_deref(),
+        Some("Fear of the Dark (2015 Remaster)"),
+        "the setting reaches the controllers"
     );
 }

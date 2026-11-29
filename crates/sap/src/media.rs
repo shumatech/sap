@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use sap_core::queue::{EntryId, QueueEntry, RepeatMode};
 use sap_core::status::{PlayState, PlayerStatus};
+use sap_ui::component::UiState;
 use sap_ui::intent::{Intent, Transport};
 
 #[cfg(all(feature = "mpris", target_os = "linux"))]
@@ -144,9 +145,10 @@ pub struct MediaTrack {
 }
 
 impl MediaTrack {
-    /// `entry`'s track.
+    /// `entry`'s track, its album with its edition when `show_editions` is set or the title is
+    /// shared, as sap shows it.
     #[must_use]
-    pub fn new(entry: &QueueEntry) -> Self {
+    pub fn new(entry: &QueueEntry, show_editions: bool) -> Self {
         let track = &entry.track;
         let artists = if track.artists.is_empty() {
             track.artist.iter().cloned().collect()
@@ -157,7 +159,7 @@ impl MediaTrack {
             entry: entry.id,
             title: track.display_title().into_owned(),
             artists,
-            album: track.display_album().map(Into::into),
+            album: track.shown_album(show_editions).map(Into::into),
             album_artist: track.album_artist.clone(),
             track_no: track.track_no,
             disc_no: track.disc_no,
@@ -187,13 +189,13 @@ pub struct MediaState {
 
 impl MediaState {
     /// The state to show for the player's `status`, the entry being heard, and the queue's
-    /// current entry when nothing is.
+    /// current entry when nothing is. `ui` gives the repeat mode and how albums are shown.
     #[must_use]
     pub fn new(
         status: &PlayerStatus,
         playing: Option<&QueueEntry>,
         current: Option<&QueueEntry>,
-        repeat: RepeatMode,
+        ui: &UiState,
         queued: bool,
     ) -> Self {
         let state = match status.state {
@@ -204,9 +206,11 @@ impl MediaState {
         let loaded = state != MediaStatus::Stopped && playing.is_some();
         Self {
             status: state,
-            track: playing.or(current).map(MediaTrack::new),
+            track: playing
+                .or(current)
+                .map(|entry| MediaTrack::new(entry, ui.show_editions)),
             volume: if status.muted { 0 } else { status.volume },
-            repeat,
+            repeat: ui.repeat,
             can_play: queued || loaded,
             can_seek: loaded && status.duration.is_some_and(|duration| !duration.is_zero()),
         }

@@ -267,6 +267,8 @@ pub(super) struct QueueRow<'a> {
     pub(super) number: usize,
     pub(super) mark: Mark,
     pub(super) columns: Columns,
+    /// Whether every album's edition is shown (`library.show_editions`).
+    pub(super) show_editions: bool,
 }
 
 impl QueueRow<'_> {
@@ -274,7 +276,7 @@ impl QueueRow<'_> {
     /// missing.
     fn details(&self) -> String {
         let track = &self.entry.track;
-        let album = track.display_album();
+        let album = track.shown_album(self.show_editions);
         let artist = track.artist.as_deref().map(shown_joined);
         let credit = match (artist.as_deref(), album.as_deref()) {
             (Some(artist), Some(album)) => Some(format!("{artist} — {album}")),
@@ -334,7 +336,7 @@ impl ListRow for QueueRow<'_> {
         let time = track.duration.map(fmt_duration).unwrap_or_default();
         match columns.style {
             QueueStyle::OneLine => {
-                let album = track.display_album().unwrap_or_default();
+                let album = track.shown_album(self.show_editions).unwrap_or_default();
                 let year = track.year.map(|year| year.to_string()).unwrap_or_default();
                 let artist = track
                     .artist

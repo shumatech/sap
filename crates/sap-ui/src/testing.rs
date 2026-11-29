@@ -192,6 +192,7 @@ impl FakeLibrary {
                     artist: None,
                     album: title.to_owned(),
                     edition: None,
+                    title_shared: false,
                     album_year: Some(year),
                     year: Some(year),
                     genres: Vec::new(),
@@ -302,6 +303,14 @@ impl FakeLibrary {
         } else {
             Ok(())
         }
+    }
+
+    /// Whether another album of `id`'s artist has its title, as the library works it out.
+    fn title_shared(&self, id: AlbumId) -> bool {
+        let album = self.album(id);
+        self.albums.iter().any(|other| {
+            other.id != id && other.artist == album.artist && other.title == album.title
+        })
     }
 
     fn album(&self, id: AlbumId) -> &FakeAlbum {
@@ -432,6 +441,7 @@ impl LibraryRead for FakeLibrary {
                         artist: artist.to_owned(),
                         title: album.title.clone(),
                         edition: album.edition.clone(),
+                        title_shared: self.title_shared(album.id),
                         year: album.year,
                         track_count: tracks.len() as u64,
                         duration: tracks.iter().filter_map(|track| track.row.duration).sum(),
@@ -440,10 +450,11 @@ impl LibraryRead for FakeLibrary {
                 })
             })
             .collect();
+        // Same-titled albums of a year: no edition first, as the library sorts them.
         if scope == ArtistScope::All {
-            rows.sort_by(|(a, x), (b, y)| (a, x.year).cmp(&(b, y.year)));
+            rows.sort_by(|(a, x), (b, y)| (a, x.year, &x.edition).cmp(&(b, y.year, &y.edition)));
         } else {
-            rows.sort_by_key(|(_, row)| row.year);
+            rows.sort_by(|(_, x), (_, y)| (x.year, &x.edition).cmp(&(y.year, &y.edition)));
         }
         Ok(rows.into_iter().map(|(_, row)| row).collect())
     }
@@ -453,7 +464,10 @@ impl LibraryRead for FakeLibrary {
         Ok(self
             .set(set, browse)
             .into_iter()
-            .map(|track| track.row.clone())
+            .map(|track| TrackRow {
+                title_shared: self.title_shared(track.album),
+                ..track.row.clone()
+            })
             .collect())
     }
 
@@ -482,6 +496,7 @@ impl LibraryRead for FakeLibrary {
                     album_artist: Some(self.name(album.artist).to_owned()),
                     album: Some(row.album.clone()),
                     edition: row.edition.clone(),
+                    title_shared: self.title_shared(track.album),
                     artists: track
                         .artists
                         .iter()

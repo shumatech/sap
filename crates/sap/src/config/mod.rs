@@ -144,6 +144,9 @@ pub struct Library {
     pub duplicates: Duplicates,
     /// What the Artists pane lists at startup.
     pub artists: StartArtists,
+    /// Whether every album's edition follows its title; otherwise only to tell albums of one
+    /// artist with the same title apart (DESIGN.md §3.6, *Editions*).
+    pub show_editions: bool,
     /// Leading words skipped when sorting names that have no sort tag.
     pub ignore_articles: Vec<String>,
     /// Image file names (without extension) taken as album covers.
@@ -168,6 +171,7 @@ impl Default for Library {
             enter: Enter::default(),
             duplicates: Duplicates::default(),
             artists: StartArtists::default(),
+            show_editions: false,
             ignore_articles: strings(&["The"]),
             cover_names: strings(&["cover", "folder", "front", "album", "albumart"]),
             artist_images: strings(&["artist"]),

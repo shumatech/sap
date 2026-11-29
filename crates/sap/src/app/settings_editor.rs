@@ -386,6 +386,16 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["last", "album", "track"],
         |c, v| set(&mut c.library.artists, v),
     ),
+    Spec {
+        hint: Some("off: only to tell apart an artist's albums with the same title"),
+        ..edit(
+            spec("library.show_editions", LIBRARY, "Show editions", |c| {
+                on_off(c.library.show_editions)
+            }),
+            ON_OFF,
+            |c, v| set_on(&mut c.library.show_editions, v),
+        )
+    },
     edit(
         applies(
             spec(
@@ -854,6 +864,7 @@ impl App {
             }
             "player.time_right" => ui.time_right = config.player.time_right.into(),
             "ui.inline_help" => ui.hide_inline_help = !config.ui.inline_help,
+            "library.show_editions" => ui.show_editions = config.library.show_editions,
             "ui.inline_exit" => effects.push(Effect::InlineExit(config.ui.inline_exit.into())),
             "playback.gapless" => self
                 .executor

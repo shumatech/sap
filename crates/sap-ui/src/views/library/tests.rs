@@ -2760,3 +2760,110 @@ fn the_tag_dialogs_edit_the_edition_after_the_album() {
         })
     );
 }
+
+/// The mockups' library with Iron Maiden: *Piece of Mind* (1983, Deluxe Edition), and *Fear of
+/// the Dark* (1992) twice, the original and the 2015 Remaster.
+fn maiden() -> World {
+    let mut world = world();
+    let piece = world.library.add(
+        "Iron Maiden",
+        "Piece of Mind",
+        1983,
+        &[(1, "Where Eagles Dare", 368)],
+    );
+    world.library.set_edition(piece, "Deluxe Edition");
+    world.library.add(
+        "Iron Maiden",
+        "Fear of the Dark",
+        1992,
+        &[(1, "Be Quick or Be Dead", 204)],
+    );
+    let remaster = world.library.add(
+        "Iron Maiden",
+        "Fear of the Dark",
+        1992,
+        &[(1, "Be Quick or Be Dead", 204)],
+    );
+    world.library.set_edition(remaster, "2015 Remaster");
+    world
+}
+
+/// The album titles the Albums pane shows, after *All albums*.
+fn album_titles(view: &LibraryView) -> Vec<String> {
+    view.albums
+        .rows()
+        .iter()
+        .map(|album| album.title.clone())
+        .collect()
+}
+
+#[test]
+fn an_edition_shows_to_tell_albums_apart_or_always_when_set() {
+    let mut world = maiden();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Iron Maiden", None, None));
+    assert_eq!(
+        album_titles(&view),
+        [
+            "Piece of Mind",
+            "Fear of the Dark",
+            "Fear of the Dark (2015 Remaster)"
+        ],
+        "only where two albums share a title"
+    );
+    let shown = text(&mut view, &world, 120, 30).join("\n");
+    assert!(
+        shown.contains("Fear of the Dark (2015 Remaster)"),
+        "{shown}"
+    );
+
+    // Set: every edition, read again at once.
+    world.ui.show_editions = true;
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    assert_eq!(
+        album_titles(&view),
+        [
+            "Piece of Mind (Deluxe Edition)",
+            "Fear of the Dark",
+            "Fear of the Dark (2015 Remaster)"
+        ]
+    );
+    // Under *All albums*, a track's album is shown the same way.
+    let albums: Vec<String> = view
+        .tracks
+        .rows()
+        .iter()
+        .map(|row| row.album.clone())
+        .collect();
+    assert_eq!(
+        albums,
+        [
+            "Piece of Mind (Deluxe Edition)",
+            "Fear of the Dark",
+            "Fear of the Dark (2015 Remaster)"
+        ]
+    );
+
+    world.ui.show_editions = false;
+    view.refresh(LibraryPane::Tracks, &world.ctx());
+    assert_eq!(album_titles(&view)[0], "Piece of Mind", "and back");
+}
+
+#[test]
+fn quick_find_and_the_breadcrumb_go_by_the_title_shown() {
+    let world = maiden();
+    let mut view = LibraryView::default();
+    select(&mut view, &world, ("Iron Maiden", None, None));
+    view.focus = LibraryPane::Albums;
+    find(&mut view, &world, "remaster");
+    assert_eq!(
+        view.albums.selected().map(|album| album.title.as_str()),
+        Some("Fear of the Dark (2015 Remaster)")
+    );
+    view.focus = LibraryPane::Tracks;
+    let shown = text(&mut view, &world, 50, 30).join("\n");
+    assert!(
+        shown.contains("Iron Maiden › Fear of the Dark (2015"),
+        "the narrow layout's breadcrumb\n{shown}"
+    );
+}

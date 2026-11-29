@@ -148,7 +148,7 @@ impl ReadConn {
         let (browsed, mut browse_params) = browse_condition(browse);
         let sql = format!(
             "SELECT al.id, ar.name, ar.sort_name, al.title, al.sort_title, al.year, \
-               count(t.id), coalesce(sum(t.duration_ms), 0), ar.id, al.edition \
+               count(t.id), coalesce(sum(t.duration_ms), 0), ar.id, al.edition, {TITLE_SHARED} \
              FROM albums al JOIN artists ar ON ar.id = al.artist_id \
              JOIN tracks t ON t.album_id = al.id \
              WHERE {browsed} AND {condition} GROUP BY al.id"
@@ -167,6 +167,7 @@ impl ReadConn {
                     artist: row.get(1)?,
                     title: row.get(3)?,
                     edition: row.get(9)?,
+                    title_shared: row.get(10)?,
                     year: row.get(5)?,
                     track_count: count(row, 6)?,
                     duration: columns::duration_from(row.get(7)?)?,
@@ -188,6 +189,8 @@ impl ReadConn {
                 artist,
                 year_key(album.year),
                 SortKey::new(title_sort.as_deref().unwrap_or(&album.title)),
+                // Same-titled albums of a year: no edition first (DESIGN.md §3.6, *Editions*).
+                album.edition.as_deref().map(SortKey::new),
                 album.id.0,
             )
         });
@@ -226,7 +229,7 @@ impl ReadConn {
                CASE WHEN t.preferred = 1 AND t.copy_group IS NOT NULL THEN \
                  (SELECT count(*) FROM tracks o \
                   WHERE o.copy_group = t.copy_group AND o.preferred = 0) \
-               ELSE 0 END, al.edition \
+               ELSE 0 END, al.edition, {TITLE_SHARED} \
              FROM tracks t JOIN albums al ON al.id = t.album_id \
              JOIN artists ar ON ar.id = al.artist_id \
              WHERE {condition}"
@@ -245,6 +248,7 @@ impl ReadConn {
                 album_artist: row.get(at + 4)?,
                 alternates: row.get(at + 5)?,
                 album_edition: row.get(at + 6)?,
+                title_shared: row.get(at + 7)?,
             });
         }
         match set {
@@ -568,6 +572,7 @@ struct Fetched {
     album_artist: String,
     alternates: u32,
     album_edition: Option<String>,
+    title_shared: bool,
 }
 
 /// How *All albums* sorts: album year (unknown last), album, disc (a missing one is disc 1),
@@ -609,6 +614,7 @@ impl Fetched {
             artist,
             album: self.album_title,
             edition: self.album_edition,
+            title_shared: self.title_shared,
             album_year: self.album_year.or(track.year),
             year: track.year,
             genres: track.genres,
@@ -728,18 +734,26 @@ pub(crate) fn credits(
     Ok(credits)
 }
 
+/// Whether another album of `al`'s artist has its title (DESIGN.md §3.6, *Editions*), on the
+/// `albums (artist_id, title_key)` index.
+const TITLE_SHARED: &str = "EXISTS (SELECT 1 FROM albums ts \
+    WHERE ts.artist_id = al.artist_id AND ts.title_key = al.title_key AND ts.id <> al.id)";
+
 /// The `tracks` columns [`track_from_row`] reads, in order, for a query aliasing `tracks` as `t`,
-/// then whether its album has more than one disc.
+/// then whether its album has more than one disc, and whether another album of the album's
+/// artist has its title.
 pub(crate) const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
     t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
     t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
     t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
     t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, t.rg_track_peak, \
     t.rg_album_peak, t.edition, EXISTS (SELECT 1 FROM tracks d WHERE d.album_id = t.album_id \
-    AND (d.disc_no > 1 OR d.disc_total > 1))";
+    AND (d.disc_no > 1 OR d.disc_total > 1)), EXISTS (SELECT 1 FROM albums ta \
+    JOIN albums ts ON ts.artist_id = ta.artist_id AND ts.title_key = ta.title_key \
+    AND ts.id <> ta.id WHERE ta.id = t.album_id)";
 
 /// How many columns [`TRACK_COLUMNS`] has.
-pub(crate) const TRACK_COLUMN_COUNT: usize = 33;
+pub(crate) const TRACK_COLUMN_COUNT: usize = 34;
 
 /// A track from the first [`TRACK_COLUMN_COUNT`] columns of `row`. Its credited artists are
 /// filled in separately.
@@ -764,6 +778,7 @@ pub(crate) fn track_from_row(row: &Row<'_>) -> Result<Track, DbError> {
         disc_no: row.get(10)?,
         disc_total: row.get(11)?,
         multi_disc: row.get(32)?,
+        title_shared: row.get(33)?,
         compilation: row.get(12)?,
         sort_artist: row.get(13)?,
         sort_album_artist: row.get(14)?,

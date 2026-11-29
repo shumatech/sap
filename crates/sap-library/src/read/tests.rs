@@ -1057,3 +1057,79 @@ fn album_and_track_rows_carry_the_albums_edition() {
         ]
     );
 }
+
+#[test]
+fn an_albums_title_is_shared_when_another_of_its_artist_has_it() {
+    let mut fixture = LibraryFixture::new();
+    let music = fixture.source("Music", "/music");
+    let album = |path: &str, artist: &str, title: &str| {
+        track(path)
+            .artist(artist)
+            .album(title)
+            .title(path)
+            .year(1992)
+    };
+    // Added remaster first: the original still sorts first.
+    let remaster = fixture.add(
+        music,
+        album("/music/2015/1.flac", "Iron Maiden", "Fear of the Dark").edition("2015 Remaster"),
+    );
+    fixture.add(
+        music,
+        album("/music/orig/1.flac", "Iron Maiden", "fear of the  dark"),
+    );
+    fixture.add(
+        music,
+        album("/music/other/1.flac", "Tribute", "Fear of the Dark"),
+    );
+    fixture.add(
+        music,
+        album(
+            "/music/nvm/1.flac",
+            "Iron Maiden",
+            "No Prayer for the Dying",
+        ),
+    );
+    let reader = fixture.reader();
+    let maiden = reader
+        .artists(ArtistView::Album, &ALL)
+        .unwrap()
+        .into_iter()
+        .find(|artist| artist.name == "Iron Maiden")
+        .unwrap()
+        .id;
+    let albums: Vec<_> = reader
+        .albums(ArtistScope::AlbumArtist(maiden), &ALL)
+        .unwrap()
+        .into_iter()
+        .map(|album| (album.title, album.edition, album.title_shared))
+        .collect();
+    assert_eq!(
+        albums,
+        [
+            ("fear of the  dark".to_owned(), None, true),
+            (
+                "Fear of the Dark".to_owned(),
+                Some("2015 Remaster".to_owned()),
+                true
+            ),
+            ("No Prayer for the Dying".to_owned(), None, false),
+        ],
+        "titles compared as album identity compares them; no edition first"
+    );
+    let tracks: Vec<_> = reader
+        .track_rows(&TrackSet::AllAlbums(ArtistScope::All), &ALL)
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.title, row.title_shared))
+        .collect();
+    assert!(tracks.contains(&("/music/2015/1.flac".to_owned(), true)));
+    assert!(
+        tracks.contains(&("/music/other/1.flac".to_owned(), false)),
+        "another artist's album doesn't count"
+    );
+    let read = reader
+        .tracks(&TrackSet::Tracks(vec![remaster]), &ALL)
+        .unwrap();
+    assert!(read[0].title_shared, "a track knows too");
+}

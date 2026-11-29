@@ -101,6 +101,7 @@ pub struct PlayerPanel<'a> {
     time_right: TimeRight,
     progress: ProgressStyle,
     replay_gain: GainMode,
+    show_editions: bool,
     theme: &'a Theme,
     icons: &'a Icons,
     art: Option<&'a ArtPainter<'a>>,
@@ -124,6 +125,7 @@ impl<'a> PlayerPanel<'a> {
             time_right: TimeRight::Total,
             progress: ProgressStyle::Dots,
             replay_gain: GainMode::Off,
+            show_editions: false,
             theme,
             icons,
             art: None,
@@ -163,6 +165,14 @@ impl<'a> PlayerPanel<'a> {
     #[must_use]
     pub const fn progress_style(mut self, style: ProgressStyle) -> Self {
         self.progress = style;
+        self
+    }
+
+    /// Showing every album's edition after its title (`library.show_editions`), not only to
+    /// tell albums with the same title apart.
+    #[must_use]
+    pub const fn show_editions(mut self, show: bool) -> Self {
+        self.show_editions = show;
         self
     }
 
@@ -400,7 +410,7 @@ impl<'a> PlayerPanel<'a> {
                 .or(track.album_artist.as_deref())
                 .map(shown_joined);
             let artist = artist.as_deref();
-            let album = track.display_album();
+            let album = track.shown_album(self.show_editions);
             let mut x = text.x;
             let mut room = text.width;
             if let Some(artist) = artist {
@@ -464,7 +474,7 @@ impl<'a> PlayerPanel<'a> {
         if let Some(artist) = track.artist.as_deref().or(track.album_artist.as_deref()) {
             lines.push((None, shown_joined(artist), StyleKey::PlayerArtist, None));
         }
-        if let Some(album) = track.display_album() {
+        if let Some(album) = track.shown_album(self.show_editions) {
             lines.push((None, album.into_owned(), StyleKey::PlayerAlbum, None));
         }
         if let Some(number) = track_line(track) {

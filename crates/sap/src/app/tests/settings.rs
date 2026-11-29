@@ -612,3 +612,14 @@ fn replaygain_changes_the_playing_and_next_tracks_at_once_and_shows_what_it_did(
     assert!(!screen.contains("this track"), "{screen}");
     assert!(!screen.contains(" dB"), "{screen}");
 }
+
+#[test]
+fn show_editions_applies_at_once() {
+    let mut harness = AppHarness::new();
+    assert!(!harness.app().state().ui.show_editions);
+    to(&mut harness, "library.show_editions");
+    harness.keys("enter");
+    assert!(harness.app().state().ui.show_editions, "on");
+    harness.keys("enter");
+    assert!(!harness.app().state().ui.show_editions, "and off");
+}

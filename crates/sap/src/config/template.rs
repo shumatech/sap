@@ -69,6 +69,9 @@ duplicates = "best"
 # What the Artists pane lists at startup: last | album (album artists) | track (track artists).
 # t toggles it; last starts as t left it, and album or track starts that way every time.
 artists = "last"
+# Show every album's edition after its title, as in "Fear of the Dark (2015 Remaster)". Off,
+# an edition shows only to tell apart an artist's albums with the same title.
+show_editions = false
 # Leading words skipped when sorting names that have no sort tag.
 ignore_articles = ["The"]
 # Image file names, without extension, taken as album covers and artist images.

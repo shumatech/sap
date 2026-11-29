@@ -539,30 +539,14 @@ impl Component for QueueView {
         let selection = queue.selection();
         let shown = self.find.matches();
         let block = selection.filter(|selection| shown.is_none() && selection.count() > 1);
-        let playing = playing_index(queue, ctx.status);
-        let rows: Vec<QueueRow<'_>> = queue
-            .entries()
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let mark = if Some(index) == playing {
-                    Mark::Playing
-                } else if !entry.available {
-                    Mark::Missing
-                } else if block.is_some_and(|block| block.cursor == index) {
-                    Mark::Cursor
-                } else {
-                    Mark::None
-                };
-                QueueRow {
-                    entry,
-                    title: entry.track.display_title(),
-                    number: index + 1,
-                    mark,
-                    columns,
-                }
-            })
-            .collect();
+        let cursor = block.map(|block| block.cursor);
+        let rows = queue_rows(
+            queue,
+            columns,
+            playing_index(queue, ctx.status),
+            cursor,
+            ctx,
+        );
         // The list's cursor shows the queue's, among the matches while narrowed (if it's one).
         if let Some(selection) = selection {
             match shown {
@@ -589,6 +573,41 @@ impl Component for QueueView {
         frame.render_stateful_widget(list, list_area, &mut self.list);
         self.render_overlays(frame, area, ctx);
     }
+}
+
+/// The queue's rows: the playing entry marked, then a missing one, then the cursor of a block
+/// `cursor` is in.
+fn queue_rows<'a>(
+    queue: &'a PlayQueue,
+    columns: Columns,
+    playing: Option<usize>,
+    cursor: Option<usize>,
+    ctx: &ViewCtx<'_>,
+) -> Vec<QueueRow<'a>> {
+    queue
+        .entries()
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let mark = if Some(index) == playing {
+                Mark::Playing
+            } else if !entry.available {
+                Mark::Missing
+            } else if cursor == Some(index) {
+                Mark::Cursor
+            } else {
+                Mark::None
+            };
+            QueueRow {
+                entry,
+                title: entry.track.display_title(),
+                number: index + 1,
+                mark,
+                columns,
+                show_editions: ctx.ui.show_editions,
+            }
+        })
+        .collect()
 }
 
 /// A cursor or selection change.

@@ -11,6 +11,7 @@ use std::time::Duration;
 use super::ReplayGain;
 use super::audio::AudioProperties;
 use super::ids::TrackId;
+use crate::dedup::normalize;
 
 /// Where a track lives. Tracks are identified by their source and locator, never by a bare
 /// path, so that sources other than folders can be added later (DESIGN.md §4.10).
@@ -83,6 +84,10 @@ pub struct Track {
     /// Whether the album has more than one disc, as far as the library knows: one of its tracks
     /// is on disc 2 or later, or its tags say there's more than one. `false` outside the library.
     pub multi_disc: bool,
+    /// Whether another album of the album artist has the album's title, as far as the library
+    /// knows, so its edition tells them apart (DESIGN.md §3.6, *Editions*). `false` outside the
+    /// library.
+    pub title_shared: bool,
     /// Whether the album is a compilation.
     pub compilation: bool,
     /// Sort tags: the track artist.
@@ -101,6 +106,26 @@ pub struct Track {
     pub replay_gain: ReplayGain,
     /// MusicBrainz identifiers.
     pub musicbrainz: MusicBrainzIds,
+}
+
+/// An album's title as shown (DESIGN.md §3.6, *Editions*): with its edition after it in
+/// parentheses when `shown`, unless the title already ends with the edition in parentheses or
+/// brackets (autotag's expanded editions: `Fear of the Dark (Expanded Edition)`), compared as album
+/// identity compares text.
+#[must_use]
+pub fn with_edition<'a>(title: &'a str, edition: Option<&str>, shown: bool) -> Cow<'a, str> {
+    let Some(edition) = edition.filter(|_| shown) else {
+        return Cow::Borrowed(title);
+    };
+    let (title_key, edition_key) = (normalize(title), normalize(edition));
+    let ends = [('(', ')'), ('[', ']')]
+        .iter()
+        .any(|(open, close)| title_key.ends_with(&format!("{open}{edition_key}{close}")));
+    if ends {
+        Cow::Borrowed(title)
+    } else {
+        Cow::Owned(format!("{title} ({edition})"))
+    }
 }
 
 impl Track {
@@ -123,6 +148,7 @@ impl Track {
             disc_no: None,
             disc_total: None,
             multi_disc: false,
+            title_shared: false,
             compilation: false,
             sort_artist: None,
             sort_album_artist: None,
@@ -169,6 +195,19 @@ impl Track {
         }
     }
 
+    /// The album as shown: [`Track::display_album`] with its edition when `show_editions` is
+    /// set or its title is shared ([`with_edition`]).
+    #[must_use]
+    pub fn shown_album(&self, show_editions: bool) -> Option<Cow<'_, str>> {
+        let album = self.display_album()?;
+        match self.edition.as_deref() {
+            Some(edition) if show_editions || self.title_shared => Some(Cow::Owned(
+                with_edition(&album, Some(edition), true).into_owned(),
+            )),
+            _ => Some(album),
+        }
+    }
+
     /// The artist credited with the album: the album artist, falling back to the track artist.
     #[must_use]
     pub fn album_artist_or_artist(&self) -> Option<&str> {
@@ -194,6 +233,64 @@ mod tests {
         assert_eq!(track.display_title(), "01 Tom Sawyer");
         assert_eq!(track.display_album().as_deref(), Some("Moving Pictures"));
         assert_eq!(file("/song.flac").display_album(), None);
+    }
+
+    #[test]
+    fn an_edition_follows_the_title_once() {
+        let shown = |title, edition: Option<&str>| with_edition(title, edition, true);
+        assert_eq!(
+            shown("Fear of the Dark", Some("2015 Remaster")),
+            "Fear of the Dark (2015 Remaster)"
+        );
+        assert_eq!(shown("Fear of the Dark", None), "Fear of the Dark");
+        assert_eq!(
+            with_edition("Fear of the Dark", Some("2015 Remaster"), false),
+            "Fear of the Dark",
+            "not shown"
+        );
+        for title in [
+            "Fear of the Dark (Expanded Edition)",
+            "Fear of the Dark [Expanded Edition]",
+            "Fear of the Dark (expanded  edition) ",
+        ] {
+            assert_eq!(shown(title, Some("Expanded Edition")), title, "not twice");
+        }
+        assert_eq!(
+            shown("Fear of the Dark (Live)", Some("Expanded Edition")),
+            "Fear of the Dark (Live) (Expanded Edition)",
+            "another note in parentheses"
+        );
+        assert!(
+            matches!(shown("Fear of the Dark", None), Cow::Borrowed(_)),
+            "nothing copied when there's nothing to add"
+        );
+    }
+
+    #[test]
+    fn the_album_shows_its_edition_when_asked_or_when_its_title_is_shared() {
+        let mut track = file("/music/Iron Maiden/fotd/1.flac");
+        track.album = Some("Fear of the Dark".to_owned());
+        assert_eq!(track.shown_album(true).as_deref(), Some("Fear of the Dark"));
+        track.edition = Some("2015 Remaster".to_owned());
+        assert_eq!(
+            track.shown_album(false).as_deref(),
+            Some("Fear of the Dark")
+        );
+        assert_eq!(
+            track.shown_album(true).as_deref(),
+            Some("Fear of the Dark (2015 Remaster)")
+        );
+        track.title_shared = true;
+        assert_eq!(
+            track.shown_album(false).as_deref(),
+            Some("Fear of the Dark (2015 Remaster)")
+        );
+        track.album = None;
+        assert_eq!(
+            track.shown_album(false).as_deref(),
+            Some("fotd (2015 Remaster)"),
+            "an untagged album is its directory"
+        );
     }
 
     #[test]

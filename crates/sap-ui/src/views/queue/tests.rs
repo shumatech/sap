@@ -827,3 +827,31 @@ fn several_genres_and_artists_are_shown_with_slashes() {
         "{text}"
     );
 }
+
+#[test]
+fn a_queued_tracks_album_shows_its_edition_in_both_styles() {
+    let mut world = World::new();
+    let mut track = sap_core::model::Track::untagged(
+        Locator::File("/music/Iron Maiden/Fear of the Dark/01.flac".into()),
+        sap_core::model::AudioProperties::new(sap_core::model::Codec::Flac),
+    );
+    track.title = Some("Be Quick or Be Dead".into());
+    track.artist = Some("Iron Maiden".into());
+    track.album = Some("Fear of the Dark".into());
+    track.edition = Some("2015 Remaster".into());
+    world.queue.apply(QueueOp::Append(vec![Arc::new(track)]));
+    for style in [QueueStyle::OneLine, QueueStyle::TwoLine] {
+        let mut view = QueueView::new();
+        view.style = style;
+        world.ui.show_editions = false;
+        let drawn = draw(&mut view, &world, 140, 8);
+        assert!(drawn.contains("Fear of the Dark"), "{style:?}\n{drawn}");
+        assert!(!drawn.contains("Remaster"), "{style:?}\n{drawn}");
+        world.ui.show_editions = true;
+        let drawn = draw(&mut view, &world, 140, 8);
+        assert!(
+            drawn.contains("Fear of the Dark (2015 Remaster)"),
+            "{style:?}\n{drawn}"
+        );
+    }
+}

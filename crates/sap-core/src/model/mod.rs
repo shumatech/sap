@@ -22,4 +22,4 @@ pub use rows::{
     PlaylistKind, SourceRow, SourceStatus, TrackRow,
 };
 pub use tag_edit::{TagChange, TagEdit, TagField};
-pub use track::{Locator, MusicBrainzIds, Track};
+pub use track::{Locator, MusicBrainzIds, Track, with_edition};

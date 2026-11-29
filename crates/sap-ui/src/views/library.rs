@@ -443,6 +443,9 @@ pub struct LibraryView {
     scope: Totals,
     /// The library version the rows were read at.
     version: Option<u64>,
+    /// Whether every album's edition was shown when the rows were read
+    /// (`library.show_editions`).
+    show_editions: bool,
     /// The filter bar's text.
     filter: TextField,
     /// Whether the filter bar has focus.
@@ -495,6 +498,7 @@ impl LibraryView {
             all: Totals::default(),
             scope: Totals::default(),
             version: None,
+            show_editions: false,
             filter: TextField::new(),
             filtering: false,
             filter_area: Rect::default(),
@@ -824,6 +828,11 @@ impl LibraryView {
             // What tags were edited is selected where the library has it now.
             self.follow_edits(ctx);
         }
+        if self.show_editions != ctx.ui.show_editions {
+            self.show_editions = ctx.ui.show_editions;
+            self.albums.stale();
+            self.tracks.stale();
+        }
         let library = ctx.library;
         if let Some(reload) = self.artists.reload.take() {
             let rows = library.artists(self.artist_view, &self.browse);
@@ -837,7 +846,9 @@ impl LibraryView {
         }
         if let Some(reload) = self.albums.reload.take() {
             let scope = self.artist_scope();
-            let rows = library.albums(scope, &self.browse);
+            let rows = library
+                .albums(scope, &self.browse)
+                .map(|rows| shown_editions(rows, self.show_editions));
             self.albums.set(rows, reload);
             self.scope = if scope == ArtistScope::All {
                 self.all
@@ -851,7 +862,9 @@ impl LibraryView {
             return;
         }
         if let Some(reload) = self.tracks.reload.take() {
-            let rows = library.track_rows(&self.track_set(), &self.browse);
+            let rows = library
+                .track_rows(&self.track_set(), &self.browse)
+                .map(|rows| shown_album_editions(rows, self.show_editions));
             self.tracks.set(rows, reload);
         }
     }
@@ -1142,6 +1155,28 @@ fn playing_track(ctx: &ViewCtx<'_>) -> Option<TrackId> {
     ctx.playing
         .filter(|_| ctx.status.state != PlayState::Stopped)
         .and_then(|entry| entry.track.id)
+}
+
+/// Album rows with their titles as shown, each with its edition when `show_editions` is set or
+/// another album of the artist has its title (DESIGN.md §3.6, *Editions*). The pane, its
+/// breadcrumb and quick-find all go by the title, so it's put there once.
+fn shown_editions(rows: Vec<AlbumRow>, show_editions: bool) -> Vec<AlbumRow> {
+    rows.into_iter()
+        .map(|row| AlbumRow {
+            title: row.shown_title(show_editions).into_owned(),
+            ..row
+        })
+        .collect()
+}
+
+/// Track rows with their albums as shown, as [`shown_editions`] shows album titles.
+fn shown_album_editions(rows: Vec<TrackRow>, show_editions: bool) -> Vec<TrackRow> {
+    rows.into_iter()
+        .map(|row| TrackRow {
+            album: row.shown_album(show_editions).into_owned(),
+            ..row
+        })
+        .collect()
 }
 
 /// The rows read, or none.

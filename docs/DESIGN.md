@@ -619,8 +619,10 @@ Plex, Navidrome, and MusicBrainz Picard when it writes tags):
   release group and one title (§4.7, *Album identity*), and their tracks are never copies of each
   other (§3.10).
 - **Showing:** the edition follows the title in parentheses, `Fear of the Dark (2015 Remaster)`,
-  in the Albums pane, the album in Tracks rows under *All albums*, the Tracks pane's title, the
-  player, the Queue and MPRIS's `xesam:album`. Quick-find in the Albums pane matches it too. With
+  in the Albums pane, the album in Tracks rows under *All albums*, the narrow layout's
+  breadcrumb, *Edit album*'s heading, the player, the Queue and MPRIS's `xesam:album`.
+  Quick-find in the Albums pane matches it too. A queued track follows when another album comes
+  to share its title, as every queued track is read again when the library changes. With
   `library.show_editions` on, every album with an edition shows it. Off (the default), an album
   shows it only when another album of the same album artist in the library has the same title
   (normalized, as album identity compares them), so *Fear of the Dark* and *Fear of the Dark

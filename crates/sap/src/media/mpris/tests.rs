@@ -31,7 +31,7 @@ fn shown() -> MediaTrack {
         track_no: Some(2),
         disc_no: Some(1),
         genres: vec!["Rock".into(), "Progressive Rock".into()],
-        ..MediaTrack::new(&queue.entries()[0])
+        ..MediaTrack::new(&queue.entries()[0], false)
     }
 }
 

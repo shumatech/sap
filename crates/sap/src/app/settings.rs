@@ -112,6 +112,7 @@ impl Settings {
             borders: config.ui.borders.into(),
             hide_inline_help: !config.ui.inline_help,
             replay_gain: config.playback.replaygain.into(),
+            show_editions: config.library.show_editions,
             keys: label_style(icon_set),
             ..UiState::default()
         };

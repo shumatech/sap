@@ -97,6 +97,7 @@ struct Case {
     repeat: RepeatMode,
     time_right: TimeRight,
     replay_gain: GainMode,
+    show_editions: bool,
     width: u16,
 }
 
@@ -110,6 +111,7 @@ impl Case {
             repeat: RepeatMode::All,
             time_right: TimeRight::Total,
             replay_gain: GainMode::Off,
+            show_editions: false,
             width: 96,
         }
     }
@@ -128,7 +130,8 @@ impl Case {
                     .layout(self.layout)
                     .repeat(self.repeat)
                     .time_right(self.time_right)
-                    .replay_gain(self.replay_gain);
+                    .replay_gain(self.replay_gain)
+                    .show_editions(self.show_editions);
                 if let Some(painter) = painter {
                     panel = panel.artwork(painter);
                 }
@@ -411,5 +414,37 @@ fn the_expanded_format_line_ends_with_the_replaygain_applied() {
     ] {
         let text = format(mode, gains, layout);
         assert!(!text.contains(" dB"), "{why}: {text}");
+    }
+}
+
+#[test]
+fn the_album_shows_its_edition_when_set_or_its_title_is_shared() {
+    let mut track = numb();
+    track.edition = Some("2011 Remaster".into());
+    for layout in [PlayerLayout::Compact, PlayerLayout::Expanded] {
+        let mut case = Case::new("edition");
+        case.layout = layout;
+        case.track = Some(track.clone());
+        let album_line = |case: &Case| {
+            text_after_art(&case.draw(&Theme::default(), None), layout.rows(), 1)
+                .into_iter()
+                .find(|line| line.contains("The Wall"))
+                .unwrap()
+        };
+        assert!(!album_line(&case).contains("Remaster"), "{layout:?}");
+        case.show_editions = true;
+        assert!(
+            album_line(&case).contains("The Wall (2011 Remaster)"),
+            "{layout:?}: {}",
+            album_line(&case)
+        );
+        case.show_editions = false;
+        let mut shared = track.clone();
+        shared.title_shared = true;
+        case.track = Some(shared);
+        assert!(
+            album_line(&case).contains("The Wall (2011 Remaster)"),
+            "{layout:?}: another album has its title"
+        );
     }
 }
