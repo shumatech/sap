@@ -35,6 +35,8 @@ media_controls = true
 inline_exit = "clear"
 # Show the help bar in inline mode. When it's hidden, messages use the track details line.
 inline_help = true
+# The inline player's theme: same (the theme above) or a theme name.
+inline_theme = "same"
 # How every progress bar is drawn: dots | line | blocks | ascii.
 progress_style = "dots"
 # Pane borders: full | minimal. With minimal, only dialogs and popups get borders, which leaves

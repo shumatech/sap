@@ -81,7 +81,8 @@ fn values_are_shown_as_the_file_spells_them() {
     assert_eq!(value("library.track_command"), ("", ""));
     assert_eq!(value("library.album_command"), ("", ""));
     assert_eq!(value("library.show_editions"), ("off", "off"));
-    assert_eq!(rows.len(), 28);
+    assert_eq!(value("ui.inline_theme"), ("same", "same"));
+    assert_eq!(rows.len(), 29);
 }
 
 #[test]

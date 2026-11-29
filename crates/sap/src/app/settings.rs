@@ -18,6 +18,8 @@ pub struct Settings {
     pub keymap: Keymap,
     /// The theme.
     pub theme: Theme,
+    /// The inline player's theme, or `None` for `theme`.
+    pub inline_theme: Option<Theme>,
     /// The icons.
     pub icons: Icons,
     /// The UI state to start with.
@@ -45,8 +47,10 @@ pub struct Settings {
 /// to say on those settings' rows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
-    /// `--theme NAME`.
+    /// `--theme NAME`, for the full screen.
     pub theme: Option<String>,
+    /// `--theme NAME`, for the inline player.
+    pub inline_theme: Option<String>,
     /// `--no-art`.
     pub no_art: bool,
     /// `--fullscreen` or `--inline`, as given.
@@ -91,19 +95,21 @@ impl Settings {
     pub fn new(config: &Config, themes_dir: &Path, no_color_env: Option<&std::ffi::OsStr>) -> Self {
         let (keymap, mut warnings) = keymap(config);
         let no_color = no_color(no_color_env);
-        let theme = match Theme::choose(&config.ui.theme, themes_dir, no_color) {
+        let mut load = |name: &str, instead: &str| match Theme::choose(name, themes_dir, no_color) {
             Ok(loaded) => {
                 warnings.extend(loaded.warnings);
-                loaded.theme
+                Some(loaded.theme)
             }
             Err(error) => {
-                warnings.push(format!(
-                    "theme \"{}\": {error}; using the default",
-                    config.ui.theme
-                ));
-                Theme::default()
+                warnings.push(format!("theme \"{name}\": {error}; using {instead}"));
+                None
             }
         };
+        let theme = load(&config.ui.theme, "the default").unwrap_or_default();
+        let inline_theme = config
+            .ui
+            .inline_theme()
+            .and_then(|name| load(name, "the full screen's"));
         let icon_set = icon_set(config.ui.icons);
         let ui = UiState {
             layout: config.player.layout.fixed().unwrap_or_default().into(),
@@ -124,6 +130,7 @@ impl Settings {
         Self {
             keymap,
             theme,
+            inline_theme,
             icons: Icons::new(icon_set),
             ui,
             library,

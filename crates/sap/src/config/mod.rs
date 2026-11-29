@@ -62,10 +62,23 @@ pub struct Ui {
     pub inline_exit: InlineExit,
     /// Whether the inline player shows its help bar.
     pub inline_help: bool,
+    /// The inline player's theme: [`SAME_THEME`] for [`theme`](Self::theme), or a theme name.
+    pub inline_theme: String,
     /// How every progress bar is drawn.
     pub progress_style: ProgressStyle,
     /// How panes are framed.
     pub borders: Borders,
+}
+
+/// `ui.inline_theme`'s value for the full screen's theme.
+pub const SAME_THEME: &str = "same";
+
+impl Ui {
+    /// The inline player's own theme, or `None` when it uses the full screen's.
+    #[must_use]
+    pub fn inline_theme(&self) -> Option<&str> {
+        Some(self.inline_theme.as_str()).filter(|&name| name != SAME_THEME)
+    }
 }
 
 impl Default for Ui {
@@ -80,6 +93,7 @@ impl Default for Ui {
             media_controls: true,
             inline_exit: InlineExit::default(),
             inline_help: true,
+            inline_theme: SAME_THEME.to_owned(),
             progress_style: ProgressStyle::default(),
             borders: Borders::default(),
         }

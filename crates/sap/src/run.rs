@@ -69,8 +69,10 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
         bail!("{NO_TERMINAL}");
     }
     let mut config = startup.config.clone();
+    // `--theme` is the run's theme, inline too.
     if let Some(theme) = &cli.theme {
         config.ui.theme.clone_from(theme);
+        config.ui.inline_theme.clone_from(theme);
     }
     // The library first: the command line's playlists are read from it.
     let paths = &startup.paths;
@@ -96,11 +98,8 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     let (mut cache, art) = artwork(&config, cli, paths, &caps, &bus);
 
     let settings = settings(&config, startup, cli);
-    // NO_COLOR and `mono` get the ASCII placeholder instead of colored text art.
-    let artwork = text_art_for(cache.artwork(), settings.theme.uses_color());
-    if artwork != cache.artwork() {
-        cache.configure(artwork, &caps);
-    }
+    // What `ui.artwork` asks for; `fit_text_art` keeps the cache at what the theme allows.
+    let wanted = cache.artwork();
     // Preferences after every run; the session only after one without paths (C6).
     let store = SessionStore::new(paths.state_dir.clone());
     let remember = Remember {
@@ -127,6 +126,10 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
     );
     app.restore(&store, preferences, saved, &config);
     app.state_mut().ui.inline = starts_inline(cli, &config, &caps, saved_display);
+    let artwork = text_art_for(wanted, app.theme_has_color());
+    if artwork != cache.artwork() {
+        cache.configure(artwork, &caps);
+    }
     if let Ok((width, height)) = ratatui::crossterm::terminal::size() {
         app.state_mut().terminal = Size::new(width, height);
     }
@@ -161,6 +164,7 @@ pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
             caps: &caps,
             art: &art,
         },
+        wanted,
     );
     // Saved only on the way out (quitting, SIGTERM, SIGHUP), so nothing is written while sap
     // runs. Before the terminal: after SIGHUP it may be gone.
@@ -248,6 +252,7 @@ fn settings(config: &Config, startup: &Startup, cli: &Cli) -> Settings {
 fn overrides(cli: &Cli) -> Overrides {
     Overrides {
         theme: cli.theme.clone(),
+        inline_theme: cli.theme.clone(),
         no_art: cli.no_art,
         display: if cli.fullscreen {
             Some("--fullscreen")
@@ -467,6 +472,25 @@ fn text_art_for(artwork: Option<Artwork>, theme_has_color: bool) -> Option<Artwo
     }
 }
 
+/// Keeps the cache at the artwork the theme on screen allows, `wanted` being what `ui.artwork`
+/// asks for: that theme changes with the display mode (`ui.inline_theme`) and in Settings.
+fn fit_text_art(
+    app: &mut App,
+    session: &mut TerminalSession<Crossterm>,
+    cache: &mut ArtworkCache,
+    wanted: Option<Artwork>,
+    caps: &GraphicsCaps,
+) -> io::Result<()> {
+    let artwork = text_art_for(wanted, app.theme_has_color());
+    if artwork != cache.artwork() {
+        cache.reconfigure(artwork, caps, session.out())?;
+        app.set_artwork_shown(cache.artwork());
+        session.force_redraw();
+        app.mark_dirty();
+    }
+    Ok(())
+}
+
 /// The desktop's media controls, `on` or not: MPRIS (Linux, with the `mpris` feature), showing
 /// covers from `art`.
 #[cfg_attr(
@@ -646,6 +670,7 @@ fn event_loop(
     bus: &EventBus,
     input: &InputReader,
     live: &Live<'_>,
+    mut wanted: Option<Artwork>,
 ) -> anyhow::Result<()> {
     // A font size change is a resize with a new cell size.
     let mut cells = CellWatch::new(window_cell());
@@ -653,6 +678,9 @@ fn event_loop(
     loop {
         if cache.poll() {
             app.mark_dirty();
+        }
+        if running.is_none() {
+            fit_text_art(app, session, cache, wanted, live.caps)?;
         }
         if running.is_none() && app.take_dirty() {
             // Placing the inline viewport again asks for the cursor position.
@@ -721,8 +749,8 @@ fn event_loop(
                 Effect::RefreshArt => cache.refresh_library(),
                 Effect::InlineExit(exit) => session.set_inline_exit(exit),
                 Effect::Artwork(artwork) => {
-                    let setting = ArtworkSetting::from(artwork);
-                    let artwork = text_art_for(setting.resolve(live.caps), app.theme_has_color());
+                    wanted = ArtworkSetting::from(artwork).resolve(live.caps);
+                    let artwork = text_art_for(wanted, app.theme_has_color());
                     cache.reconfigure(artwork, live.caps, session.out())?;
                     app.set_artwork_shown(cache.artwork());
                     session.force_redraw();

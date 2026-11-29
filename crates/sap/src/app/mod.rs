@@ -267,6 +267,11 @@ pub struct Services {
     pub inspections: Arc<dyn Inspections>,
 }
 
+/// The theme on screen: `inline_theme`, if there is one, when `inline`; else `theme`.
+fn shown_theme<'a>(theme: &'a Theme, inline_theme: Option<&'a Theme>, inline: bool) -> &'a Theme {
+    inline_theme.filter(|_| inline).unwrap_or(theme)
+}
+
 /// What the views read, from the app's fields, so the screen can still be borrowed mutably.
 macro_rules! view_ctx {
     ($app:ident, $art:expr) => {
@@ -278,7 +283,11 @@ macro_rules! view_ctx {
             library_version: $app.state.library_version,
             playlists: $app.playlists.as_ref(),
             playlists_version: $app.state.playlists_version,
-            theme: &$app.theme,
+            theme: shown_theme(
+                &$app.theme,
+                $app.inline_theme.as_ref(),
+                $app.state.ui.inline,
+            ),
             icons: &$app.icons,
             keymap: &$app.keymap,
             ui: &$app.state.ui,
@@ -309,6 +318,8 @@ pub struct App {
     clock: Arc<dyn Clock>,
     keymap: Keymap,
     theme: Theme,
+    /// The inline player's theme, or `None` for `theme` (`ui.inline_theme`).
+    inline_theme: Option<Theme>,
     icons: Icons,
     dirty: bool,
     /// The desktop's media controls.
@@ -358,6 +369,7 @@ impl App {
         let Settings {
             keymap,
             theme,
+            inline_theme,
             icons,
             ui,
             library,
@@ -409,6 +421,7 @@ impl App {
             inspecting: None,
             keymap,
             theme,
+            inline_theme,
             icons,
             dirty: true,
             media: Box::new(NoopControls),
@@ -448,10 +461,15 @@ impl App {
         self.read_settings();
     }
 
-    /// Whether the theme uses color: without it, text art is the ASCII placeholder.
+    /// Whether the theme on screen uses color: without it, text art is the ASCII placeholder.
     #[must_use]
     pub fn theme_has_color(&self) -> bool {
-        self.theme.uses_color()
+        shown_theme(
+            &self.theme,
+            self.inline_theme.as_ref(),
+            self.state.ui.inline,
+        )
+        .uses_color()
     }
 
     /// Tells `media` what's playing from now on, and takes its events as [`AppEvent::Media`].

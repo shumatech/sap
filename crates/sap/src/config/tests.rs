@@ -57,6 +57,7 @@ fn values_are_read() {
         media_controls = false
         borders = "minimal"
         inline_help = false
+        inline_theme = "nord"
 
         [player]
         layout = "expanded"
@@ -83,6 +84,12 @@ fn values_are_read() {
     assert!(!config.ui.inline_help);
     assert_eq!(config.ui.theme, "default", "unset keys keep their defaults");
     assert!(Config::default().ui.inline_help, "shown by default");
+    assert_eq!(config.ui.inline_theme(), Some("nord"));
+    assert_eq!(
+        Config::default().ui.inline_theme(),
+        None,
+        "the full screen's"
+    );
     assert_eq!(config.player.layout, crate::config::StartLayout::Expanded);
     assert_eq!(config.library.artists, crate::config::StartArtists::Track);
     let defaults = Config::default();

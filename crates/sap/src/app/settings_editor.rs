@@ -30,7 +30,7 @@ use serde::de::DeserializeOwned;
 use super::settings::{Overrides, icon_set, keymap, label_style};
 use super::{App, Effect};
 use crate::config::template::DEFAULT_FILE;
-use crate::config::{Config, Duplicates, KeymapPreset, save_changes};
+use crate::config::{Config, Duplicates, KeymapPreset, SAME_THEME, save_changes};
 
 /// How many changes `u` can undo, as the queue's undo does.
 const HISTORY: usize = 50;
@@ -48,6 +48,8 @@ pub(crate) enum Choices {
     Fixed(&'static [&'static str]),
     /// The themes: the built-ins, then the themes directory's.
     Themes,
+    /// [`SAME_THEME`], then the themes.
+    InlineThemes,
     /// A duration, stepped along [`LADDER`], or typed.
     Duration,
     /// The output devices: `default`, then the backend's.
@@ -293,6 +295,18 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["clear", "keep"],
         |c, v| set(&mut c.ui.inline_exit, v),
     ),
+    Spec {
+        edit: Some(Edit {
+            choices: Choices::InlineThemes,
+            set: |c, v| {
+                v.clone_into(&mut c.ui.inline_theme);
+                true
+            },
+        }),
+        ..spec("ui.inline_theme", INLINE, "Theme", |c| {
+            c.ui.inline_theme.clone()
+        })
+    },
     Spec {
         edit: Some(Edit {
             choices: Choices::Devices,
@@ -573,9 +587,16 @@ impl SettingsEditor {
         &self.look
     }
 
-    /// The command line's `--theme` no longer holds: a theme was chosen here.
+    /// The command line's `--theme` no longer holds for the full screen: a theme was chosen
+    /// here.
     pub(crate) fn theme_chosen(&mut self) {
         self.look.overrides.theme = None;
+    }
+
+    /// The command line's `--theme` no longer holds for the inline player: its theme was chosen
+    /// here.
+    pub(crate) fn inline_theme_chosen(&mut self) {
+        self.look.overrides.inline_theme = None;
     }
 
     /// The command line's `--no-art` no longer holds: artwork was chosen here.
@@ -587,9 +608,15 @@ impl SettingsEditor {
     fn note(&self, key: &str) -> Option<String> {
         let overrides = &self.look.overrides;
         match key {
-            "ui.theme" if self.look.no_color => Some("mono while NO_COLOR is set".to_owned()),
+            "ui.theme" | "ui.inline_theme" if self.look.no_color => {
+                Some("mono while NO_COLOR is set".to_owned())
+            }
             "ui.theme" => overrides
                 .theme
+                .as_ref()
+                .map(|theme| format!("--theme {theme} this run")),
+            "ui.inline_theme" => overrides
+                .inline_theme
                 .as_ref()
                 .map(|theme| format!("--theme {theme} this run")),
             "ui.artwork" if overrides.no_art => Some("--no-art this run".to_owned()),
@@ -613,9 +640,10 @@ impl SettingsEditor {
         self.choices(edit)
             .into_iter()
             .map(|value| Choice {
-                detail: (matches!(edit.choices, Choices::Themes)
-                    && !builtins.contains(&value.as_str()))
-                .then(|| self.look.themes_label.clone()),
+                detail: (matches!(edit.choices, Choices::Themes | Choices::InlineThemes)
+                    && !builtins.contains(&value.as_str())
+                    && value != SAME_THEME)
+                    .then(|| self.look.themes_label.clone()),
                 value,
             })
             .collect()
@@ -626,6 +654,15 @@ impl SettingsEditor {
         match edit.choices {
             Choices::Fixed(choices) => choices.iter().map(|&choice| choice.to_owned()).collect(),
             Choices::Themes => self.themes.clone(),
+            // A theme file named `same` can't be chosen here: `same` is the full screen's.
+            Choices::InlineThemes => std::iter::once(SAME_THEME.to_owned())
+                .chain(
+                    self.themes
+                        .iter()
+                        .filter(|&name| name != SAME_THEME)
+                        .cloned(),
+                )
+                .collect(),
             Choices::Duration => LADDER
                 .iter()
                 .map(|&seconds| duration(Duration::from_secs(seconds)))
@@ -828,21 +865,17 @@ impl App {
         // A kept try was followed as it was tried.
         let apply = if change.apply { key } else { "" };
         match apply {
-            "ui.theme" => {
-                let look = self.editor.look();
-                let name = &config.ui.theme;
-                match Theme::choose(name, &look.themes_dir, look.no_color) {
-                    Ok(loaded) => {
-                        for warning in loaded.warnings {
-                            tracing::warn!("theme \"{name}\": {warning}");
-                        }
-                        self.theme = loaded.theme;
-                    }
-                    Err(error) => {
-                        failed = Some(format!("Couldn't load the theme \"{name}\": {error}"));
-                    }
-                }
-            }
+            "ui.theme" => match load_theme(&config.ui.theme, self.editor.look()) {
+                Ok(theme) => self.theme = theme,
+                Err(message) => failed = Some(message),
+            },
+            "ui.inline_theme" => match config.ui.inline_theme() {
+                None => self.inline_theme = None,
+                Some(name) => match load_theme(name, self.editor.look()) {
+                    Ok(theme) => self.inline_theme = Some(theme),
+                    Err(message) => failed = Some(message),
+                },
+            },
             "ui.icons" => {
                 let set = icon_set(config.ui.icons);
                 self.icons = Icons::new(set);
@@ -911,6 +944,8 @@ impl App {
             self.state.toasts.error(message);
         } else if key == "ui.theme" {
             self.editor.theme_chosen();
+        } else if key == "ui.inline_theme" {
+            self.editor.inline_theme_chosen();
         } else if key == "ui.artwork" {
             self.editor.artwork_chosen();
         }
@@ -1015,6 +1050,20 @@ impl App {
                 .map(|entry| entry.track.replay_gain),
         };
         self.settings = self.editor.rows(&live);
+    }
+}
+
+/// The theme `name` as Settings chooses it in `look`, its warnings logged, or what to say when it
+/// can't be loaded.
+fn load_theme(name: &str, look: &Look) -> Result<Theme, String> {
+    match Theme::choose(name, &look.themes_dir, look.no_color) {
+        Ok(loaded) => {
+            for warning in loaded.warnings {
+                tracing::warn!("theme \"{name}\": {warning}");
+            }
+            Ok(loaded.theme)
+        }
+        Err(error) => Err(format!("Couldn't load the theme \"{name}\": {error}")),
     }
 }
 

@@ -3597,6 +3597,28 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
   is added. The Settings snapshot counts 28.
 - **Commit:** `Show an album's edition after its title`
 
+#### Step 60 — The inline player's theme (`sap`)
+
+DESIGN.md §3.14: the inline player can have a theme of its own.
+
+- **`ui.inline_theme`:** in the config and Settings (Inline player, *Theme*), default `same` (the
+  full screen's theme), else a theme name. Applied at once. The chooser lists `same`, then the
+  themes; a themes-directory file named `same` isn't offered there.
+- **The app** keeps `inline_theme: Option<Theme>` beside `theme`, `None` for `same`, so `same`
+  follows `ui.theme` as it changes. `view_ctx!` hands the views the one for the display mode;
+  nothing in `sap-ui` changes. A theme that doesn't load at startup warns and falls back to the
+  full screen's; in Settings it's said and put back, as `ui.theme` is.
+- **`--theme`** sets both for the run. Each row says so (*--theme nord this run*) until that
+  setting is chosen here; `NO_COLOR`'s note is on both.
+- **Text art:** `theme_has_color` asks the theme on screen. `run` keeps what `ui.artwork` asks
+  for and, before each draw, sets the cache to what that theme allows (blocks, or the ASCII
+  placeholder under `mono`), so it follows display switches and theme changes alike.
+- **Tests:** the config key and its default; `Settings` loading it (`NO_COLOR`, a missing one);
+  the theme on screen and `theme_has_color` following the display mode; the Settings row's
+  choices, choosing one, one that doesn't load, `same` following `ui.theme`; the `--theme` and
+  `NO_COLOR` notes. The Settings snapshot counts 29.
+- **Commit:** `Add a theme setting for the inline player`
+
 ### Phase 7 — Hardening and release
 
 #### Step 46 — Fuzzing and benchmarks
@@ -3776,5 +3798,6 @@ MPRIS follows it; the tag dialogs edit the edition; a full re-read after the mig
 | 59c | Filtering on the edition | ☑ |
 | 59d | Editing the edition | ☑ |
 | 59e | Showing editions | ☑ |
+| 60 | The inline player's theme | ☑ |
 | 46 | Fuzzing and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

@@ -284,6 +284,66 @@ fn the_config_sets_up_the_ui() {
 }
 
 #[test]
+fn the_inline_theme_is_its_own_or_the_full_screens() {
+    let mut config = Config::default();
+    let inline_name = |settings: &Settings| {
+        settings
+            .inline_theme
+            .as_ref()
+            .map(|theme| theme.name().to_owned())
+    };
+    let none = Path::new("/nonexistent");
+    assert_eq!(inline_name(&Settings::new(&config, none, None)), None);
+
+    config.ui.inline_theme = "nord".to_owned();
+    assert_eq!(
+        inline_name(&Settings::new(&config, none, None)).as_deref(),
+        Some("nord")
+    );
+    let mono = Settings::new(&config, none, Some("1".as_ref()));
+    assert_eq!(inline_name(&mono).as_deref(), Some("mono"), "NO_COLOR");
+
+    config.ui.inline_theme = "no-such-theme".to_owned();
+    let settings = Settings::new(&config, none, None);
+    assert_eq!(
+        inline_name(&settings),
+        None,
+        "a missing one is the full screen's"
+    );
+    assert!(
+        settings
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("no-such-theme")
+                && warning.contains("using the full screen's")),
+        "{:?}",
+        settings.warnings
+    );
+}
+
+#[test]
+fn the_theme_on_screen_follows_the_display_mode() {
+    let mut config = Config::default();
+    config.ui.inline_theme = "mono".to_owned();
+    let mut harness = AppHarness::with_config(&config);
+    let shown = |harness: &AppHarness| {
+        let app = harness.app();
+        shown_theme(&app.theme, app.inline_theme.as_ref(), app.state().ui.inline)
+            .name()
+            .to_owned()
+    };
+    assert_eq!(shown(&harness), "default");
+    assert!(harness.app().theme_has_color());
+    harness.app_mut().state_mut().ui.inline = true;
+    assert_eq!(shown(&harness), "mono");
+    assert!(!harness.app().theme_has_color(), "text art follows it");
+
+    let mut harness = AppHarness::new();
+    harness.app_mut().state_mut().ui.inline = true;
+    assert_eq!(shown(&harness), "default", "the full screen's");
+}
+
+#[test]
 fn every_event_refreshes_the_status_and_marks_the_screen_dirty() {
     let mut harness = AppHarness::new();
     harness.playing(vec![track("YYZ", 260)], secs(10));

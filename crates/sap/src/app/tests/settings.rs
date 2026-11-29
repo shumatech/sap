@@ -302,6 +302,56 @@ fn themes_step_through_the_built_ins_and_the_themes_directory() {
     );
 }
 
+fn inline_theme(harness: &AppHarness) -> Option<String> {
+    let theme = harness.app().inline_theme.as_ref();
+    theme.map(|theme| theme.name().to_owned())
+}
+
+#[test]
+fn the_inline_theme_is_the_full_screens_or_one_chosen_here() {
+    let themes = tempfile::tempdir().unwrap();
+    fs::write(themes.path().join("same.toml"), "extends = \"nord\"\n").unwrap();
+    fs::write(themes.path().join("broken.toml"), "[palette\n").unwrap();
+    let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
+        themes.path().clone_into(&mut settings.themes_dir);
+    });
+    let choices = row(&harness, "ui.inline_theme").choices;
+    let values: Vec<&str> = choices.iter().map(|choice| choice.value.as_str()).collect();
+    assert_eq!(values[..3], ["same", "default", "mono"]);
+    assert_eq!(
+        values.iter().filter(|&&value| value == "same").count(),
+        1,
+        "a theme file can't be named same here: {values:?}"
+    );
+    assert_eq!(values.last(), Some(&"broken"));
+    assert!(choices[0].detail.is_none(), "same isn't from the directory");
+    assert!(choices.last().unwrap().detail.is_some());
+    assert_eq!(row(&harness, "ui.inline_theme").value, "same");
+    assert_eq!(inline_theme(&harness), None);
+
+    // Its own, while the full screen's stays.
+    to(&mut harness, "ui.inline_theme");
+    harness.keys("right right");
+    assert_eq!(inline_theme(&harness).as_deref(), Some("mono"));
+    assert_eq!(theme(&harness), "default");
+    assert!(row(&harness, "ui.inline_theme").unsaved);
+    // Back to `same`, then round to `broken`, which doesn't load: said and put back.
+    harness.keys("left left");
+    assert_eq!(row(&harness, "ui.inline_theme").value, "same");
+    harness.keys("left");
+    assert!(harness.toast().is_some_and(|(_, error)| error));
+    assert_eq!(row(&harness, "ui.inline_theme").value, "same");
+    assert_eq!(inline_theme(&harness), None);
+
+    // `same` follows the full screen's as it changes.
+    to(&mut harness, "ui.theme");
+    harness.keys("right");
+    assert_eq!(theme(&harness), "mono");
+    assert_eq!(inline_theme(&harness), None);
+    harness.app_mut().state_mut().ui.inline = true;
+    assert!(!harness.app().theme_has_color());
+}
+
 #[test]
 fn icons_and_the_key_preset_change_the_screen_and_the_keys() {
     let mut harness = AppHarness::new();
@@ -340,6 +390,7 @@ fn no_color_and_the_command_line_are_said_on_their_rows() {
     let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
         settings.overrides = crate::app::Overrides {
             theme: Some("nord".to_owned()),
+            inline_theme: Some("nord".to_owned()),
             no_art: true,
             display: Some("--fullscreen"),
         };
@@ -364,14 +415,24 @@ fn no_color_and_the_command_line_are_said_on_their_rows() {
         "chosen here: it takes over"
     );
     assert_eq!(theme(&harness), "mono");
+    assert_eq!(
+        row(&harness, "ui.inline_theme").note.as_deref(),
+        Some("--theme nord this run"),
+        "still inline"
+    );
+    to(&mut harness, "ui.inline_theme");
+    harness.keys("right");
+    assert_eq!(row(&harness, "ui.inline_theme").note, None);
 
     let mut harness = AppHarness::with_settings(&Config::default(), |settings| {
         settings.no_color = true;
     });
-    assert_eq!(
-        row(&harness, "ui.theme").note.as_deref(),
-        Some("mono while NO_COLOR is set")
-    );
+    for key in ["ui.theme", "ui.inline_theme"] {
+        assert_eq!(
+            row(&harness, key).note.as_deref(),
+            Some("mono while NO_COLOR is set")
+        );
+    }
     to(&mut harness, "ui.theme");
     harness.keys("right right");
     assert_eq!(row(&harness, "ui.theme").value, "catppuccin-latte");
