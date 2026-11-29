@@ -3619,6 +3619,21 @@ DESIGN.md §3.14: the inline player can have a theme of its own.
   `NO_COLOR` notes. The Settings snapshot counts 29.
 - **Commit:** `Add a theme setting for the inline player`
 
+#### Step 61 — No ASCII artwork (`sap-ui`, `sap`)
+
+DESIGN.md §3.4: the `ascii` artwork mode, a framed `♪♫` placeholder, is gone. It took up the
+column without showing anything.
+
+- **`Artwork::Ascii` and `ArtworkSetting::Ascii`** are removed, and `ui.artwork` loses `ascii`
+  (config, template, Settings). `auto` on a terminal with neither images nor true color resolves
+  to no artwork, and `blocks` under a theme without color (`NO_COLOR`, `mono`) does too, so the
+  artwork column is left out.
+- **`ArtPainter`:** the frame goes; artwork that failed to encode shows the `░` fill.
+  `shows_pictures` goes, File info asking `shows_artwork`. `Encoder::new` can't fail.
+- **Tests:** the resolve and `text_art_for` cases; the player snapshot's ASCII cases draw without
+  art.
+- **Commit:** `Remove the ASCII artwork mode`
+
 ### Phase 7 — Hardening and release
 
 #### Step 46 — Fuzzing and benchmarks
@@ -3799,5 +3814,6 @@ DESIGN.md §3.14: the inline player can have a theme of its own.
 | 59d | Editing the edition | ☑ |
 | 59e | Showing editions | ☑ |
 | 60 | The inline player's theme | ☑ |
+| 61 | No ASCII artwork | ☑ |
 | 46 | Fuzzing and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

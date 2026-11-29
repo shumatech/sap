@@ -210,12 +210,11 @@ pub(crate) const SETTINGS: &[Spec] = &[
                     Some(Artwork::Image(ImageProtocol::Sixel)) => "sixel here".to_owned(),
                     Some(Artwork::Image(ImageProtocol::Iterm2)) => "iterm2 here".to_owned(),
                     Some(Artwork::Blocks) => "blocks here".to_owned(),
-                    Some(Artwork::Ascii) => "ascii here".to_owned(),
                     None => "none here".to_owned(),
                 })
             },
         ),
-        &["auto", "kitty", "sixel", "iterm2", "blocks", "ascii", "off"],
+        &["auto", "kitty", "sixel", "iterm2", "blocks", "off"],
         |c, v| set(&mut c.ui.artwork, v),
     ),
     edit(

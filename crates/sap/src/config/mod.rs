@@ -279,8 +279,6 @@ setting! {
         Iterm2,
         /// Block and sextant symbols.
         Blocks,
-        /// A glyph placeholder.
-        Ascii,
         /// No artwork.
         Off,
     }
@@ -700,7 +698,6 @@ impl From<Artwork> for sap_ui::graphics::ArtworkSetting {
             Artwork::Sixel => Self::Sixel,
             Artwork::Iterm2 => Self::Iterm2,
             Artwork::Blocks => Self::Blocks,
-            Artwork::Ascii => Self::Ascii,
             Artwork::Off => Self::Off,
         }
     }

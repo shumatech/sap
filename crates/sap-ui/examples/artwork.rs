@@ -11,7 +11,7 @@
 //! cargo run --release -p sap-ui --example artwork
 //! ```
 //!
-//! Keys: `↑` `↓` `PgUp` `PgDn` move, `0`–`6` artwork auto/kitty/sixel/iTerm2/blocks/ascii/off,
+//! Keys: `↑` `↓` `PgUp` `PgDn` move, `0`–`5` artwork auto/kitty/sixel/iTerm2/blocks/off,
 //! `r` probe the terminal again (after changing the font size), `q` quit.
 
 use std::fs;
@@ -107,13 +107,12 @@ struct State {
     offset: usize,
 }
 
-const SETTINGS: [ArtworkSetting; 7] = [
+const SETTINGS: [ArtworkSetting; 6] = [
     ArtworkSetting::Auto,
     ArtworkSetting::Kitty,
     ArtworkSetting::Sixel,
     ArtworkSetting::Iterm2,
     ArtworkSetting::Blocks,
-    ArtworkSetting::Ascii,
     ArtworkSetting::Off,
 ];
 
@@ -171,7 +170,7 @@ fn run(
                         state.selected = (state.selected + 10).min(count.saturating_sub(1));
                     }
                     KeyCode::PageUp => state.selected = state.selected.saturating_sub(10),
-                    KeyCode::Char(digit @ '0'..='6') => {
+                    KeyCode::Char(digit @ '0'..='5') => {
                         state.setting = SETTINGS[usize::from(digit as u8 - b'0')];
                         cache.delete_kitty_images(&mut io::stdout())?;
                         cache.configure(state.setting.resolve(&state.caps), &state.caps);
@@ -213,8 +212,7 @@ fn draw(
         Paragraph::new(status).style(dim),
         Rect::new(0, 0, area.width, 1),
     );
-    let help =
-        " ↑↓ PgUp PgDn move · 0-6 auto/kitty/sixel/iterm2/blocks/ascii/off · r re-probe · q quit";
+    let help = " ↑↓ PgUp PgDn move · 0-5 auto/kitty/sixel/iterm2/blocks/off · r re-probe · q quit";
     frame.render_widget(
         Paragraph::new(help).style(dim),
         Rect::new(0, area.height.saturating_sub(1), area.width, 1),

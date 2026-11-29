@@ -85,8 +85,6 @@ pub enum Artwork {
     Image(ImageProtocol),
     /// Block and sextant symbols in true color, drawn by sap.
     Blocks,
-    /// A framed glyph placeholder.
-    Ascii,
 }
 
 /// The `ui.artwork` setting.
@@ -103,8 +101,6 @@ pub enum ArtworkSetting {
     Iterm2,
     /// Block and sextant symbols.
     Blocks,
-    /// The glyph placeholder.
-    Ascii,
     /// No artwork column at all.
     Off,
 }
@@ -112,21 +108,20 @@ pub enum ArtworkSetting {
 impl ArtworkSetting {
     /// How to draw artwork on a terminal with `caps`, or `None` for no artwork.
     ///
-    /// `Auto` picks the terminal's image protocol, then blocks on a true-color terminal, then
-    /// ASCII. A forced protocol is used as is: on a terminal without it, the art is broken.
+    /// `Auto` picks the terminal's image protocol, then blocks on a true-color terminal, then no
+    /// artwork. A forced protocol is used as is: on a terminal without it, the art is broken.
     #[must_use]
     pub fn resolve(self, caps: &GraphicsCaps) -> Option<Artwork> {
         Some(match self {
             Self::Auto => match caps.image {
                 Some(protocol) => Artwork::Image(protocol),
                 None if caps.true_color => Artwork::Blocks,
-                None => Artwork::Ascii,
+                None => return None,
             },
             Self::Kitty => Artwork::Image(ImageProtocol::Kitty),
             Self::Sixel => Artwork::Image(ImageProtocol::Sixel),
             Self::Iterm2 => Artwork::Image(ImageProtocol::Iterm2),
             Self::Blocks => Artwork::Blocks,
-            Self::Ascii => Artwork::Ascii,
             Self::Off => return None,
         })
     }
@@ -509,7 +504,7 @@ mod tests {
             Some(Artwork::Image(ImageProtocol::Kitty))
         );
         assert_eq!(auto.resolve(&true_color), Some(Artwork::Blocks));
-        assert_eq!(auto.resolve(&plain), Some(Artwork::Ascii));
+        assert_eq!(auto.resolve(&plain), None);
         for caps in [&kitty, &true_color, &plain] {
             assert_eq!(
                 ArtworkSetting::Sixel.resolve(caps),
@@ -524,7 +519,6 @@ mod tests {
                 Some(Artwork::Image(ImageProtocol::Iterm2))
             );
             assert_eq!(ArtworkSetting::Blocks.resolve(caps), Some(Artwork::Blocks));
-            assert_eq!(ArtworkSetting::Ascii.resolve(caps), Some(Artwork::Ascii));
             assert_eq!(ArtworkSetting::Off.resolve(caps), None);
         }
         assert_eq!(ArtworkSetting::default(), ArtworkSetting::Auto);

@@ -464,10 +464,10 @@ struct Live<'a> {
 }
 
 /// `artwork`, unless it's colored text art and the theme has no color (`NO_COLOR`, `mono`):
-/// then the ASCII placeholder.
+/// then no artwork.
 fn text_art_for(artwork: Option<Artwork>, theme_has_color: bool) -> Option<Artwork> {
     match artwork {
-        Some(Artwork::Blocks) if !theme_has_color => Some(Artwork::Ascii),
+        Some(Artwork::Blocks) if !theme_has_color => None,
         artwork => artwork,
     }
 }
@@ -830,16 +830,13 @@ mod tests {
     }
 
     #[test]
-    fn colored_text_art_gives_way_to_the_placeholder_without_color() {
+    fn colored_text_art_goes_without_color() {
         let kitty = Some(Artwork::Image(sap_ui::graphics::ImageProtocol::Kitty));
         assert_eq!(
             text_art_for(Some(Artwork::Blocks), true),
             Some(Artwork::Blocks)
         );
-        assert_eq!(
-            text_art_for(Some(Artwork::Blocks), false),
-            Some(Artwork::Ascii)
-        );
+        assert_eq!(text_art_for(Some(Artwork::Blocks), false), None);
         assert_eq!(
             text_art_for(kitty, false),
             kitty,

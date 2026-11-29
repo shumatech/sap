@@ -9,8 +9,7 @@ use std::fmt;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use ratatui::text::Line;
-use ratatui::widgets::{Block, BorderType, Widget};
+use ratatui::widgets::Widget;
 use ratatui_image::Image;
 use sap_core::model::ArtKey;
 
@@ -47,7 +46,7 @@ impl<'a> ArtPainter<'a> {
         }
     }
 
-    /// Sets the style of placeholders and the ASCII frame (the theme's dim style).
+    /// Sets the style of placeholders (the theme's dim style).
     #[must_use]
     pub fn placeholder_style(mut self, style: Style) -> Self {
         self.placeholder = style;
@@ -58,16 +57,6 @@ impl<'a> ArtPainter<'a> {
     #[must_use]
     pub fn shows_artwork(&self) -> bool {
         self.cache.artwork().is_some()
-    }
-
-    /// Whether artwork is drawn as a picture, an image or text art, rather than the ASCII
-    /// placeholder.
-    #[must_use]
-    pub fn shows_pictures(&self) -> bool {
-        matches!(
-            self.cache.artwork(),
-            Some(Artwork::Image(_) | Artwork::Blocks)
-        )
     }
 
     /// The width in columns of square artwork `rows` tall.
@@ -109,35 +98,32 @@ impl<'a> ArtPainter<'a> {
         if visible.is_empty() {
             return;
         }
-        match self.cache.artwork() {
-            None => {}
-            Some(Artwork::Ascii) => self.frame(visible, buf),
-            Some(artwork) => {
-                let mut request = ArtRequest::new(art.clone(), area.width, area.height);
-                // An image can't be drawn in part, so the part that shows is encoded on its own.
-                if matches!(artwork, Artwork::Image(_)) && cut_at_bottom(area, visible) {
-                    request.shown = visible.height;
-                }
-                match self.cache.lookup(&request) {
-                    Lookup::Ready(encoded) => {
-                        self.cache.hold(slot, &request);
-                        self.encoded(encoded, area, visible, buf);
-                    }
-                    Lookup::Pending => {
-                        // What the slot showed, if it's the same part: another album's whole
-                        // image can't stand in for this one's top rows.
-                        if let Some((held, encoded)) = self.cache.held(slot)
-                            && held.shown == request.shown
-                        {
-                            self.cache.hold(slot, held);
-                            self.encoded(encoded, area, visible, buf);
-                        }
-                    }
-                    Lookup::Failed => self.frame(visible, buf),
-                }
-                self.used.borrow_mut().push(request);
-            }
+        let Some(artwork) = self.cache.artwork() else {
+            return;
+        };
+        let mut request = ArtRequest::new(art.clone(), area.width, area.height);
+        // An image can't be drawn in part, so the part that shows is encoded on its own.
+        if matches!(artwork, Artwork::Image(_)) && cut_at_bottom(area, visible) {
+            request.shown = visible.height;
         }
+        match self.cache.lookup(&request) {
+            Lookup::Ready(encoded) => {
+                self.cache.hold(slot, &request);
+                self.encoded(encoded, area, visible, buf);
+            }
+            Lookup::Pending => {
+                // What the slot showed, if it's the same part: another album's whole image
+                // can't stand in for this one's top rows.
+                if let Some((held, encoded)) = self.cache.held(slot)
+                    && held.shown == request.shown
+                {
+                    self.cache.hold(slot, held);
+                    self.encoded(encoded, area, visible, buf);
+                }
+            }
+            Lookup::Failed => self.placeholder(visible, buf),
+        }
+        self.used.borrow_mut().push(request);
     }
 
     /// Draws encoded artwork into the `visible` part of `area`: an image whole or cut at the
@@ -159,32 +145,11 @@ impl<'a> ArtPainter<'a> {
         self.used.into_inner()
     }
 
-    /// A light fill, for an image cut off at the top or right, which can't be drawn.
+    /// A light fill, for an image cut off at the top or right, which can't be drawn, and for
+    /// artwork that failed to encode.
     fn placeholder(&self, area: Rect, buf: &mut Buffer) {
         for position in area.positions() {
             buf[position].set_symbol("░").set_style(self.placeholder);
-        }
-    }
-
-    /// The ASCII placeholder: a rounded frame with a note in it (DESIGN.md §3.4).
-    fn frame(&self, area: Rect, buf: &mut Buffer) {
-        if area.width < 2 || area.height < 2 {
-            self.placeholder(area, buf);
-            return;
-        }
-        let block = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .border_style(self.placeholder);
-        let inner = block.inner(area);
-        block.render(area, buf);
-        if inner.width >= 2 && inner.height >= 1 {
-            let note = Rect::new(
-                inner.x + (inner.width - 2) / 2,
-                inner.y + inner.height.saturating_sub(1) / 2,
-                2,
-                1,
-            );
-            Line::styled("♪♫", self.placeholder).render(note, buf);
         }
     }
 }
@@ -311,17 +276,6 @@ mod tests {
         assert_ne!(shown, Buffer::empty(Rect::new(0, 0, 10, 6)), "drawn");
         assert!(!cache.poll(), "nothing was asked for");
         assert_eq!(provider.loads.load(Ordering::Relaxed), loads);
-    }
-
-    #[test]
-    fn ascii_draws_the_frame() {
-        let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
-        cache.configure(Some(Artwork::Ascii), &caps());
-        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 4));
-        let painter = ArtPainter::new(&cache);
-        painter.draw(buf.area, &mut buf, &ArtKey::Album(AlbumId(1)));
-        assert_eq!(rows(&buf), ["╭──────╮", "│  ♪♫  │", "│      │", "╰──────╯"]);
-        assert_eq!(painter.into_used(), Vec::new());
     }
 
     #[test]

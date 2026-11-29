@@ -166,13 +166,12 @@ impl FileInfoDialog {
             .map_or_else(|| self.locator.to_string(), |path| tilde(path, &self.home))
     }
 
-    /// The cover's key and width, when it's drawn: the file has a picture and artwork shows as
-    /// pictures.
+    /// The cover's key and width, when it's drawn: the file has a picture and artwork shows.
     fn cover(&self, ctx: &ViewCtx<'_>) -> Option<(ArtKey, u16)> {
         let State::Ready { info, .. } = &self.state else {
             return None;
         };
-        let painter = ctx.art.filter(|painter| painter.shows_pictures())?;
+        let painter = ctx.art.filter(|painter| painter.shows_artwork())?;
         (!info.pictures.is_empty()).then(|| {
             (
                 ArtKey::Embedded(self.locator.clone()),

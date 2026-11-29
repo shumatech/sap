@@ -18,10 +18,10 @@ pub const DEFAULT_FILE: &str = r#"# sap configuration
 theme = "default"
 # The display mode at startup: last | fullscreen | inline.
 start = "last"
-# Album art: auto | kitty | sixel | iterm2 | blocks | ascii | off. auto picks the best your
-# terminal can do.
+# Album art: auto | kitty | sixel | iterm2 | blocks | off. auto picks the best your terminal
+# can do.
 #
-# That's its image protocol if it has one, else blocks on a true-color terminal, else ascii.
+# That's its image protocol if it has one, else blocks on a true-color terminal, else none.
 artwork = "auto"
 # The icon set: unicode | ascii | nerd (needs a Nerd Font).
 icons = "unicode"

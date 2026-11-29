@@ -8,8 +8,8 @@ use std::time::Duration;
 use sap_core::model::{AlbumId, AudioProperties, Channels, Codec, Locator};
 
 use super::*;
-use crate::graphics::testing::{FakeArt, blocks_cache, caps};
-use crate::graphics::{Artwork, ArtworkCache};
+use crate::graphics::ArtworkCache;
+use crate::graphics::testing::{FakeArt, blocks_cache};
 use crate::snapshot;
 
 /// DESIGN.md §3.4's track.
@@ -144,12 +144,6 @@ impl Case {
 
 fn blocks() -> ArtworkCache {
     blocks_cache(Arc::new(FakeArt::default()))
-}
-
-fn ascii() -> ArtworkCache {
-    let mut cache = ArtworkCache::synchronous(Arc::new(FakeArt::default()));
-    cache.configure(Some(Artwork::Ascii), &caps());
-    cache
 }
 
 #[test]
@@ -328,12 +322,12 @@ fn players() {
     let mut expanded = Case::new("expanded, blocks art");
     expanded.layout = PlayerLayout::Expanded;
     cases.push((expanded, Some(blocks())));
-    let mut paused = Case::new("paused, ASCII art, repeat off, muted, time left");
+    let mut paused = Case::new("paused, no art, repeat off, muted, time left");
     paused.status = playing(PlayState::Paused);
     paused.status.muted = true;
     paused.repeat = RepeatMode::Off;
     paused.time_right = TimeRight::Remaining;
-    cases.push((paused, Some(ascii())));
+    cases.push((paused, None));
     let mut no_art = Case::new("no art, repeat one");
     no_art.repeat = RepeatMode::One;
     no_art.width = 80;
@@ -371,7 +365,7 @@ fn players() {
     mono.status = playing(PlayState::Paused);
     mono.layout = PlayerLayout::Expanded;
     let _ = writeln!(out, "{}", mono.label);
-    out.push_str(&mono.draw(&Theme::builtin("mono").unwrap(), Some(&mut ascii())));
+    out.push_str(&mono.draw(&Theme::builtin("mono").unwrap(), None));
     insta::assert_snapshot!(out);
 }
 

@@ -396,9 +396,7 @@ impl ArtworkCache {
         self.artwork = artwork;
         self.cell = caps.cell_or_assumed();
         self.tmux = caps.tmux;
-        self.encoder = artwork
-            .and_then(|artwork| Encoder::new(artwork, self.cell))
-            .map(Arc::new);
+        self.encoder = artwork.map(|artwork| Arc::new(Encoder::new(artwork, self.cell)));
         self.clear();
     }
 
@@ -435,7 +433,7 @@ impl ArtworkCache {
         self.delete_kitty_images(&mut out)?;
         self.cell = cell;
         if let Some(artwork @ Artwork::Image(_)) = self.artwork {
-            self.encoder = Encoder::new(artwork, cell).map(Arc::new);
+            self.encoder = Some(Arc::new(Encoder::new(artwork, cell)));
             self.clear();
         }
         Ok(true)
@@ -1102,14 +1100,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ascii_and_no_artwork_request_nothing() {
+    fn no_artwork_requests_nothing() {
         let provider = Arc::new(FakeArt::default());
         let mut cache = ArtworkCache::synchronous(Arc::clone(&provider) as Arc<dyn ArtProvider>);
-        for artwork in [None, Some(Artwork::Ascii)] {
-            cache.configure(artwork, &caps());
-            cache.update([request(ArtKey::Album(AlbumId(1)))]);
-            assert!(!cache.poll());
-        }
+        cache.configure(None, &caps());
+        cache.update([request(ArtKey::Album(AlbumId(1)))]);
+        assert!(!cache.poll());
         assert_eq!(provider.loads.load(Ordering::Relaxed), 0);
         // Empty areas aren't requested either.
         cache.configure(Some(Artwork::Blocks), &caps());

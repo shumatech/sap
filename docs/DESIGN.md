@@ -308,16 +308,9 @@ ascii   2:41 =====================O------------------------------ 6:23    ======
 2. `blocks`: text art drawn by sap itself. Each cell is the block or sextant symbol (`▀ ▚ ▊ 🬗`…)
    and the two colors that best match the image there. Close to real images at thumbnail size,
    on any true-color terminal.
-3. `ascii`: a framed glyph placeholder (shown below), used under `NO_COLOR`, the `mono` theme (the
-   one on screen: inline, `ui.inline_theme`'s), or by choice.
-4. `off`: no artwork column at all.
-
-```
- ╭──────╮  Comfortably Numb                                              ‖  3/12   vol 70%
- │  ♪♫  │  Pink Floyd · The Wall
- │      │  Disc 2 · Track 6 · 1979 · Progressive Rock · FLAC/16·44.1k
- ╰──────╯  2:41 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━●······································· 6:23
-```
+3. `off`: no artwork column at all (shown below). Used when the terminal has neither images nor
+   true color, under `NO_COLOR` and the `mono` theme (the one on screen: inline,
+   `ui.inline_theme`'s), since `blocks` needs color, or by choice.
 
 ```
  Comfortably Numb                                              ‖  3/12   vol 70%
@@ -1078,8 +1071,9 @@ wraps under its column. A label wider than 16 columns (an item's key such as
 square, by the protocol the player uses (kitty, iTerm2, sixel or `blocks`). Only the picture
 embedded in the file is shown, never the folder's `cover.jpg` or the built-in image: the dialog
 describes the file. It stays at the top left while the rows scroll beside it. With no embedded
-picture, with `ui.artwork` `ascii` or `off`, or below 60 columns, the column is left out and the
-rows start at the left edge; a box too short for all 8 rows of it leaves it out too.
+picture, with no artwork shown (`ui.artwork` `off`, or `blocks` without color), or below 60
+columns, the column is left out and the rows start at the left edge; a box too short for all 8
+rows of it leaves it out too.
 
 **Changed since the last scan.** When a library track's file has a size or modified time other
 than the last scan recorded, a line above the keys says so: *Changed since the last scan: the
@@ -1628,7 +1622,7 @@ the row is marked `↻` and its description says so.
 |---|---|---|---|---|
 | Appearance | Theme | `ui.theme` | the built-ins, then the themes directory's files | now |
 | | Icons | `ui.icons` | unicode, ascii, nerd | now |
-| | Artwork | `ui.artwork` | auto, kitty, sixel, iterm2, blocks, ascii, off | now |
+| | Artwork | `ui.artwork` | auto, kitty, sixel, iterm2, blocks, off | now |
 | | Progress bars | `ui.progress_style` | dots, line, blocks, ascii | now |
 | | Borders | `ui.borders` | full, minimal | now |
 | | Key bindings | `ui.keymap` | default, vim | now |
@@ -2034,7 +2028,7 @@ under it. From inline mode `!` switches to full screen to show it.
 | Width < 40 | Artwork column hidden |
 | Width < 30 | Help bar hidden (inline, the viewport shrinks by its row) |
 | 3-line list entries in a pane narrower than 20 columns | That pane falls back to 1-line style for now (the saved preference doesn't change) |
-| Terminal without graphics support | `blocks` artwork. `NO_COLOR` or `mono` theme uses the ASCII placeholder. |
+| Terminal without graphics support | `blocks` artwork on a true-color terminal, else none. `NO_COLOR` or the `mono` theme shows no artwork. |
 
 ### 3.14 Themes
 
@@ -2109,8 +2103,8 @@ drawn there keeps them. Inline, the player and its help bar stay on `text`'s bac
 The inline player can have a theme of its own, `ui.inline_theme`: `same` (the default) uses the
 full screen's, anything else names a theme. A themes-directory file named `same.toml` can still be
 the full screen's theme, but not the inline player's. Each frame is drawn in the theme of the
-display mode it's in, and the artwork's text art follows that theme too (blocks, or the ASCII
-placeholder under `mono`), changing as the mode does. `--theme` sets both for the run.
+display mode it's in, and the artwork's text art follows that theme too (blocks, or none under
+`mono`), changing as the mode does. `--theme` sets both for the run.
 
 `NO_COLOR` (set and not empty) forces `mono`. `Ctrl-L` reloads the theme file, so you can edit a
 theme while sap is running.
@@ -2125,7 +2119,7 @@ keeping the file's comments and layout. Highlights:
 [ui]
 theme          = "default"
 start          = "last"          # last | fullscreen | inline
-artwork        = "auto"          # auto | kitty | sixel | iterm2 | blocks | ascii | off
+artwork        = "auto"          # auto | kitty | sixel | iterm2 | blocks | off
 icons          = "unicode"       # unicode | ascii | nerd
 keymap         = "default"       # default | vim
 mouse          = true            # full screen only
@@ -2518,7 +2512,7 @@ The major types per crate are below. Names are indicative.
 | Module | Key types | Notes |
 |---|---|---|
 | `main`, `cli` | `Cli` (clap) | Parses arguments and dispatches to `run_tui`. `main.rs` is a thin wrapper around the package's library target, where everything else lives so it can be tested. |
-| `run`, `play_paths`, `input` | `run_tui`, `collect`, `InputReader` | `run_tui` checks for a terminal, opens the library and reads what the ITEMs name (the files' tags, the playlists), probes the terminal, starts the engine, sets up artwork (`--no-art`; `NO_COLOR` and `mono`, as the theme on screen, get the ASCII placeholder instead of text art), picks the display mode (`-f`/`-i`, paths mean inline, else `ui.start`; inline needs a terminal that answered the probe), and runs `recv → update → apply effects → draw` with an input thread, waiting for an event no longer than the next whole second while playing, or than `App::wake_in` (a view's `wake_at`). `Ctrl-Z` puts the terminal back and raises `SIGTSTP`. A track or album command (§3.6b) puts the terminal back the same way, runs on a worker thread with `SIGINT` ignored while the loop goes on handling events without drawing or reading keys, waits for a key, takes the terminal back and sends `Reread`. `collect` turns `ITEM…` into what to queue, in order: named audio files as they are, folders' audio files (by extension, no hidden ones, links followed) in natural order, playlist files by extension, and anything else a playlist name (`-p` only names), matched against the listed playlists. The library and the `PlaylistStore` are opened before the ITEMs are read, since names and filter playlists need them; a playlist's tracks come from `PlaylistStore::file_tracks`, listed or not. `--sort` is a `SortSpec` (or a shuffle) applied as its own queue edit after the loading. |
+| `run`, `play_paths`, `input` | `run_tui`, `collect`, `InputReader` | `run_tui` checks for a terminal, opens the library and reads what the ITEMs name (the files' tags, the playlists), probes the terminal, starts the engine, sets up artwork (`--no-art`; `NO_COLOR` and `mono`, as the theme on screen, get no artwork instead of text art), picks the display mode (`-f`/`-i`, paths mean inline, else `ui.start`; inline needs a terminal that answered the probe), and runs `recv → update → apply effects → draw` with an input thread, waiting for an event no longer than the next whole second while playing, or than `App::wake_in` (a view's `wake_at`). `Ctrl-Z` puts the terminal back and raises `SIGTSTP`. A track or album command (§3.6b) puts the terminal back the same way, runs on a worker thread with `SIGINT` ignored while the loop goes on handling events without drawing or reading keys, waits for a key, takes the terminal back and sends `Reread`. `collect` turns `ITEM…` into what to queue, in order: named audio files as they are, folders' audio files (by extension, no hidden ones, links followed) in natural order, playlist files by extension, and anything else a playlist name (`-p` only names), matched against the listed playlists. The library and the `PlaylistStore` are opened before the ITEMs are read, since names and filter playlists need them; a playlist's tracks come from `PlaylistStore::file_tracks`, listed or not. `--sort` is a `SortSpec` (or a shuffle) applied as its own queue edit after the loading. |
 | `bootstrap` | `Paths` (config/data/state/cache dirs), logging setup, DB open + migrate, graphics probe | Runs the startup order in §4.6. |
 | `config` | `Config` (+ sections), `load`, `write_default`, `save_changes` | serde with defaults. Unknown keys (found with `serde_ignored`) produce a warning toast and are otherwise ignored. A known key with a bad value stops startup with the file and line. Paths in the file expand `~`, and relative paths are relative to the config file. `save_changes` (§3.9a) reads the file again into a `toml_edit` document, replaces or adds only the changed keys, and writes it through a temporary file; a file that doesn't parse isn't written. |
 | `app` | `App`, `AppState`, `AppEvent`, `EventBus`, `Effect`, `Services`, `Player`, `Settings` | The event loop: `recv → update → maybe render`. `App::update(event)` returns `Effect`s (switch display mode, redraw, suspend, quit) that the run loop applies to the `TerminalSession`, so the app runs headless in tests. `EventBus` is an `mpsc` channel with sinks for the engine and the library service. `Player` is the app's port to the engine (`PlayerHandle` implements it). `Playlists` is the app's port to the playlist files (`PlaylistRead` plus renaming by id, saving a new playlist, and replacing or appending to one; `PlaylistStore` implements it). `PlaylistsAdded` goes to the Playlists view. `LibraryControl` is the app's port to the library service (`LibraryHandle` implements it; `run_tui` starts the service on the app's bus), for intents that change the library. `Settings` turns the config into the keymap, theme, icons and starting `UiState`, with warnings. After every event the status is read from the player. `Services` carries a `Clock` (`SystemClock`, or a `ManualClock` in the harness) for `ViewCtx::now` and `wall`; `AppState::scans` follows `ScanStarted`, `ScanProgress` and `ScanFinished`, reading the source's name when one starts; `AddRefused` goes to the Sources view (`ViewCommand::AddRefused`); a `Tick` lets every view do what's due (`Screen::wake`); `Intent::Inspect` notes the library's `file_state` for the file and has it read through `Services::inspections` (the app's `Inspections` port: `BackgroundInspections` reads with the `TagReader` on a thread of its own, the harness's fake only notes what was asked), and the answer comes back as `AppEvent::Inspected`, compared with the noted state for *Changed since the last scan*, for the view that asked (`ViewCommand::FileInfo`); an answer for another file, or after the dialog closed, is dropped. The app keeps the terminal size from resize events (and from the terminal at startup); inline, a resize that changes the screen's `Arrangement` (expanded ↔ compact, the help bar) asks for the new viewport height. |
@@ -3639,7 +3633,7 @@ Terminal graphics and input vary too much to automate. Each release is checked b
 - **iTerm2:** macOS.
 - **Alacritty, GNOME Terminal:** `blocks` text art.
 - **tmux and zellij inside kitty:** passthrough.
-- **Linux virtual console:** ASCII art fallback.
+- **Linux virtual console:** no artwork.
 
 For each, a short checklist: art in the player and lists, inline ↔ full-screen switching (no
 leftover images), resize (inline: the player stays on its line), `Ctrl-Z`/`fg`, mouse, kitty

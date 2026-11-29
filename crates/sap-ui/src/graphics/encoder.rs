@@ -72,15 +72,14 @@ pub(crate) enum Encoder {
 }
 
 impl Encoder {
-    /// The encoder for a mode, or `None` for ASCII, which isn't encoded.
-    pub(crate) fn new(artwork: Artwork, cell: CellSize) -> Option<Self> {
+    /// The encoder for a mode.
+    pub(crate) fn new(artwork: Artwork, cell: CellSize) -> Self {
         match artwork {
-            Artwork::Image(protocol) => Some(Self::Image {
+            Artwork::Image(protocol) => Self::Image {
                 renderer: ImageRenderer::new(protocol, cell),
                 cell,
-            }),
-            Artwork::Blocks => Some(Self::Text(SymbolSet::default())),
-            Artwork::Ascii => None,
+            },
+            Artwork::Blocks => Self::Text(SymbolSet::default()),
         }
     }
 
@@ -157,11 +156,10 @@ mod tests {
             width: 8,
             height: 18,
         };
-        let image = Encoder::new(Artwork::Image(ImageProtocol::Sixel), cell).unwrap();
+        let image = Encoder::new(Artwork::Image(ImageProtocol::Sixel), cell);
         assert_eq!(image.pixels(9, 4), (72, 72));
-        let text = Encoder::new(Artwork::Blocks, cell).unwrap();
+        let text = Encoder::new(Artwork::Blocks, cell);
         assert_eq!(text.pixels(9, 4), (72, 96));
-        assert!(Encoder::new(Artwork::Ascii, cell).is_none());
     }
 
     #[test]
@@ -174,7 +172,7 @@ mod tests {
             Artwork::Image(ImageProtocol::Iterm2),
             Artwork::Blocks,
         ] {
-            let encoder = Encoder::new(artwork, cell).unwrap();
+            let encoder = Encoder::new(artwork, cell);
             let (width, height) = encoder.pixels(8, 4);
             let result = encoder.encode(fit(&image, width, height), 8, 4);
             match (artwork, result) {
