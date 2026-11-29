@@ -386,16 +386,13 @@ pub(crate) const SETTINGS: &[Spec] = &[
         &["last", "album", "track"],
         |c, v| set(&mut c.library.artists, v),
     ),
-    Spec {
-        hint: Some("off: only to tell apart an artist's albums with the same title"),
-        ..edit(
-            spec("library.show_editions", LIBRARY, "Show editions", |c| {
-                on_off(c.library.show_editions)
-            }),
-            ON_OFF,
-            |c, v| set_on(&mut c.library.show_editions, v),
-        )
-    },
+    edit(
+        spec("library.show_editions", LIBRARY, "Show editions", |c| {
+            on_off(c.library.show_editions)
+        }),
+        ON_OFF,
+        |c, v| set_on(&mut c.library.show_editions, v),
+    ),
     edit(
         applies(
             spec(
@@ -1049,13 +1046,15 @@ pub(crate) fn description(key: &str) -> &'static str {
 }
 
 /// Every key's comment in the config template, by `table.key`: the comment lines right above it,
-/// joined, or the key before it's when it has none (`seek_large` shares `seek_small`'s).
+/// joined, or the key before it's when it has none (`seek_large` shares `seek_small`'s). A bare
+/// `#` line ends it: the lines after it are details only the file shows.
 fn descriptions() -> &'static HashMap<String, String> {
     static DESCRIPTIONS: OnceLock<HashMap<String, String>> = OnceLock::new();
     DESCRIPTIONS.get_or_init(|| {
         let mut found = HashMap::new();
         let mut table = String::new();
         let mut comment: Vec<&str> = Vec::new();
+        let mut details = false;
         let mut last = String::new();
         for line in DEFAULT_FILE.lines() {
             let line = line.trim();
@@ -1065,18 +1064,26 @@ fn descriptions() -> &'static HashMap<String, String> {
             {
                 name.clone_into(&mut table);
                 comment.clear();
+                details = false;
                 last.clear();
             } else if let Some(text) = line.strip_prefix('#') {
-                comment.push(text.trim());
+                let text = text.trim();
+                if text.is_empty() {
+                    details = true;
+                } else if !details {
+                    comment.push(text);
+                }
             } else if let Some((key, _)) = line.split_once('=') {
                 if !comment.is_empty() {
                     last = comment.join(" ");
                 }
                 comment.clear();
+                details = false;
                 let key = key.trim().trim_matches('"');
                 found.insert(format!("{table}.{key}"), last.clone());
             } else {
                 comment.clear();
+                details = false;
             }
         }
         found

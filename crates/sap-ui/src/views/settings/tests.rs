@@ -463,11 +463,11 @@ fn with_command(value: &str) -> World {
 }
 
 #[test]
-fn a_text_shows_none_or_is_cut_to_fit_and_its_hint_is_in_the_footer() {
+fn a_text_shows_none_or_is_cut_to_fit_and_its_hint_is_left_to_the_prompt() {
     let mut out = String::new();
     let mut view = view();
     act(&mut view, &with_command(""), &[Action::Bottom]);
-    let _ = writeln!(out, "no command: none, and the hint above the details");
+    let _ = writeln!(out, "no command: none, and no hint in the footer");
     out.push_str(&draw(&mut view, &with_command(""), 70, 16));
     let long =
         "rsgain custom --album --tagmode=i --clip-mode=p --true-peak \"$@\" && notify-send done";

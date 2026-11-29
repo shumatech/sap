@@ -2,8 +2,9 @@
 source: crates/sap-ui/src/views/settings/tests.rs
 expression: out
 ---
-no command: none, and the hint above the details
+no command: none, and no hint in the footer
 │┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  Icons                unicode    ▶ ‖ ■ ⇄                           ┃│
 │┃  Progress bars        dots       ━━━━━━━━━━━━········              ┃│
 │┃ Player                                                             ┃│
 │┃  Layout               last       compact now                       ┃│
@@ -16,10 +17,10 @@ no command: none, and the hint above the details
 │┃▌ Track command        none                                         ┃│
 │┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
 │┃ What Track command does, as the config file says.                  ┃│
-│┃ e.g. tag "$path" · $path $dirname                                  ┃│
 │┃ library.track_command · default "" · applies now                   ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 9/9 · ~/.config/sap/config.toml ━┛│
 │abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.......................aaaaaaa....ccccccc...........................a│
 │a.......................aaaa.......aaaaaaaaaaaacccccccc..............a│
 │a.bbbbbb.............................................................a│
 │a.......................aaaa.......ccccccccccc.......................a│
@@ -32,7 +33,6 @@ no command: none, and the hint above the details
 │aaddddddddddddddddddddddeeeeddddddddddddddddddddddddddddddddddddddddda│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a....................................................................a│
-│a.ccccccccccccccccccccccccccccccccc..................................a│
 │a.cccccccccccccccccccccccccccccccccccccccccccccccc...................a│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan
@@ -42,6 +42,7 @@ d: fg Black, bg Cyan
 e: fg Black, bg Cyan, dim
 a long command, cut; the samples don't move over for it
 │┏ Settings ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│┃  Icons                unicode    ▶ ‖ ■ ⇄                           ┃│
 │┃  Progress bars        dots       ━━━━━━━━━━━━········              ┃│
 │┃ Player                                                             ┃│
 │┃  Layout               last       compact now                       ┃│
@@ -54,10 +55,10 @@ a long command, cut; the samples don't move over for it
 │┃▌ Track command        rsgain custom --album --tagmode=i --clip-…   ┃│
 │┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫│
 │┃ What Track command does, as the config file says.                  ┃│
-│┃ e.g. tag "$path" · $path $dirname                                  ┃│
 │┃ library.track_command · default "" · applies now                   ┃│
 │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 9/9 · ~/.config/sap/config.toml ━┛│
 │abbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│a.......................aaaaaaa....ccccccc...........................a│
 │a.......................aaaa.......aaaaaaaaaaaacccccccc..............a│
 │a.bbbbbb.............................................................a│
 │a.......................aaaa.......ccccccccccc.......................a│
@@ -70,7 +71,6 @@ a long command, cut; the samples don't move over for it
 │aaddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddda│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 │a....................................................................a│
-│a.ccccccccccccccccccccccccccccccccc..................................a│
 │a.cccccccccccccccccccccccccccccccccccccccccccccccc...................a│
 │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 a: fg Cyan

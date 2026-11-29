@@ -146,8 +146,7 @@ pub struct SettingRow {
     pub note: Option<String>,
     /// Its values, for the chooser (`⏎` on a choice); none for the rest.
     pub choices: Vec<Choice>,
-    /// A line the footer adds under the description, and the prompt shows under the field (the
-    /// variables a command gets).
+    /// A line the prompt shows under the field (the variables a command gets).
     pub hint: Option<&'static str>,
 }
 
@@ -308,19 +307,7 @@ impl SettingsView {
             height: 1,
         };
         put(buf, text, &setting.description, theme.style(StyleKey::Text));
-        let mut details_y = rule + 2;
-        if let Some(hint) = setting.hint.filter(|_| !narrow && area.height > 3) {
-            put(
-                buf,
-                Rect {
-                    y: details_y,
-                    ..text
-                },
-                hint,
-                theme.style(StyleKey::SettingsSample),
-            );
-            details_y += 1;
-        }
+        let details_y = rule + 2;
         if !narrow && area.bottom() > details_y {
             let details = format!(
                 "{} · default \"{}\" · {}",
@@ -726,14 +713,7 @@ impl Component for SettingsView {
             return;
         }
         let narrow = inner.width < NARROW;
-        let hint = self
-            .selected(ctx)
-            .is_some_and(|setting| setting.hint.is_some());
-        let footer_rows = match (narrow, hint) {
-            (true, _) => 2,
-            (false, false) => 3,
-            (false, true) => 4,
-        };
+        let footer_rows = if narrow { 2 } else { 3 };
         let footer = inner.height >= LIST_MIN_ROWS + footer_rows;
         let list_area = Rect {
             height: if footer {

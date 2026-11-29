@@ -3,6 +3,9 @@
 
 //! The commented default config file, written on first run. A test checks that it spells out
 //! every key with its default value.
+//!
+//! A key's comment is also its help line in Settings, up to a bare `#` line: what comes after
+//! that is only for the file.
 
 /// The default `config.toml`.
 pub const DEFAULT_FILE: &str = r#"# sap configuration
@@ -15,8 +18,10 @@ pub const DEFAULT_FILE: &str = r#"# sap configuration
 theme = "default"
 # The display mode at startup: last | fullscreen | inline.
 start = "last"
-# How album art is drawn: auto | kitty | sixel | iterm2 | blocks | ascii | off.
-# auto picks the terminal's image protocol, then blocks on a true-color terminal, then ascii.
+# Album art: auto | kitty | sixel | iterm2 | blocks | ascii | off. auto picks the best your
+# terminal can do.
+#
+# That's its image protocol if it has one, else blocks on a true-color terminal, else ascii.
 artwork = "auto"
 # The icon set: unicode | ascii | nerd (needs a Nerd Font).
 icons = "unicode"
@@ -28,17 +33,17 @@ mouse = true
 media_controls = true
 # What inline mode leaves when sap exits: clear | keep.
 inline_exit = "clear"
-# Whether the inline player shows its help bar. Without it, toasts take the player's details line.
+# Show the help bar in inline mode. When it's hidden, messages use the track details line.
 inline_help = true
 # How every progress bar is drawn: dots | line | blocks | ascii.
 progress_style = "dots"
-# How panes are framed: full | minimal.
-# minimal keeps borders only on dialogs and other floating windows, saving rows and columns.
+# Pane borders: full | minimal. With minimal, only dialogs and popups get borders, which leaves
+# more room.
 borders = "full"
 
 [player]
-# The player panel at startup: last | compact | expanded. Ctrl-P toggles it; last starts as
-# Ctrl-P left it, and compact or expanded starts that way every time.
+# The player panel at startup: last | compact | expanded. last remembers how you left it with
+# Ctrl-P.
 layout = "last"
 # The time on the right of the progress bar: total | remaining.
 time_right = "total"
@@ -59,18 +64,20 @@ replaygain = "off"
 resume = "paused"
 
 [library]
-# The library database. Empty means the platform data directory
+# Where the library database lives. Leave it empty for the default
 # (~/.local/share/sap/library.db on Linux).
 db_path = ""
-# What Enter does in the Library: replace (the queue, as Enter on a playlist does) | append | next.
+# What Enter does in the Library: replace | append | next. replace swaps out the queue, like
+# Enter on a playlist.
 enter = "replace"
-# Duplicate tracks: best shows only the best copy, all shows every copy.
+# Duplicate tracks: best | all. best shows only the best copy of each, all shows every copy.
 duplicates = "best"
-# What the Artists pane lists at startup: last | album (album artists) | track (track artists).
-# t toggles it; last starts as t left it, and album or track starts that way every time.
+# What the Artists pane lists at startup: last | album | track artists. last remembers how you
+# left it with t.
 artists = "last"
-# Show every album's edition after its title, as in "Fear of the Dark (2015 Remaster)". Off,
-# an edition shows only to tell apart an artist's albums with the same title.
+# Always show an album's edition after its title, like "Fear of the Dark (2015 Remaster)".
+#
+# When it's off, an edition only shows to tell apart an artist's albums with the same title.
 show_editions = false
 # Leading words skipped when sorting names that have no sort tag.
 ignore_articles = ["The"]
@@ -79,22 +86,25 @@ cover_names = ["cover", "folder", "front", "album", "albumart"]
 artist_images = ["artist"]
 # Use art embedded in the files even when the folder has a cover image.
 prefer_embedded_art = false
-# The most disk space artwork thumbnails take (B, KB, MB, GB, KiB, MiB, GiB). The least
-# recently shown are deleted first. 0 keeps none.
+# How much disk space cached artwork thumbnails can use, like "200 MB" or "1 GiB". 0 keeps none.
+#
+# Units are B, KB, MB, GB, KiB, MiB and GiB. When it's full, the least recently shown go first.
 art_cache_size = "200 MB"
-# Run by Ctrl-T on a track, with sh -c in its folder; empty means none. Also on each track of
-# an album or artist when there's no album command. Its values are environment variables:
-# $path, $filename, $dirname, $title, $artist, $album, $edition, $albumartist and $year; "$@" is
-# the file.
+# A command Ctrl-T runs on a track, with sh -c in the track's folder. Leave it empty for none.
+#
+# The track's details are in environment variables: $path, $filename, $dirname, $title, $artist,
+# $album, $edition, $albumartist and $year. "$@" is the file. On an album or artist, it runs for
+# each track when there's no album command.
 track_command = ""
-# Run by Ctrl-T once per folder of an album (or of each of an artist's), with sh -c in the
-# folder; empty means none. "$@" is the folder's files, and its values are environment
-# variables: $dirname, $album, $edition, $albumartist and $year.
+# A command Ctrl-T runs once per album folder, with sh -c in that folder. Leave it empty for none.
+#
+# "$@" is the folder's files, and the album's details are in environment variables: $dirname,
+# $album, $edition, $albumartist and $year. On an artist, it runs for each of their albums.
 album_command = ""
 
 [playlists]
-# The playlist directory. Empty means Playlists in your music folder (~/Music/Playlists), or
-# ~/.local/share/sap/playlists without one.
+# Where playlists live. Leave it empty for ~/Music/Playlists, or ~/.local/share/sap/playlists
+# without a music folder.
 dir = ""
 # How saved playlists write track paths: relative (to the playlist) | absolute.
 paths = "relative"

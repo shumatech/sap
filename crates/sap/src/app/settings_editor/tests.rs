@@ -36,6 +36,26 @@ fn every_setting_is_a_key_of_the_template_with_a_comment() {
 }
 
 #[test]
+fn every_help_line_fits_a_reasonable_terminal() {
+    for spec in SETTINGS {
+        let help = description(spec.key);
+        assert!(
+            help.chars().count() <= 120,
+            "{}'s help line is {} characters: {help}",
+            spec.key,
+            help.chars().count()
+        );
+    }
+}
+
+#[test]
+fn a_bare_comment_line_keeps_the_rest_for_the_file() {
+    let help = description("library.track_command");
+    assert!(help.starts_with("A command Ctrl-T runs on a track"), "{help}");
+    assert!(!help.contains("$albumartist"), "{help}");
+}
+
+#[test]
 fn values_are_shown_as_the_file_spells_them() {
     let mut config = Config::default();
     config.playback.seek_small = Duration::from_secs(90);

@@ -1695,7 +1695,8 @@ Left to the file: `playback.backend` (a restart's worth of change, and rarely wa
   it. A value a command-line option overrides for this run says so after it (*--theme dusk this
   run*); so does a theme `NO_COLOR` holds at `mono` (*mono while NO_COLOR is set*).
 - **The footer**, two rows under a rule at the bottom of the pane, describes the cursor's setting:
-  what it does (the config file's comment for the key), then its key, its default, its value in
+  what it does (the config file's comment for the key, up to a bare `#` line: what follows is
+  detail only the file shows, and a test holds each to 120 characters), then its key, its default, its value in
   the file when it's changed, and when it applies. A change that can't be made (a theme file that doesn't parse, a device that won't open) is undone, and a toast says why. With `ui.borders = "minimal"` the rule is a dim line of `─`.
 - The bottom border has the cursor's place and the file the settings are written to (the
   `-c` file when there is one). The tab bar's status says how many changes are waiting.
@@ -1725,8 +1726,8 @@ Left to the file: `playback.backend` (a restart's worth of change, and rarely wa
   ```
 
 - **A text** (the track and album commands): `⏎` opens a prompt (§3.12) holding it; `→` and
-  `←` do nothing. The row shows it cut to fit, or a dim `none`. The footer gains a row, under
-  the description, with an example and the variables (§3.6b); the prompt shows it too, wrapped.
+  `←` do nothing. The row shows it cut to fit, or a dim `none`. The prompt shows an example and
+  the variables (§3.6b) under the field, wrapped; the footer leaves them out.
 - **A duration** (the seek steps): `→` and `←` step through 5s, 10s, 15s, 30s, 1m, 2m, 5m (from a
   value between two, to the next one), stopping at either end. `⏎` opens a prompt (§3.12) holding the value, to type any
   duration the config file takes (`1m 30s`); one that doesn't parse says why under the field and
