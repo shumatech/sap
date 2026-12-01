@@ -1803,17 +1803,22 @@ across sources and within a single source, since the problem is the same either 
 
 **When two files count as the same track**
 
-0. Files of different editions (§3.6, *Editions*; no edition is one of them) are never
-   duplicates: a remaster sits beside its original, not in place of it.
-1. If both files have a MusicBrainz recording ID, the IDs decide: equal means duplicate, different
-   means not, whatever the other tags say.
-2. Otherwise all of the following must match after normalization:
+A duplicate is the same track of the same album in another file, such as a lower-quality encoding
+or a second folder of the album in another format. Anything else that shares a song is shown
+beside it: a remaster, a compilation or best-of, a bonus or live version.
+
+1. All of the following must match after normalization:
    - artist (album artist, falling back to track artist)
-   - album title and edition
+   - album title and edition (§3.6, *Editions*; no edition is one of them), so a remaster sits
+     beside its original, not in place of it
    - track title
    - disc number and track number, when both files have them
    - duration, within 2 seconds. This keeps apart tracks that share a title but aren't the same
      recording, such as a bonus live version tagged onto the same album.
+2. If both files have a MusicBrainz recording ID, the IDs must also be equal. A recording ID only
+   tells copies apart, never joins them: a compilation reuses the album's recording IDs, so
+   *Tommy the Cat* on *They Can't All Be Zingers* has the same ID as on *Sailing the Seas of
+   Cheese*, and both are shown.
 3. Files missing artist, album or title are never treated as duplicates. sap doesn't guess from
    file names.
 
@@ -2747,7 +2752,7 @@ erDiagram
         int mtime
         int size
         text identity_key "nullable, indexed"
-        text recording_id "MusicBrainz, indexed"
+        text recording_id "MusicBrainz"
         int quality "sortable QualityScore"
         int preferred "1 = shown in Library"
         text title
@@ -2875,13 +2880,14 @@ erDiagram
   - **An edition's spelling follows its tracks** as the title does: copies join by normalized
     edition, so once no track carries the album's spelling, it takes their most common one.
 - **Duplicates:** every file is a row in `tracks`. Copies are grouped by §3.10's rules (identity
-  key, MusicBrainz recording, numbers and duration), and exactly one per group has
+  key, numbers, duration and MusicBrainz recording), and exactly one per group has
   `preferred = 1`; every copy in a group of two or more has the preferred copy's id in
   `copy_group`, which the alternates count uses. Library queries add `preferred = 1` (unless
   `library.duplicates = "all"`), so alternates cost nothing at browse time.
-- **Re-ranking** is built into `WriteConn`: each change records the identity keys and recordings
-  it touches (old and new, so a re-tagged file leaves its group), and `commit` re-ranks just those
-  groups, following shared keys and recordings until nothing new turns up. Scans, source removal
+- **Re-ranking** is built into `WriteConn`: each change records the identity keys it touches (old
+  and new, so a re-tagged file leaves its group) and the rows it writes (so a file that loses its
+  key is shown again), and `commit` re-ranks just those groups. Copies always share a key, so a
+  group never reaches past the rows with its key. Scans, source removal
   and merges all stay consistent without calling anything extra. Tag completeness (§3.10 step 5)
   counts artwork as absent for every copy, since embedded art isn't known while scanning.
 - **Artists:** `albums.artist_id` is the album artist, resolved with the fallbacks in §3.6

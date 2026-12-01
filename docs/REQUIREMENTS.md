@@ -217,7 +217,9 @@ file picker opens only from the Playlists and Sources modes.
 ### 5.4 Duplicates
 
 - The same track (same artist, album and title) may exist more than once, in different sources or
-  within one.
+  within one: a lower-quality encoding, or a second folder of the album in another format.
+- Only those are duplicates. A remaster, a compilation or best-of, or a bonus or live version
+  that shares a song is listed on its own.
 - The Library shows only the best copy, ranked by the quality of its file format (A21).
 - The other copies are kept as hidden alternates: if the best copy disappears, the next one steps
   in.

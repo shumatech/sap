@@ -18,11 +18,9 @@ const SEPARATOR: char = '\u{1F}';
 /// What decides whether two files are the same track.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TrackIdentity {
-    /// The normalized artist, album and title, then the edition when there is one, or `None` if
-    /// the artist, album or title is missing.
+    /// The normalized artist, album and title, then the edition when there is one (DESIGN.md
+    /// §3.6, *Editions*), or `None` if the artist, album or title is missing.
     pub key: Option<String>,
-    /// The normalized edition, empty for none (DESIGN.md §3.6, *Editions*).
-    pub edition: String,
     /// The MusicBrainz recording ID.
     pub recording: Option<String>,
     /// The disc number.
@@ -51,13 +49,12 @@ impl TrackIdentity {
             .collect::<Option<Vec<String>>>()
             .map(|mut parts| {
                 if !edition.is_empty() {
-                    parts.push(edition.clone());
+                    parts.push(edition);
                 }
                 parts.join(&SEPARATOR.to_string())
             });
         Self {
             key,
-            edition,
             recording: track
                 .musicbrainz
                 .recording
@@ -71,22 +68,19 @@ impl TrackIdentity {
         }
     }
 
-    /// Whether two files are the same track:
+    /// Whether two files are the same track: the same encoding of one album's track, in two
+    /// files.
     ///
-    /// 0. Files of different editions never are: a remaster sits beside its original.
-    /// 1. If both have a MusicBrainz recording ID, the IDs decide.
-    /// 2. Otherwise the normalized artist, album and title must match, the disc and track numbers
-    ///    must match where both files have them, and the lengths must be within
-    ///    [`DURATION_TOLERANCE`] where both are known.
-    /// 3. A file missing its artist, album or title is never a duplicate by tags.
+    /// 1. The normalized artist, album, title and edition must match, so a remaster, a
+    ///    compilation or a best-of sits beside the original instead of hiding it.
+    /// 2. The disc and track numbers must match where both files have them, and the lengths must
+    ///    be within [`DURATION_TOLERANCE`] where both are known.
+    /// 3. MusicBrainz recording IDs can only tell copies apart: when both files have one, they
+    ///    must be equal. Equal IDs alone don't make copies, since a compilation reuses the
+    ///    album's recordings.
+    /// 4. A file missing its artist, album or title is never a duplicate.
     #[must_use]
     pub fn same_track(&self, other: &Self) -> bool {
-        if self.edition != other.edition {
-            return false;
-        }
-        if let (Some(a), Some(b)) = (&self.recording, &other.recording) {
-            return a == b;
-        }
         let (Some(a), Some(b)) = (&self.key, &other.key) else {
             return false;
         };
@@ -95,7 +89,15 @@ impl TrackIdentity {
             .duration
             .zip(other.duration)
             .is_none_or(|(a, b)| a.abs_diff(b) <= DURATION_TOLERANCE);
-        a == b && agree(self.disc, other.disc) && agree(self.track, other.track) && close
+        let recordings_agree = match (&self.recording, &other.recording) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        };
+        a == b
+            && agree(self.disc, other.disc)
+            && agree(self.track, other.track)
+            && close
+            && recordings_agree
     }
 }
 
@@ -281,21 +283,37 @@ mod tests {
     }
 
     #[test]
-    fn musicbrainz_ids_decide_when_both_have_one() {
-        let mut a = identity("A", "B", "T");
-        let mut b = identity("Other", "Tags", "Entirely");
-        a.recording = Some("id-1".to_owned());
-        b.recording = Some("id-1".to_owned());
-        assert!(a.same_track(&b));
-        let mut c = a.clone();
-        c.recording = Some("id-2".to_owned());
-        assert!(!a.same_track(&c), "same tags, different recordings");
+    fn musicbrainz_ids_only_tell_copies_apart() {
+        let primus = |album: &str, title: &str, id: &str| {
+            let mut identity = identity("Primus", album, title);
+            identity.recording = Some(id.to_owned());
+            identity
+        };
+        let cheese = "Sailing the Seas of Cheese";
+        let original = primus(cheese, "Tommy the Cat", "r1");
+        assert!(original.same_track(&primus(cheese, "Tommy the Cat", "r1")));
+        assert!(
+            !original.same_track(&primus("They Can’t All Be Zingers", "Tommy the Cat", "r1")),
+            "a compilation reuses the album's recording"
+        );
+        assert!(
+            !original.same_track(&primus(cheese, "Tommy", "r1")),
+            "retitled"
+        );
+        assert!(
+            !original.same_track(&primus(cheese, "Tommy the Cat", "r2")),
+            "same tags, different recordings"
+        );
         // With only one ID, the tags decide.
-        c.recording = None;
-        assert!(a.same_track(&c));
+        let mut untagged = original.clone();
+        untagged.recording = None;
+        assert!(original.same_track(&untagged));
+
         let mut track = track("", "", "");
         track.musicbrainz.recording = Some(" ID-1 ".to_owned());
-        assert_eq!(TrackIdentity::of(&track).recording.as_deref(), Some("id-1"));
+        let keyless = TrackIdentity::of(&track);
+        assert_eq!(keyless.recording.as_deref(), Some("id-1"));
+        assert!(!keyless.same_track(&keyless.clone()), "no tags, no copies");
     }
 
     #[test]
@@ -304,11 +322,16 @@ mod tests {
             identity("A", "B", "T"),
             identity("X", "Y", "Z"),
             identity("a", "b", "t"),
+            identity("A", "B", "T"),
             identity("Other", "Tags", "Here"),
         ];
-        ids[2].recording = Some("r".to_owned());
+        ids[0].duration = Some(Duration::from_secs(300));
+        ids[2].duration = Some(Duration::from_secs(301));
+        ids[3].duration = Some(Duration::from_secs(303));
         ids[3].recording = Some("r".to_owned());
-        assert_eq!(group(&ids), vec![vec![0, 2, 3], vec![1]]);
+        ids[4].recording = Some("r".to_owned());
+        // 0 and 3 are 3 s apart, but each is close to 2; 4 shares only a recording with 3.
+        assert_eq!(group(&ids), vec![vec![0, 2, 3], vec![1], vec![4]]);
         assert_eq!(group(&[]), Vec::<Vec<usize>>::new());
     }
 }

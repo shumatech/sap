@@ -168,7 +168,6 @@ impl WriteConn<'_> {
         let directory = path.parent().map(columns::path_text).transpose()?;
         // A replaced row's old group loses a copy, and its new group gains one.
         self.touch_where("t.locator = ?1", columns::path_text(path)?)?;
-        self.touched.borrow_mut().add_identity(&identity);
         let track_id: i64 = self.tx.prepare_cached(&upsert_track_sql())?.query_row(
             params![
                 source.0,
@@ -213,6 +212,9 @@ impl WriteConn<'_> {
             ],
             |row| row.get(0),
         )?;
+        // The row itself too, in case it lost its key and so its group.
+        self.touched.borrow_mut().add_key(identity.key);
+        self.touched.borrow_mut().add_track(TrackId(track_id));
 
         self.tx
             .prepare_cached("DELETE FROM track_artists WHERE track_id = ?1")?
@@ -899,7 +901,7 @@ impl WriteConn<'_> {
     ///
     /// SQLite can't commit.
     pub fn commit(self) -> Result<(), DbError> {
-        dedup::rerank(&self.tx, self.touched.take())?;
+        dedup::rerank(&self.tx, &self.touched.take())?;
         Ok(self.tx.commit()?)
     }
 
@@ -907,12 +909,12 @@ impl WriteConn<'_> {
     /// bound to `value`) as touched.
     fn touch_where(&self, condition: &str, value: impl rusqlite::ToSql) -> Result<(), DbError> {
         let mut statement = self.tx.prepare_cached(&format!(
-            "SELECT DISTINCT t.identity_key, t.recording_id FROM tracks t WHERE {condition}"
+            "SELECT DISTINCT t.identity_key FROM tracks t WHERE {condition}"
         ))?;
         let mut rows = statement.query([value])?;
         let mut touched = self.touched.borrow_mut();
         while let Some(row) = rows.next()? {
-            touched.add(row.get(0)?, row.get(1)?);
+            touched.add_key(row.get(0)?);
         }
         Ok(())
     }

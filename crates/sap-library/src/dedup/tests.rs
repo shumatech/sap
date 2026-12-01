@@ -184,30 +184,35 @@ fn quality_beats_source_priority_and_priority_breaks_ties() {
 }
 
 #[test]
-fn recording_ids_decide_when_both_copies_have_one() {
+fn recording_ids_only_tell_copies_apart() {
     let mut library = LibraryFixture::new();
     let (music, nas) = two_sources(&mut library);
     let with = |id: &'static str| {
         move |track: &mut Track| track.musicbrainz.recording = Some(id.to_owned())
     };
-    // Retitled, but the same recording.
-    let a = library.add(
+    // The same recording on a compilation is not a copy.
+    let album = library.add(
         music,
         animals("/music/a/2.mp3", 2, mp3(320)).with(with("rec-dogs")),
     );
-    let b = library.add(
+    let compilation = library.add(
         nas,
-        animals("/nas/a/2.flac", 2, flac())
-            .title("Dogs (2018 Remix)")
+        animals("/nas/best/2.flac", 2, flac())
+            .album("Echoes")
             .with(with("rec-dogs")),
     );
-    assert_eq!(flags(&library, a), (false, Some(b.0)));
-    assert_eq!(shown(&library).len(), 1);
     assert_eq!(
-        shown(&library)[0],
-        "2 FLAC (1)",
-        "counted through the recording"
+        (flags(&library, album), flags(&library, compilation)),
+        ((true, None), (true, None))
     );
+
+    // Same tags and recording: copies.
+    let flac_copy = library.add(
+        nas,
+        animals("/nas/a/2.flac", 2, flac()).with(with("rec-dogs")),
+    );
+    assert_eq!(flags(&library, album), (false, Some(flac_copy.0)));
+    assert_eq!(flags(&library, compilation), (true, None));
 
     // Same tags, different recordings.
     let c = library.add(
@@ -240,6 +245,20 @@ fn a_retagged_copy_leaves_its_group() {
         (true, None),
         "its old group shrank to one"
     );
+}
+
+#[test]
+fn a_copy_that_loses_its_tags_is_shown() {
+    let mut library = LibraryFixture::new();
+    let (music, nas) = two_sources(&mut library);
+    let mp3_id = library.add(music, animals("/music/a/2.mp3", 2, mp3(320)));
+    let flac_id = library.add(nas, animals("/nas/a/2.flac", 2, flac()));
+    assert!(!flags(&library, mp3_id).0);
+    // The same file, re-read without its tags.
+    let again = library.add(music, track("/music/a/2.mp3").audio(mp3(320)));
+    assert_eq!(again, mp3_id);
+    assert_eq!(flags(&library, mp3_id), (true, None));
+    assert_eq!(flags(&library, flac_id), (true, None));
 }
 
 #[test]

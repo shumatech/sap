@@ -4,35 +4,35 @@
 //! Keeping exactly one copy of each track preferred (DESIGN.md §3.10). [`crate::WriteConn`]
 //! records which copies its changes touch and re-ranks just those groups when it commits.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, params};
 use sap_core::dedup::{Candidate, TrackIdentity, group, pick_preferred, tag_completeness};
-use sap_core::model::Track;
+use sap_core::model::{Track, TrackId};
 
 use crate::db::DbError;
 use crate::read::{TRACK_COLUMN_COUNT, TRACK_COLUMNS, track_from_row};
+use crate::write::id_list;
 
-/// The identity keys and MusicBrainz recordings of copies a change touched: their groups need
-/// re-ranking.
+/// The identity keys of copies a change touched, whose groups need re-ranking, and the tracks it
+/// wrote, which may have lost their key and with it their group.
 #[derive(Debug, Default)]
 pub(crate) struct Touched {
     keys: BTreeSet<String>,
-    recordings: BTreeSet<String>,
+    tracks: BTreeSet<TrackId>,
 }
 
 impl Touched {
-    pub(crate) fn add(&mut self, key: Option<String>, recording: Option<String>) {
+    pub(crate) fn add_key(&mut self, key: Option<String>) {
         self.keys.extend(key);
-        self.recordings.extend(recording);
     }
 
-    pub(crate) fn add_identity(&mut self, identity: &TrackIdentity) {
-        self.add(identity.key.clone(), identity.recording.clone());
+    pub(crate) fn add_track(&mut self, id: TrackId) {
+        self.tracks.insert(id);
     }
 
     fn is_empty(&self) -> bool {
-        self.keys.is_empty() && self.recordings.is_empty()
+        self.keys.is_empty() && self.tracks.is_empty()
     }
 }
 
@@ -45,47 +45,40 @@ struct Row {
     copy_group: Option<i64>,
 }
 
-/// Re-ranks every group of copies that `touched` reaches: all rows sharing a touched identity key
-/// or recording, and the rows sharing theirs, until nothing new turns up. Within each group the
-/// best copy (`core::dedup::pick_preferred`) is preferred and the rest are alternates; every copy
-/// in a group of two or more has the preferred copy's id as its `copy_group`.
-pub(crate) fn rerank(conn: &Connection, mut touched: Touched) -> Result<(), DbError> {
-    let mut rows: HashMap<i64, Row> = HashMap::new();
-    let mut queried = Touched::default();
-    while !touched.is_empty() {
-        let found = load(conn, &touched, &rows)?;
-        queried.keys.append(&mut touched.keys);
-        queried.recordings.append(&mut touched.recordings);
-        for row in &found {
-            if let Some(key) = &row.identity.key
-                && !queried.keys.contains(key)
-            {
-                touched.keys.insert(key.clone());
-            }
-            if let Some(recording) = &row.identity.recording
-                && !queried.recordings.contains(recording)
-            {
-                touched.recordings.insert(recording.clone());
-            }
-        }
-        for row in found {
-            if let Some(id) = row.track.id {
-                rows.insert(id.0, row);
-            }
+/// Re-ranks every group of copies that `touched` reaches. Copies always share an identity key
+/// (`core::dedup`), so the rows with a touched key are every copy there is to compare. Within
+/// each group the best copy (`core::dedup::pick_preferred`) is preferred and the rest are
+/// alternates; every copy in a group of two or more has the preferred copy's id as its
+/// `copy_group`. A track without a key is a copy of nothing.
+pub(crate) fn rerank(conn: &Connection, touched: &Touched) -> Result<(), DbError> {
+    if touched.is_empty() {
+        return Ok(());
+    }
+    let mut by_key: BTreeMap<String, Vec<Row>> = BTreeMap::new();
+    let mut singles: Vec<Row> = Vec::new();
+    for row in load(conn, touched)? {
+        match &row.identity.key {
+            Some(key) => by_key.entry(key.clone()).or_default().push(row),
+            None => singles.push(row),
         }
     }
 
-    let mut rows: Vec<Row> = rows.into_values().collect();
-    rows.sort_by_key(|row| row.track.id.map(|id| id.0));
     let mut update =
         conn.prepare_cached("UPDATE tracks SET preferred = ?2, copy_group = ?3 WHERE id = ?1")?;
-    for cluster in clusters(&rows) {
-        let identities: Vec<TrackIdentity> = cluster
-            .iter()
-            .map(|&index| rows[index].identity.clone())
-            .collect();
+    let mut set = |row: &Row, preferred: bool, copy_group: Option<i64>| -> Result<(), DbError> {
+        if row.preferred != preferred || row.copy_group != copy_group {
+            let id = row.track.id.map(|id| id.0);
+            update.execute(params![id, preferred, copy_group])?;
+        }
+        Ok(())
+    };
+    for row in &singles {
+        set(row, true, None)?;
+    }
+    for rows in by_key.values() {
+        let identities: Vec<TrackIdentity> = rows.iter().map(|row| row.identity.clone()).collect();
         for copies in group(&identities) {
-            let members: Vec<&Row> = copies.iter().map(|&i| &rows[cluster[i]]).collect();
+            let members: Vec<&Row> = copies.iter().map(|&i| &rows[i]).collect();
             let candidates: Vec<Candidate<'_>> = members
                 .iter()
                 .map(|row| Candidate {
@@ -100,37 +93,28 @@ pub(crate) fn rerank(conn: &Connection, mut touched: Touched) -> Result<(), DbEr
             let best_id = members[best].track.id.map(|id| id.0);
             let copy_group = (members.len() > 1).then_some(best_id).flatten();
             for (index, row) in members.iter().enumerate() {
-                let preferred = index == best;
-                if row.preferred != preferred || row.copy_group != copy_group {
-                    let id = row.track.id.map(|id| id.0);
-                    update.execute(params![id, preferred, copy_group])?;
-                }
+                set(row, index == best, copy_group)?;
             }
         }
     }
     Ok(())
 }
 
-/// The rows with any of `touched`'s keys or recordings that aren't in `known` yet.
-fn load(
-    conn: &Connection,
-    touched: &Touched,
-    known: &HashMap<i64, Row>,
-) -> Result<Vec<Row>, DbError> {
-    let list = |values: &BTreeSet<String>| json_strings(values.iter().map(String::as_str));
+/// The rows with any of `touched`'s keys, and its tracks, in id order.
+fn load(conn: &Connection, touched: &Touched) -> Result<Vec<Row>, DbError> {
+    let keys = json_strings(touched.keys.iter().map(String::as_str));
+    let tracks = id_list(&touched.tracks.iter().copied().collect::<Vec<_>>());
     let mut statement = conn.prepare_cached(&format!(
         "SELECT {TRACK_COLUMNS}, s.priority, t.preferred, t.copy_group FROM tracks t \
          JOIN sources s ON s.id = t.source_id \
          WHERE t.identity_key IN (SELECT value FROM json_each(?1)) \
-            OR t.recording_id IN (SELECT value FROM json_each(?2))"
+            OR t.id IN (SELECT value FROM json_each(?2)) \
+         ORDER BY t.id"
     ))?;
-    let mut result = statement.query(params![list(&touched.keys), list(&touched.recordings)])?;
+    let mut result = statement.query(params![keys, tracks])?;
     let mut rows = Vec::new();
     while let Some(row) = result.next()? {
         let track = track_from_row(row)?;
-        if track.id.is_some_and(|id| known.contains_key(&id.0)) {
-            continue;
-        }
         let priority: i64 = row.get(TRACK_COLUMN_COUNT)?;
         rows.push(Row {
             identity: TrackIdentity::of(&track),
@@ -141,46 +125,6 @@ fn load(
         });
     }
     Ok(rows)
-}
-
-/// Rows connected by a shared identity key or recording, as lists of indices: only rows in one
-/// cluster can be copies of each other, so grouping (which compares every pair) runs per cluster.
-fn clusters(rows: &[Row]) -> Vec<Vec<usize>> {
-    fn root(parent: &mut [usize], mut index: usize) -> usize {
-        while parent[index] != index {
-            parent[index] = parent[parent[index]];
-            index = parent[index];
-        }
-        index
-    }
-    let mut parent: Vec<usize> = (0..rows.len()).collect();
-    // The first row with each key, and with each recording.
-    let mut by_key: HashMap<&str, usize> = HashMap::new();
-    let mut by_recording: HashMap<&str, usize> = HashMap::new();
-    for (index, row) in rows.iter().enumerate() {
-        let firsts = [
-            row.identity
-                .key
-                .as_deref()
-                .map(|key| *by_key.entry(key).or_insert(index)),
-            row.identity
-                .recording
-                .as_deref()
-                .map(|recording| *by_recording.entry(recording).or_insert(index)),
-        ];
-        for first in firsts.into_iter().flatten() {
-            let (a, b) = (root(&mut parent, first), root(&mut parent, index));
-            parent[a.max(b)] = a.min(b);
-        }
-    }
-    let mut clusters: HashMap<usize, Vec<usize>> = HashMap::new();
-    for index in 0..rows.len() {
-        let root = root(&mut parent, index);
-        clusters.entry(root).or_default().push(index);
-    }
-    let mut clusters: Vec<Vec<usize>> = clusters.into_values().collect();
-    clusters.sort();
-    clusters
 }
 
 /// A JSON array of strings, for `json_each`. Identity keys hold a control character as a
