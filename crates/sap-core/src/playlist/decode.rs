@@ -17,6 +17,53 @@ const CP1252_HIGH: [char; 32] = [
     '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
 ];
 
+/// A file's lines, each with its line end: `\r\n`, `\n`, or a lone `\r` (classic Mac OS, as
+/// old iTunes exports have). The last line may have none.
+pub(crate) fn line_pieces(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    for (at, &byte) in bytes.iter().enumerate() {
+        let ends = match byte {
+            b'\n' => true,
+            b'\r' => bytes.get(at + 1) != Some(&b'\n'),
+            _ => false,
+        };
+        if ends {
+            pieces.push(&bytes[start..=at]);
+            start = at + 1;
+        }
+    }
+    if start < bytes.len() {
+        pieces.push(&bytes[start..]);
+    }
+    pieces
+}
+
+/// The line end a piece from [`line_pieces`] finishes with, or nothing for a last line without
+/// one.
+pub(crate) fn line_end(piece: &[u8]) -> &'static [u8] {
+    if piece.ends_with(b"\r\n") {
+        b"\r\n"
+    } else if piece.ends_with(b"\n") {
+        b"\n"
+    } else if piece.ends_with(b"\r") {
+        b"\r"
+    } else {
+        b""
+    }
+}
+
+/// A text's lines without their line ends, split as [`line_pieces`] splits them.
+pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut start = 0;
+    line_pieces(text.as_bytes()).into_iter().map(move |piece| {
+        // Line ends are ASCII, so these are character boundaries.
+        let line = &text[start..start + piece.len() - line_end(piece).len()];
+        start += piece.len();
+        line
+    })
+}
+
 /// Decodes a playlist file: UTF-8 (with or without a byte-order mark), or Windows-1252 when the
 /// bytes aren't valid UTF-8. Legacy `.m3u` files were usually written in the Windows code page.
 pub(crate) fn text(bytes: &[u8]) -> String {

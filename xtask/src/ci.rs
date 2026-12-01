@@ -8,7 +8,7 @@ use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::headers;
+use crate::{fuzz, headers};
 
 /// An external command run as one step of the gate.
 struct Step {
@@ -100,8 +100,9 @@ const BUS_TESTS: Step = Step {
 
 /// Runs every check in order and stops at the first failure.
 ///
-/// When the sample library exists, the tests step also runs the ignored tests that need it, and
-/// when `dbus-run-session` is installed, the bus tests run on a bus of their own.
+/// When the sample library exists, the tests step also runs the ignored tests that need it, when
+/// `dbus-run-session` is installed, the bus tests run on a bus of their own, and when the nightly
+/// toolchain and cargo-fuzz are installed, each fuzz target runs briefly.
 pub(crate) fn run(root: &Path) -> Result<()> {
     run_step(root, &FORMAT, &[])?;
     run_step(root, &CLIPPY, &[])?;
@@ -115,6 +116,12 @@ pub(crate) fn run(root: &Path) -> Result<()> {
         run_step(root, &BUS_TESTS, &[])?;
     } else {
         println!("\n(No dbus-run-session, so the bus tests don't run.)");
+    }
+    if fuzz::available() {
+        let targets: Vec<_> = fuzz::TARGETS.iter().collect();
+        fuzz::run(root, &targets, fuzz::GATE_SECONDS)?;
+    } else {
+        println!("\n(No nightly toolchain or cargo-fuzz, so the fuzz targets don't run.)");
     }
     run_step(root, &DOC_TESTS, &[])?;
     banner("headers");
@@ -183,6 +190,6 @@ fn run_step(root: &Path, step: &Step, extra: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn banner(name: &str) {
+pub(crate) fn banner(name: &str) {
     println!("\n==> {name}");
 }

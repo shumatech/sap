@@ -74,6 +74,17 @@ fn extinf_applies_only_to_the_next_entry() {
 }
 
 #[test]
+fn a_length_too_long_for_a_duration_is_no_length() {
+    let playlist = read(
+        b"#EXTINF:17777777777777777777777777777,Long\na.flac\n#EXTINF:inf,Endless\nb.flac\n",
+        &dir(),
+    );
+    assert_eq!(playlist.entries[0].title.as_deref(), Some("Long"));
+    assert_eq!(playlist.entries[0].duration, None);
+    assert_eq!(playlist.entries[1].duration, None);
+}
+
+#[test]
 fn crlf_bom_and_windows_paths() {
     let playlist = read(
         b"\xEF\xBB\xBF#EXTM3U\r\n..\\Rush\\01.flac\r\nC:\\Music\\02.flac\r\n",
@@ -83,6 +94,57 @@ fn crlf_bom_and_windows_paths() {
         paths(&playlist),
         [path("/music/Rush/01.flac"), path("C:/Music/02.flac")]
     );
+}
+
+#[test]
+fn classic_mac_line_ends() {
+    let playlist = read(
+        b"#EXTM3U\r#EXTINF:281,Rush - Tom Sawyer\rTom Sawyer.flac\r/abs/YYZ.flac",
+        &dir(),
+    );
+    assert_eq!(
+        paths(&playlist),
+        [
+            path("/music/Playlists/Tom Sawyer.flac"),
+            path("/abs/YYZ.flac")
+        ]
+    );
+    assert_eq!(
+        playlist.entries[0].title.as_deref(),
+        Some("Rush - Tom Sawyer")
+    );
+}
+
+#[test]
+fn a_lone_cr_ends_a_line_in_a_file_of_lf_lines() {
+    let playlist = read(b"#EXTINF:1,One\rone.flac\ntwo.flac\r\n", &dir());
+    assert_eq!(playlist.entries[0].title.as_deref(), Some("One"));
+    assert_eq!(
+        paths(&playlist),
+        [
+            path("/music/Playlists/one.flac"),
+            path("/music/Playlists/two.flac")
+        ]
+    );
+}
+
+#[test]
+fn line_pieces_keep_each_line_end() {
+    let pieces = decode::line_pieces(b"a\r\nb\nc\rd\r\re");
+    assert_eq!(pieces, [&b"a\r\n"[..], b"b\n", b"c\r", b"d\r", b"\r", b"e"]);
+    let ends: Vec<_> = pieces.iter().map(|piece| decode::line_end(piece)).collect();
+    assert_eq!(ends, [&b"\r\n"[..], b"\n", b"\r", b"\r", b"\r", b""]);
+    assert_eq!(decode::line_pieces(b""), Vec::<&[u8]>::new());
+}
+
+#[test]
+fn windows_drive_paths_are_written_as_they_were_read() {
+    let playlist = read(b"C:\\Music\\02.flac\ne:/\n", &dir());
+    for style in [PathStyle::Relative, PathStyle::Absolute] {
+        let text = write(&playlist, &dir(), style);
+        assert_eq!(text, "#EXTM3U\nC:/Music/02.flac\ne:/\n");
+        assert_eq!(read(text.as_bytes(), &dir()), playlist);
+    }
 }
 
 #[test]
@@ -299,6 +361,14 @@ fn filter_lines_read_crlf_and_drop_a_bom() {
 }
 
 #[test]
+fn filter_lines_read_cr_line_ends() {
+    assert_eq!(
+        filters(&read_filters(b"genre=rock\r# note\ryear>1970\r")),
+        [(1, "genre=rock"), (3, "year>1970")]
+    );
+}
+
+#[test]
 fn a_filter_line_that_isnt_utf8_is_read_as_windows_1252() {
     assert_eq!(
         filters(&read_filters(b"artist=Bj\xF6rk\n")),
@@ -336,6 +406,8 @@ fn an_appended_filter_ends_its_line_as_the_file_does() {
         append_filter(b"a=1\r\nb=2", "c=3"),
         b"a=1\r\nb=2\r\nc=3\r\n"
     );
+    assert_eq!(append_filter(b"a=1\rb=2", "c=3"), b"a=1\rb=2\rc=3\r");
+    assert_eq!(append_filter(b"a=1\r", "b=2"), b"a=1\rb=2\r");
     assert_eq!(append_filter(b"", "a=1"), b"a=1\n");
     assert_eq!(
         append_filter(b"\xEF\xBB\xBFa=1\n", "b=2"),
@@ -433,6 +505,14 @@ fn a_filter_line_that_isnt_what_it_was_is_not_replaced() {
 }
 
 #[test]
+fn replacing_a_filter_line_in_a_file_of_cr_lines() {
+    assert_eq!(
+        replace_filter_line(b"a=1\rb=2\rc=3", 2, "b=2", "d=4").unwrap(),
+        b"a=1\rd=4\rc=3"
+    );
+}
+
+#[test]
 fn replacing_a_line_of_a_file_that_isnt_utf8_writes_it_as_utf8() {
     let replaced = replace_filter_line(
         b"artist=Bj\xF6rk\ngenre=pop\n",
@@ -486,6 +566,16 @@ fn an_entry_that_moved_is_not_removed() {
         remove_entry(text, 2, &playlist.entries[1], &dir()),
         None,
         "past the end"
+    );
+}
+
+#[test]
+fn removing_an_entry_from_a_file_of_cr_lines() {
+    let text = b"#EXTM3U\r#EXTINF:1,One\rone.flac\rtwo.flac\r";
+    let playlist = read(text, &dir());
+    assert_eq!(
+        remove_entry(text, 0, &playlist.entries[0], &dir()).unwrap(),
+        b"#EXTM3U\rtwo.flac\r"
     );
 }
 

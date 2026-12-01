@@ -41,6 +41,8 @@ allow = [
 confidence-threshold = 0.93
 # The allow list anticipates the dependencies in DESIGN.md §5, so unused entries are expected.
 unused-allowed-license = "allow"
+# libFuzzer's own license (BSD-style), for the fuzz targets only. They're never shipped.
+exceptions = [{ allow = ["NCSA"], crate = "libfuzzer-sys" }]
 
 [bans]
 multiple-versions = "warn"

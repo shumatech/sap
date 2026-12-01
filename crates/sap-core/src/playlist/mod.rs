@@ -3,8 +3,8 @@
 
 //! The playlist codecs: M3U (C8, DESIGN.md §4.4), and filter playlists (§3.8, [`read_filters`]).
 //!
-//! Reads `.m3u` and `.m3u8`: `#EXTINF` lines, comments, CRLF line endings, a byte-order mark,
-//! legacy Windows-1252 text, `\` separators, and relative, absolute and `file://` entries.
+//! Reads `.m3u` and `.m3u8`: `#EXTINF` lines, comments, CRLF and CR line endings, a byte-order
+//! mark, legacy Windows-1252 text, `\` separators, and relative, absolute and `file://` entries.
 //! Writes extended M3U as UTF-8, with paths relative to the playlist when possible. Pure: nothing
 //! here touches the file system.
 
@@ -82,7 +82,7 @@ pub fn read(bytes: &[u8], dir: &Path) -> M3u {
     let text = decode::text(bytes);
     let mut entries = Vec::new();
     let mut info: Option<(Option<Duration>, Option<String>)> = None;
-    for line in text.lines() {
+    for line in decode::lines(&text) {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -111,9 +111,8 @@ fn parse_extinf(extinf: &str) -> (Option<Duration>, Option<String>) {
         .split_whitespace()
         .next()
         .and_then(|number| number.parse::<f64>().ok());
-    let duration = seconds
-        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
-        .map(|seconds| Duration::from_secs_f64(seconds.trunc()));
+    // Negative, not a number, or too long for a `Duration`: no length.
+    let duration = seconds.and_then(|seconds| Duration::try_from_secs_f64(seconds.trunc()).ok());
     let title = title.trim();
     (duration, (!title.is_empty()).then(|| title.to_owned()))
 }
@@ -225,7 +224,9 @@ fn path_line(path: &Path, dir: &Path, style: PathStyle) -> String {
         && !text
             .get(..5)
             .is_some_and(|head| head.eq_ignore_ascii_case("file:"))
-        && (written.is_absolute() || !is_drive_path(&text));
+        // A drive path reads back as itself, so it's written as itself, but a relative path
+        // that only looks like one would lose its directory.
+        && (written.is_absolute() || !is_drive_path(&text) || written == path);
     if !reads_back {
         return decode::file_uri(path);
     }

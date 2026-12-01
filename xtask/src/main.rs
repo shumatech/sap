@@ -5,12 +5,15 @@
 
 mod ci;
 mod fixtures;
+mod fuzz;
 mod headers;
 mod sample;
 mod tools;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use anyhow::Context as _;
 
 const USAGE: &str = "\
 Usage: cargo xtask <COMMAND>
@@ -20,6 +23,9 @@ Commands:
   check-headers   Check that every file starts with the copyright and license header
   coverage        Print a test coverage summary (informational)
   fixtures        Regenerate the committed test fixtures in tests/fixtures (needs ffmpeg)
+  fuzz [TARGET] [--time SECONDS]
+                  Fuzz one target, or each in turn, for 300 s each by default (needs nightly
+                  and cargo-fuzz); the targets: filter, m3u, tags
   sample-library  Build the local sample library in testdata/ from ~/Music (read-only)
   test --sample   Run the tests that need the sample library
   test --bus      Run the tests that need a session bus, on a private one (dbus-run-session)
@@ -38,6 +44,7 @@ fn main() -> ExitCode {
         ["check-headers"] => headers::run(&root),
         ["coverage"] => ci::coverage(&root),
         ["fixtures"] => fixtures::run(&root),
+        ["fuzz", rest @ ..] => fuzz_command(&root, rest),
         ["sample-library"] => sample::run(&root),
         ["test", "--sample"] => ci::sample_tests(&root),
         ["test", "--bus"] => ci::bus_tests(&root),
@@ -57,6 +64,29 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `cargo xtask fuzz [TARGET] [--time SECONDS]`.
+fn fuzz_command(root: &Path, args: &[&str]) -> anyhow::Result<()> {
+    let mut seconds = fuzz::DEFAULT_SECONDS;
+    let mut targets = Vec::new();
+    let mut args = args.iter();
+    while let Some(&arg) = args.next() {
+        if arg == "--time" {
+            let value = args.next().context("--time needs a number of seconds")?;
+            seconds = value
+                .parse()
+                .ok()
+                .filter(|&seconds| seconds > 0)
+                .with_context(|| format!("--time {value}: expected a number of seconds"))?;
+        } else {
+            targets.push(fuzz::target(arg)?);
+        }
+    }
+    if targets.is_empty() {
+        targets = fuzz::TARGETS.iter().collect();
+    }
+    fuzz::run(root, &targets, seconds)
 }
 
 /// The workspace root, which is the parent of this crate's directory.

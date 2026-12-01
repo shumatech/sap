@@ -89,7 +89,7 @@ pub(crate) fn rule_for(path: &Path) -> Option<Rule> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     match extension.as_str() {
         "rs" => Some(Rule::Require(CommentStyle::Line("//"))),
-        "toml" | "yml" | "yaml" | "sh" => Some(HASH),
+        "toml" | "yml" | "yaml" | "sh" | "dict" => Some(HASH),
         "sql" => Some(Rule::Require(CommentStyle::Line("--"))),
         "md" => Some(Rule::Require(CommentStyle::Block {
             open: "<!--",

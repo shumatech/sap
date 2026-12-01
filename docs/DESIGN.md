@@ -1372,7 +1372,7 @@ album="dark side" -t=live
 ```
 
 - **The file.** Each line is a filter as it's typed in the filter bar. Blank lines and lines
-  starting with `#` are skipped, CRLF line ends are read, and a BOM is dropped. sap writes a new
+  starting with `#` are skipped, CRLF and CR line ends are read, and a BOM is dropped. sap writes a new
   file with the comment above and LF line ends, whole, through a temporary file and a rename, as
   it does an M3U. Appending keeps the file's text, comments and all. The file *is* the playlist:
   the library's row only points at it, so a filter playlist can be written or changed by hand and
@@ -2460,7 +2460,7 @@ The major types per crate are below. Names are indicative.
 | `model` | `TrackId`, `AlbumId`, `ArtistId`, `SourceId`; `Track`; `Locator` (where a track lives: a file path now, a URI later); `AudioProperties`; `ArtistRow`, `AlbumRow`, `TrackRow`, `SourceRow`; `ArtKey` (an album, an artist, a file's cover from its folder or embedded, `Embedded(Locator)` a file's embedded picture only, a built-in image); `FileInfo` (File info, §3.6c: the container and MP4 brand, `AudioProperties`, duration, size, modified time, the tag formats, the encoder, the `PictureInfo`s (type, MIME, pixel size, bytes), the known fields, ReplayGain, MusicBrainz IDs, and the other items as key and value or binary size) | `Track` is the full metadata record. The `*Row` types are the list projections with counts. `AudioProperties` renders the short and long format strings. `FileInfo` is what a file holds, not what the library keeps. |
 | `queue` | `PlayQueue`, `QueueEntry` (unique `EntryId` + `Arc<Track>` + availability), `Selection`, `QueueOp`, `SortSpec`, `RepeatMode`, `UndoStack` | Every edit is a `QueueOp` applied by `PlayQueue::apply`, which records undo snapshots and keeps the current entry's identity stable across moves and sorts. Answers "what is next/previous given repeat mode?" |
 | `filter` | `Lexer`, `Parser`, `Query` (AST of `Term`s), `Field`, `Op`, `Value`, `ParseError { span, message, suggestion }` | Pure parsing. Producing SQL happens in `sap-library`. Matching in memory (for queue quick-filters in the future) can also run on the AST. |
-| `playlist` | `M3u`, `M3uEntry`, `PathStyle`; `read`, `write`, `remove_entry`; `FilterList`, `FilterLine`; `read_filters`, `write_filters`, `remove_filter_line` | Extended M3U codec. Handles `#EXTINF`, comments, CRLF, relative/absolute/`file://` paths, BOM. The `.flt` codec (§3.8): each filter line's text with its line number, blank and `#` lines skipped, and the file's text kept so an append leaves it as it was. Parsing a line is `filter`'s job. Deleting a line (§3.8) works on the file's bytes: `remove_entry` cuts an entry's path line and its `#EXTINF`, `remove_filter_line` a filter's line, each only when it's still the entry it was, and leaves every other byte as it was. |
+| `playlist` | `M3u`, `M3uEntry`, `PathStyle`; `read`, `write`, `remove_entry`; `FilterList`, `FilterLine`; `read_filters`, `write_filters`, `remove_filter_line` | Extended M3U codec. Handles `#EXTINF`, comments, CRLF and CR line ends, relative/absolute/`file://` paths, BOM. The `.flt` codec (§3.8): each filter line's text with its line number, blank and `#` lines skipped, and the file's text kept so an append leaves it as it was. Parsing a line is `filter`'s job. Deleting a line (§3.8) works on the file's bytes: `remove_entry` cuts an entry's path line and its `#EXTINF`, `remove_filter_line` a filter's line, each only when it's still the entry it was, and leaves every other byte as it was. |
 | `dedup` | `TrackIdentity` (normalized identity key), `QualityScore` (ordered ranking from `AudioProperties`), `CODEC_FACTORS`, `pick_preferred` | Pure implementation of §3.10, so the ranking rules are unit-tested without a DB. |
 | `text` | `ellipsize_end`, `ellipsize_middle`, `fmt_duration`, `fmt_count`, `fmt_relative_time`, `natural_cmp` | Grapheme- and width-aware (CJK, combining marks). |
 | `ports` | `LibraryRead` (sources, artists in the album- or track-artist `ArtistView`, albums and totals for an `ArtistScope`, track rows and full tracks for a `TrackSet`, all under `Browse` options that the filter joins in step 17; `locate(TrackId)` → `Located` (album artist, album, credited artists) for revealing a track; `file_state(&Locator)` → the size and mtime the last scan recorded, `None` outside the library, for File info's *Changed since the last scan*; `filter_history()`, newest first), `PlaylistRead` (`list()` → `PlaylistInfo` rows: `PlaylistId`, `PlaylistKind` (`M3u` or `Filter`), name, file, whether it's outside the playlist directory, tracks, missing, filters, length, modified, problem; `entries(id)` → the preview: `PlaylistEntry`s, or a filter playlist's `FilterEntry`s (text, line number, the tracks it adds, or why it doesn't parse); `tracks(id)` → the `Track` to queue for each entry, `None` for a stream, so an entry's index finds its track, or for a filter playlist the tracks with where each line's first is and the lines skipped; `file_named(name)` → the file in the playlist directory a new playlist by that name would be saved over, listed or not), `SourceProvider` and `StreamOpener` (§4.10), `Inspector` (`inspect(&Locator)` → `FileInfo` or why not, for File info, §3.6c), `ArtProvider` (bytes/image for an `ArtKey`; `file(key)`, the artwork as an image file, for what shows a file, none by default), `Clock` | Implemented in `sap-library` and `sap`. Faked in tests. |
@@ -3404,7 +3404,7 @@ Versions are current as of this writing and will be pinned in `Cargo.lock`.
 | `cargo-nextest` | Faster, isolated test runner | `cargo test` |
 | `cargo-llvm-cov` | Coverage | `tarpaulin` |
 | `cargo-deny` | License, advisory, duplicate-dependency policy | `cargo-audit` (advisories only) |
-| `cargo-fuzz` | Fuzzing the filter parser, M3U reader, session loader | `afl.rs` |
+| `cargo-fuzz` | Fuzzing the filter parser, M3U reader and tag reader (`fuzz/`, nightly) | `afl.rs` |
 | `typos-cli` | Spell-check code and docs | — |
 
 ---
@@ -3424,7 +3424,8 @@ sap/
 │   ├── sap-library/
 │   ├── sap-audio/
 │   └── sap-ui/             # assets/themes: the built-in themes (include_str!)
-├── xtask/                  # cargo xtask: fixtures, dist, completions/man pages
+├── fuzz/                   # cargo-fuzz targets (a workspace member, built on nightly)
+├── xtask/                  # cargo xtask: fixtures, fuzz, dist, completions/man pages
 └── tests/fixtures/         # tiny tagged audio files, playlists, art images
 ```
 
@@ -3435,6 +3436,8 @@ sap/
   `sap-audio` (and preferably none).
 - **`cargo xtask`** for project tasks, so contributors need nothing beyond cargo:
   - `xtask fixtures`: regenerates test audio (needs ffmpeg). The output is committed.
+  - `xtask fuzz [target] [--time seconds]`: runs the fuzz targets (needs nightly and
+    cargo-fuzz), 300 s each by default. The gate runs each for 10 s when nightly is installed.
   - `xtask dist`: release build, completions, man page, tarball.
   - `xtask ci`: runs the same checks as CI, locally.
 
@@ -3498,7 +3501,7 @@ The layers below run from fastest and most numerous to slowest and fewest.
   - Queue operations: append, prepend, insert-next, move-block, remove, sort with each key, undo.
   - Next/previous resolution under each repeat mode.
   - Filter lexing, parsing, error spans and suggestions.
-  - M3U read/write: relative/absolute/`file://`, CRLF, BOM, non-UTF-8 `.m3u`.
+  - M3U read/write: relative/absolute/`file://`, CRLF and CR line ends, BOM, non-UTF-8 `.m3u`.
   - Ellipsis and width math with CJK and emoji.
   - Duplicate resolution: identity normalization (quotes, case, whitespace, NFKC), the
     MusicBrainz-ID override, the duration guard, and every row of the quality-ranking and

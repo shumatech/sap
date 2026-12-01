@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# What cargo-fuzz writes: the corpus each run grows, the inputs that failed, and coverage data.
+/corpus/
+/artifacts/
+/coverage/

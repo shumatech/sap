@@ -1,0 +1,62 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# libFuzzer dictionary for the filter target: the filter language's pieces (DESIGN.md §3.6), so
+# mutations reach past the lexer.
+
+# Fields and their aliases.
+"artist"
+"a"
+"albumartist"
+"aa"
+"album"
+"al"
+"title"
+"t"
+"genre"
+"g"
+"edition"
+"ed"
+"year"
+"y"
+"track"
+"n"
+"disc"
+"format"
+"f"
+"duration"
+"d"
+"bitrate"
+"br"
+"path"
+"p"
+"source"
+"s"
+
+# Operators, alternatives, ranges, negation and quoting.
+"="
+"=="
+"!="
+"<"
+"<="
+">"
+">="
+"|"
+".."
+"-"
+"\""
+"\\"
+" "
+
+# Values: numbers, durations and text.
+"1970"
+"1970..1979"
+"10:00"
+"1:02:03"
+"320"
+"flac"
+"rock|metal"
+"\"dark side\""
+# Non-ASCII is written as escaped UTF-8 bytes: "Björk" and "東京".
+"Bj\xC3\xB6rk"
+"\xE6\x9D\xB1\xE4\xBA\xAC"

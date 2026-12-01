@@ -3,7 +3,7 @@
 
 //! The filter playlist codec (`.flt`, DESIGN.md §3.8): Library filters, one a line.
 //!
-//! Blank lines and lines starting with `#` are skipped, CRLF line ends are read, and a
+//! Blank lines and lines starting with `#` are skipped, CRLF and CR line ends are read, and a
 //! byte-order mark is dropped. A file that isn't UTF-8 is read as Windows-1252, as a legacy
 //! `.m3u` is. Parsing a line is `crate::filter`'s job, so a line that doesn't parse is still
 //! read.
@@ -33,8 +33,7 @@ pub struct FilterList {
 #[must_use]
 pub fn read_filters(bytes: &[u8]) -> FilterList {
     let text = decode::text(bytes);
-    let lines = text
-        .lines()
+    let lines = decode::lines(&text)
         .enumerate()
         .filter_map(|(index, line)| {
             let text = line.trim();
@@ -61,16 +60,21 @@ pub fn write_filters<'a>(filters: impl IntoIterator<Item = &'a str>) -> String {
 
 /// A filter playlist file's contents with `filter` added as its last line. The file's text is
 /// kept as it was, comments and all, and the new line ends as the file's lines do (CRLF if it
-/// has any, else LF). A file that isn't UTF-8 is written back as UTF-8, its text unchanged.
+/// has any, CR if it has only those, else LF). A file that isn't UTF-8 is written back as UTF-8, its text unchanged.
 #[must_use]
 pub fn append_filter(bytes: &[u8], filter: &str) -> Vec<u8> {
     let mut out = match std::str::from_utf8(bytes) {
         Ok(_) => bytes.to_vec(),
         Err(_) => decode::text(bytes).into_bytes(),
     };
-    let crlf = out.windows(2).any(|pair| pair == b"\r\n");
-    let end: &[u8] = if crlf { b"\r\n" } else { b"\n" };
-    if !out.is_empty() && !out.ends_with(b"\n") {
+    let end: &[u8] = if out.windows(2).any(|pair| pair == b"\r\n") {
+        b"\r\n"
+    } else if !out.contains(&b'\n') && out.contains(&b'\r') {
+        b"\r"
+    } else {
+        b"\n"
+    };
+    if !out.is_empty() && decode::line_end(&out).is_empty() {
         out.extend_from_slice(end);
     }
     out.extend_from_slice(one_line(filter).trim().as_bytes());
@@ -94,18 +98,12 @@ pub fn replace_filter_line(bytes: &[u8], line: usize, was: &str, filter: &str) -
     };
     let mut out = Vec::with_capacity(bytes.len() + filter.len());
     let mut found = false;
-    for (index, piece) in bytes.split_inclusive(|&byte| byte == b'\n').enumerate() {
+    for (index, piece) in decode::line_pieces(bytes).into_iter().enumerate() {
         if index + 1 != line {
             out.extend_from_slice(piece);
             continue;
         }
-        let end: &[u8] = if piece.ends_with(b"\r\n") {
-            b"\r\n"
-        } else if piece.ends_with(b"\n") {
-            b"\n"
-        } else {
-            b""
-        };
+        let end = decode::line_end(piece);
         let text = decode::text(&piece[..piece.len() - end.len()]);
         let text = text.trim();
         if text != was.trim() || text.is_empty() || text.starts_with('#') {

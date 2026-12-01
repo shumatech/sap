@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# Fuzz targets for cargo-fuzz (DESIGN.md §7.7, IMPLEMENTATION.md step 46a). Run them with
+# `cargo xtask fuzz`, which builds with the nightly toolchain and readable crash backtraces.
+#
+# A member of the main workspace, so the targets build against the same patched dependencies
+# (lofty) as sap, and clippy checks them in the gate on the stable toolchain.
+
+[package]
+name = "sap-fuzz"
+description = "Fuzz targets for sap's parsers: the filter language, M3U playlists and audio tags"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys.workspace = true
+sap-core.workspace = true
+sap-library.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# memfd_create, so the tags target's file lives in memory and goes away with the process.
+rustix = { workspace = true, features = ["fs"] }
+
+[[bin]]
+name = "filter"
+path = "fuzz_targets/filter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "m3u"
+path = "fuzz_targets/m3u.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tags"
+path = "fuzz_targets/tags.rs"
+test = false
+doc = false
+bench = false
+
+[lints]
+workspace = true

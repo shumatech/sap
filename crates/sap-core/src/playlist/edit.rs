@@ -19,7 +19,7 @@ impl<'a> Lines<'a> {
     fn new(bytes: &'a [u8]) -> Self {
         let body = bytes.strip_prefix(decode::BOM).unwrap_or(bytes);
         Self {
-            pieces: bytes.split_inclusive(|&byte| byte == b'\n').collect(),
+            pieces: decode::line_pieces(bytes),
             utf8: std::str::from_utf8(body).is_ok(),
         }
     }
@@ -31,8 +31,7 @@ impl<'a> Lines<'a> {
         if index == 0 {
             piece = piece.strip_prefix(decode::BOM).unwrap_or(piece);
         }
-        let piece = piece.strip_suffix(b"\n").unwrap_or(piece);
-        let piece = piece.strip_suffix(b"\r").unwrap_or(piece);
+        let piece = &piece[..piece.len() - decode::line_end(piece).len()];
         let text = if self.utf8 {
             String::from_utf8_lossy(piece).into_owned()
         } else {

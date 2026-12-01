@@ -3665,9 +3665,34 @@ all six become `0001`.
 
 #### Step 46a — Fuzz targets
 
-- **Fuzz targets** with `cargo-fuzz`: the filter parser, the M3U reader, and the tag reader on
-  arbitrary bytes.
-- **Tests:** each fuzz target runs briefly in the gate when nightly is available.
+- **Fuzz targets** with `cargo-fuzz`, in `fuzz/`:
+  - `filter`: `parse` on any UTF-8. Its spans must slice the input, and a query that parses
+    prints to text that parses back to the same query. A dictionary (`fuzz/filter.dict`) holds
+    the language's fields, operators and values.
+  - `m3u`: `read` on any bytes. What it reads must survive `write` and `read` in both path
+    styles. Seeded from `tests/fixtures/playlists`.
+  - `tags`: `TagReader::read`, `inspect` and `read_cover` on any bytes, through one reused file
+    (a memfd on Linux). Seeded from the audio and image fixtures.
+- **Workspace member, not its own workspace:** the targets build against the patched lofty, and
+  clippy checks them on stable in the gate. `cargo xtask fuzz` turns off the release profile's
+  LTO and symbol stripping for fuzz builds. `deny.toml` allows libFuzzer's NCSA license for
+  `libfuzzer-sys` only, which is never shipped.
+- **`cargo xtask fuzz [target] [--time seconds]`:** 300 s a target by default. The gate runs each
+  target for 10 s when nightly and cargo-fuzz are installed, and says so when they aren't. The
+  corpus grows in `fuzz/corpus/`, which isn't committed, as `fuzz/artifacts/` isn't.
+- **Found and fixed:**
+  - An `#EXTINF` length too long for a `Duration` panicked (`from_secs_f64`). It's now no
+    length.
+  - A Windows drive path read from a playlist (`E:\Music\a.flac`) was written back as a broken
+    `file://e%3A/…` URI. It's now written as it was read.
+  - A lone CR didn't end a line, so a classic Mac playlist (old iTunes exports) read as one
+    line. CR now ends a line in M3U and filter playlists, and in deleting, replacing and
+    appending lines (one splitter, `decode::line_pieces`). An append to a CR file ends its line
+    with CR.
+- **Tests:**
+  - Each fuzz target runs briefly in the gate when nightly is available.
+  - xtask's target list matches `fuzz/Cargo.toml`, and the seeds and dictionary exist.
+  - Each finding has a unit test.
 - **Commit:** `Add fuzz targets`
 
 #### Step 46b — Performance workloads and profiling
@@ -3896,7 +3921,7 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 60 | The inline player's theme | ☑ |
 | 61 | No ASCII artwork | ☑ |
 | 62 | One migration per release | ☑ |
-| 46a | Fuzz targets | ☐ |
+| 46a | Fuzz targets | ☑ |
 | 46b | Performance workloads and profiling | ☐ |
 | 46c | Profiling pass | ☐ |
 | 46d | Performance budgets and benchmarks | ☐ |
