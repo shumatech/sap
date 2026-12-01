@@ -13,10 +13,14 @@
 //!
 //! tracks    4  Wish You Were Here            all albums   Shine On You Crazy Diamond
 //!              5:34 · 1975 · Rock · FLAC/16·44.1k              Wish You Were Here (1975) · 13:38
+//!
+//! tracks,   4  Wish You Were Here
+//! 3 lines      5:34 · 1975 · Progressive Rock / Psychedelic Rock
+//!              FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps
 //! ```
 //!
 //! Artists and albums take three lines beside their artwork, two (the details on one line), or
-//! one; tracks take two lines, or one.
+//! one; tracks take three lines (every genre, and the whole format), two, or one.
 //! The *All artists* and *All albums* entries show totals where the others show counts,
 //! and under *All albums* a track shows its album where it would show its number.
 
@@ -39,7 +43,8 @@ use crate::widgets::{ListRow, RowContext, put_found};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EntryStyle {
     /// Artists and albums in three lines beside their artwork, or as [`EntryStyle::Details`]
-    /// when there's no artwork; tracks in two lines.
+    /// when there's no artwork; tracks in three lines: the title, then the time, year and every
+    /// genre, then the whole format.
     #[default]
     Artwork,
     /// Artists and albums in two lines, the name and then its details; tracks in two lines.
@@ -49,15 +54,24 @@ pub enum EntryStyle {
 }
 
 impl EntryStyle {
-    /// The style after this one: one line, then two, then three beside the artwork when the
-    /// pane shows `artwork`, then one line again. Without artwork, and in the Tracks pane, it's
+    /// The style after this one: one line, then two, then three when the pane has a `tall`
+    /// style (the Tracks pane, or one showing artwork), then one line again. Without one, it's
     /// one line or two.
     #[must_use]
-    pub const fn next(self, artwork: bool) -> Self {
+    pub const fn next(self, tall: bool) -> Self {
         match self {
             Self::Text => Self::Details,
-            Self::Details if artwork => Self::Artwork,
+            Self::Details if tall => Self::Artwork,
             Self::Details | Self::Artwork => Self::Text,
+        }
+    }
+
+    /// Lines a track takes in this style.
+    pub(super) const fn track_lines(self) -> u16 {
+        match self {
+            Self::Text => 1,
+            Self::Details => 2,
+            Self::Artwork => TALL_LINES,
         }
     }
 }
@@ -235,8 +249,8 @@ impl ListRow for EntryRow<'_> {
 /// How the Tracks pane's rows are drawn this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct TrackLook {
-    /// Two lines, or one.
-    pub(super) two_lines: bool,
+    /// One line, two, or [`TALL_LINES`].
+    pub(super) lines: u16,
     /// Under *All albums*: the album instead of the number.
     pub(super) all_albums: bool,
     /// The widest track number.
@@ -245,7 +259,7 @@ pub(super) struct TrackLook {
 
 impl TrackLook {
     /// For `rows`.
-    pub(super) fn new(rows: &[TrackRow], two_lines: bool, all_albums: bool) -> Self {
+    pub(super) fn new(rows: &[TrackRow], lines: u16, all_albums: bool) -> Self {
         let number = rows
             .iter()
             .filter_map(|row| row.track_no)
@@ -253,7 +267,7 @@ impl TrackLook {
             .max()
             .unwrap_or(1);
         Self {
-            two_lines,
+            lines,
             all_albums,
             number: u16::try_from(number).unwrap_or(u16::MAX),
         }
@@ -290,6 +304,30 @@ impl TrackEntry<'_> {
         }
     }
 
+    /// Under *All albums*, where it stands for the number: `Wish You Were Here (1975)`.
+    fn album(&self) -> Option<String> {
+        let row = self.row;
+        self.look.all_albums.then(|| match row.album_year {
+            Some(year) => format!("{} ({year})", row.album),
+            None => row.album.clone(),
+        })
+    }
+
+    /// Under *All albums*, on an album with more than one disc: `Disc 2`.
+    fn disc(&self) -> Option<String> {
+        let row = self.row;
+        (self.look.all_albums && row.multi_disc).then(|| format!("Disc {}", row.disc()))
+    }
+
+    /// The track's own year; under *All albums*, only when the album's year doesn't already
+    /// say it.
+    fn year(&self) -> Option<String> {
+        let row = self.row;
+        row.year
+            .filter(|&year| !self.look.all_albums || row.album_year != Some(year))
+            .map(|year| year.to_string())
+    }
+
     /// The second line in `room` columns: `5:34 · 1975 · Progressive Rock · FLAC/16·44.1k`, the
     /// track's own year; or under *All albums*, where the album shows its year,
     /// `Wish You Were Here (1975) · 13:38 · Progressive Rock · FLAC/16·44.1k`, the track's year
@@ -298,37 +336,19 @@ impl TrackEntry<'_> {
     /// genre first, then the year, then the format.
     fn details(&self, room: usize) -> String {
         let row = self.row;
-        let all_albums = self.look.all_albums;
-        let album = all_albums.then(|| match row.album_year {
-            Some(year) => format!("{} ({year})", row.album),
-            None => row.album.clone(),
-        });
-        let time = row.duration.map(fmt_duration);
-        let disc = (all_albums && row.multi_disc).then(|| format!("Disc {}", row.disc()));
-        // Under *All albums*, only when the album's year doesn't already say it.
-        let year = row
-            .year
-            .filter(|&year| !all_albums || row.album_year != Some(year))
-            .map(|year| year.to_string());
         let genre = values_field(&row.genres, LIST_GENRES);
         let format = Some(row.audio.short()).filter(|format| !format.is_empty());
         // In the order shown, each with the round it goes in: 0 for never.
         let mut fields = [
-            (album, 0),
-            (disc, 0),
-            (time, 0),
-            (year, 3),
+            (self.album(), 0),
+            (self.disc(), 0),
+            (row.duration.map(fmt_duration), 0),
+            (self.year(), 3),
             (genre, 2),
             (format, 4),
             (self.copies(), 0),
         ];
-        let join = |fields: &[(Option<String>, u8)]| {
-            fields
-                .iter()
-                .filter_map(|(field, _)| field.as_deref())
-                .collect::<Vec<_>>()
-                .join(" · ")
-        };
+        let join = |fields: &[(Option<String>, u8)]| joined(fields.iter().map(|(field, _)| field));
         let mut line = join(&fields);
         for drop in 1..=4 {
             if width(&line) <= room {
@@ -349,11 +369,42 @@ impl TrackEntry<'_> {
         }
         line
     }
+
+    /// The three-line style's second line: `5:34 · 1975 · Progressive Rock / Psychedelic
+    /// Rock`, every genre; under *All albums*, after the album as [`Self::details`] has it.
+    /// Nothing is left out to fit: it's cut at the end.
+    fn facts(&self) -> String {
+        let row = self.row;
+        let fields = [
+            self.album(),
+            self.disc(),
+            row.duration.map(fmt_duration),
+            self.year(),
+            values_field(&row.genres, usize::MAX),
+        ];
+        joined(&fields)
+    }
+
+    /// The three-line style's third line: the whole format, `FLAC · 16-bit · 44.1 kHz · Stereo
+    /// · 1,011 kbps`, then `+1 copy` when lower-quality copies are hidden.
+    fn format(&self) -> String {
+        let format = Some(self.row.audio.long()).filter(|format| !format.is_empty());
+        joined(&[format, self.copies()])
+    }
+}
+
+/// The fields there are, joined with ` · `.
+fn joined<'a>(fields: impl IntoIterator<Item = &'a Option<String>>) -> String {
+    fields
+        .into_iter()
+        .filter_map(Option::as_deref)
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 impl ListRow for TrackEntry<'_> {
     fn height(&self) -> u16 {
-        u16::from(self.look.two_lines) + 1 + self.heading()
+        self.look.lines + self.heading()
     }
 
     fn heading(&self) -> u16 {
@@ -413,7 +464,7 @@ impl ListRow for TrackEntry<'_> {
             );
             x.saturating_add(look.number + NUMBER_GAP)
         };
-        let title = if look.all_albums && !look.two_lines {
+        let title = if look.all_albums && look.lines == 1 {
             let row = self.row;
             if row.multi_disc {
                 format!("{} · {} · Disc {}", self.title(), row.album, row.disc()).into()
@@ -434,21 +485,22 @@ impl ListRow for TrackEntry<'_> {
             context.highlights,
             matched,
         );
-        if look.two_lines && area.height > 1 {
-            let detail_x = if look.all_albums {
-                x.saturating_add(DETAIL_INDENT)
-            } else {
-                title_x
-            };
+        if look.lines == 1 {
+            return;
+        }
+        let detail_x = if look.all_albums {
+            x.saturating_add(DETAIL_INDENT)
+        } else {
+            title_x
+        };
+        let details = if look.lines == 2 {
             let room = usize::from(right.saturating_sub(detail_x));
-            put(
-                buf,
-                detail_x,
-                area.y + 1,
-                right,
-                &self.details(room),
-                secondary,
-            );
+            vec![self.details(room)]
+        } else {
+            vec![self.facts(), self.format()]
+        };
+        for (line, y) in details.iter().zip(area.y + 1..area.bottom()) {
+            put(buf, detail_x, y, right, line, secondary);
         }
     }
 

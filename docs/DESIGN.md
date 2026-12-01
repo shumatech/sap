@@ -452,29 +452,32 @@ It's the pane's first row and scrolls with the rest, so `Home` reaches it.
 ```
 
 **Entry styles.** `v` cycles the style of the focused pane: A, then B, then C, then A again.
-Style C is in the cycle only for the Artists and Albums panes, and only when artwork is shown.
-The Tracks pane, and every pane when artwork is off, has just A and B. The choice is saved per
-pane; every pane starts in style C, which is drawn as style B when artwork is off (and is B for
-tracks). Track rows start with a mark column (`▶` for the track being heard). A
-selected entry's highlight leaves its artwork's colors alone.
+Style C is always in the Tracks pane's cycle, and in the Artists and Albums panes' only when
+artwork is shown; with artwork off, those two have just A and B. The choice is saved per pane;
+the Artists and Albums panes start in style C, which is drawn as style B when artwork is off, and
+the Tracks pane starts in style B. Track rows start with a mark column (`▶` for the track being
+heard). A selected entry's highlight leaves its artwork's colors alone.
 
 | Pane | Style A | Style B | Style C |
 |---|---|---|---|
 | Artists | 1 line: name | 2 lines: **name** / *album count · track count* | 3 lines: image · **name** / *album count* / *track count* |
 | Albums | 1 line: title (year) | 2 lines: **title** / *year · track count · total time* | 3 lines: art · **title** / *year* / *track count · total time* |
-| Tracks | 1 line: `n  Title` | 2 lines: `n  Title` / *time · year · genre · format* (+ *`+1 copy`* when hidden alternates exist) | — |
+| Tracks | 1 line: `n  Title` | 2 lines: `n  Title` / *time · year · genre · format* (+ *`+1 copy`* when hidden alternates exist) | 3 lines: `n  Title` / *time · year · every genre* / *the whole format* (+ *`+1 copy`*) |
 
 Lines in *italics* use the dimmed secondary style. The pseudo-entries use the same styles, with a
 generic stacked image and counts in place of a year (*All albums*: album count / track count ·
 total time). Under *All albums*, track rows show the album instead of the track number:
-`Title · Album` in 1-line style, and `Title` / *Album (year) · time · genre · format* in 2-line
-style. The year in a track's second line is the track's own, so a greatest-hits album or a
+`Title · Album` in 1-line style, `Title` / *Album (year) · time · genre · format* in 2-line
+style, and `Title` / *Album (year) · time · genres* / *format* in 3-line style. The year in a track's second line is the track's own, so a greatest-hits album or a
 reissue shows when each song came out; a track whose tags have no year shows none, as with a
 missing genre, rather than the album's. Under *All albums* it's shown only when it isn't the
 album's. The genre is up to two genres and a dim `+N` for the rest (`Rock / Classic Rock +1`;
 *Genres* below). A second line that doesn't fit first cuts the genres to one and `+N`, then
 leaves fields out whole: the genre first, then the year, then the format; the album, the time and
-*`+1 copy`* stay. A track whose artist differs from the album
+*`+1 copy`* stay. The 3-line style leaves nothing out: its second line has every genre
+(`Progressive Rock / Psychedelic Rock / Art Rock`), its third the expanded player's format
+(`FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps`) and then *`+1 copy`*, each cut with an
+ellipsis when it doesn't fit. A track whose artist differs from the album
 artist also shows its artist (see *Which artist?*).
 
 **Discs.** An album has more than one disc when one of its tracks is on disc 2 or later, or its
@@ -1872,7 +1875,7 @@ Worked examples:
   - Saving a playlist writes the files actually queued.
 - **Visibility:**
   - Each Sources row shows how many of its tracks are hidden as lower-quality copies.
-  - The two-line track style in the Library shows a dim `+1 copy`.
+  - The two- and three-line track styles in the Library show a dim `+1 copy`.
   - `library.duplicates = "all"` turns merging off, so every file is listed with its format.
 - **Known limitation:** a lossy file transcoded to FLAC ranks as lossless. Detecting that needs
   spectral analysis, which is out of scope for v1. A "suspicious transcode" check is a possible

@@ -3661,6 +3661,23 @@ all six become `0001`.
   every table.
 - **Commit:** `Squash the schema migrations into one`
 
+#### Step 63 — Three-line tracks (`sap-ui`)
+
+DESIGN.md §3.6 *Entry styles*: the Tracks pane gets style C, three lines a track: the title, then
+the time, year and every genre, then the expanded player's format and `+1 copy`. Nothing is left
+out to fit; a line that doesn't fit is cut with an ellipsis.
+
+- **`EntryStyle`:** `next` takes whether the pane has a tall style, which the Tracks pane always
+  has; `track_lines` gives 1, 2 or 3. The Tracks pane starts in style B, so it stays two lines
+  until `v` asks for three; a saved `artwork` style for it now draws three.
+- **`TrackLook`:** `lines` replaces `two_lines`. `TrackEntry` gets `facts` and `format` for the
+  third style's lines, sharing the album, disc and year fields with the second's `details`.
+  Under *All albums* the album leads the second line, as in two lines.
+- **Tests:** `v` cycles the Tracks pane B → C → A → B; a snapshot of three-line tracks, one
+  album with every genre and the whole format, and *All albums* cut to fit.
+  `FakeLibrary::set_audio` sets a track's encoding.
+- **Commit:** `Add a three-line style to the Tracks pane`
+
 ### Phase 7 — Hardening and release
 
 #### Step 46a — Fuzz targets
@@ -3921,6 +3938,7 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 60 | The inline player's theme | ☑ |
 | 61 | No ASCII artwork | ☑ |
 | 62 | One migration per release | ☑ |
+| 63 | Three-line tracks | ☑ |
 | 46a | Fuzz targets | ☑ |
 | 46b | Performance workloads and profiling | ☐ |
 | 46c | Profiling pass | ☐ |

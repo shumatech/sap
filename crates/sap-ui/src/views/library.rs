@@ -494,7 +494,11 @@ impl LibraryView {
             focus: LibraryPane::Artists,
             artists: PaneState::new(true),
             albums: PaneState::new(true),
-            tracks: PaneState::new(false),
+            // Two lines a track until `v` asks for three.
+            tracks: PaneState {
+                style: EntryStyle::Details,
+                ..PaneState::new(false)
+            },
             all: Totals::default(),
             scope: Totals::default(),
             version: None,
@@ -1362,8 +1366,8 @@ impl Component for LibraryView {
             Action::FocusLeft => self.focus = self.focus.left(),
             Action::FocusRight => self.focus = self.focus.right(),
             Action::CycleView => {
-                let artwork = self.artwork && self.focus != LibraryPane::Tracks;
-                self.set_style(self.focus, self.style(self.focus).next(artwork));
+                let tall = self.artwork || self.focus == LibraryPane::Tracks;
+                self.set_style(self.focus, self.style(self.focus).next(tall));
             }
             Action::ToggleArtists => self.toggle_artists(),
             Action::SwitchFocus => self.filtering = true,
@@ -1859,8 +1863,7 @@ impl LibraryView {
     fn render_tracks(&mut self, frame: &mut Frame<'_>, area: Rect, ctx: &ViewCtx<'_>) {
         let all_albums = matches!(self.track_set(), TrackSet::AllAlbums(_));
         let tracks = ok(&self.tracks.rows);
-        let two_lines = self.tracks.style != EntryStyle::Text;
-        let track_look = TrackLook::new(tracks, two_lines, all_albums);
+        let track_look = TrackLook::new(tracks, self.tracks.style.track_lines(), all_albums);
         let playing = playing_track(ctx);
         let find = &self.tracks.find;
         // One album's discs, each headed; not while quick-find shows its matches in its order.

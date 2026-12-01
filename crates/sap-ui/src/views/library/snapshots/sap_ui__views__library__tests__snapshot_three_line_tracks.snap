@@ -1,0 +1,88 @@
+---
+source: crates/sap-ui/src/views/library/tests.rs
+assertion_line: 481
+expression: "format!(\"album\\n{album}\\nall albums\\n{all}\")"
+---
+album
+│ Filter ▏                                                                                                                                                                                 all 21 tracks │
+│┌ Artists ─────────────────────────────────────────────────┐┌ Albums ──────────────────────────────────────────────────┐┏ Tracks ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+││ All artists                                              ││ All albums                                               │┃▌ 1  Shine On You Crazy Diamond (Parts I–V)                                   ┃│
+││ Daft Punk                                                ││ Meddle (1971)                                            │┃▌    13:38 · 1975 · Progressive Rock                                          ┃│
+││ Led Zeppelin                                             ││ The Dark Side of the Moon (1973)                         │┃▌    FLAC · 16-bit · 44.1 kHz                                                 ┃│
+││▸Pink Floyd                                               ││▸Wish You Were Here (1975)                                │┃  2  Welcome to the Machine                                                   ┃│
+││ Rush                                                     ││ Animals (1977)                                           │┃     7:31 · 1975 · Progressive Rock                                           ┃│
+││ The Who                                                  ││                                                          │┃     FLAC · 16-bit · 44.1 kHz                                                 ┃│
+││                                                          ││                                                          │┃  3  Have a Cigar                                                             ┃│
+││                                                          ││                                                          │┃     5:08 · 1975 · Progressive Rock                                           ┃│
+││                                                          ││                                                          │┃     FLAC · 16-bit · 44.1 kHz                                                 ┃│
+││                                                          ││                                                          │┃  4  Wish You Were Here                                                       ┃│
+││                                                          ││                                                          │┃     5:34 · 1975 · Progressive Rock / Psychedelic Rock / Art Rock / Folk Rock ┃│
+││                                                          ││                                                          │┃     FLAC · 16-bit · 44.1 kHz · Stereo · 1,011 kbps · +1 copy                 ┃│
+││                                                          ││                                                          │┃  5  Shine On You Crazy Diamond (Parts VI–IX)                                 ┃│
+││                                                          ││                                                          │┃     12:29 · 1975 · Progressive Rock                                          ┃│
+││                                                          ││                                                          │┃     FLAC · 16-bit · 44.1 kHz                                                 ┃│
+││                                                          ││                                                          │┃                                                                              ┃│
+││                                                          ││                                                          │┃                                                                              ┃│
+│└──────────────────────────────────────────────────── 3/5 ─┘└──────────────────────────────────────────────────── 3/4 ─┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5 tracks ━┛│
+│aaaaaaaaa.................................................................................................................................................................................aaaaaaaaaaaaa.│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacddddddddccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+│a..........................................................aa..........................................................accefeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│a..........................................................aa..........................................................acceeeefffffffffffffffffffffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│a..........................................................aa..........................................................acceeeeffffffffffffffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│accccccccccccccccccccccccccccccccccccccccccccccccccccccccccaaccccccccccccccccccccccccccccccccccccccccccccccccccccccccccac..a...........................................................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaa.................................................c│
+│a..........................................................aa..........................................................ac..a...........................................................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...........................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaa.................................................c│
+│a..........................................................aa..........................................................ac..a...........................................................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.................c│
+│a..........................................................aa..........................................................ac..a...........................................................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..........................................c│
+│a..........................................................aa..........................................................ac.....aaaaaaaaaaaaaaaaaaaaaaaa.................................................c│
+│a..........................................................aa..........................................................ac..............................................................................c│
+│a..........................................................aa..........................................................ac..............................................................................c│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim
+
+all albums
+│ Filter ▏                                                                                                 all 21 tracks │
+│┌ Artists ─────────────────────────┐┌ Albums ──────────────────────────┐┏ Tracks · all albums ━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+││ All artists                      ││▸All albums                       │┃  Echoes                                      ┃│
+││ Daft Punk                        ││ Meddle (1971)                    │┃      Meddle (1971) · 23:31                   ┃│
+││ Led Zeppelin                     ││ The Dark Side of the Moon (1973) │┃      FLAC · 16-bit · 44.1 kHz                ┃│
+││▸Pink Floyd                       ││ Wish You Were Here (1975)        │┃  Breathe (In the Air)                        ┃│
+││ Rush                             ││ Animals (1977)                   │┃      The Dark Side of the Moon (1973) · 2:43 ┃│
+││ The Who                          ││                                  │┃      FLAC · 16-bit · 44.1 kHz                ┃│
+││                                  ││                                  │┃▌ Time                                        ┃│
+││                                  ││                                  │┃▌     The Dark Side of the Moon (1973) · 6:53 ┃│
+││                                  ││                                  │┃▌     FLAC · 16-bit · 44.1 kHz                ┃│
+││                                  ││                                  │┃  Shine On You Crazy Diamond (Parts I–V)      ┃│
+││                                  ││                                  │┃      Wish You Were Here (1975) · 13:38 · Pro…┃│
+│└──────────────────────────── 3/5 ─┘└──────────────────────────── All ─┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 11 tracks ━┛│
+│aaaaaaaaa.................................................................................................aaaaaaaaaaaaa.│
+│abbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaacdddddddddddddddddddddcccccccccccccccccccccccccc│
+│a..................................aaccccccccccccccccccccccccccccccccccac..............................................c│
+│a..................................aa..................................ac......aaaaaaaaaaaaaaaaaaaaa...................c│
+│a..................................aa..................................ac......aaaaaaaaaaaaaaaaaaaaaaaa................c│
+│accccccccccccccccccccccccccccccccccaa..................................ac..............................................c│
+│a..................................aa..................................ac......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.c│
+│a..................................aa..................................ac......aaaaaaaaaaaaaaaaaaaaaaaa................c│
+│a..................................aa..................................acceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeec│
+│a..................................aa..................................acceeeeefffffffffffffffffffffffffffffffffffffffec│
+│a..................................aa..................................acceeeeeffffffffffffffffffffffffeeeeeeeeeeeeeeeec│
+│a..................................aa..................................ac..............................................c│
+│a..................................aa..................................ac......aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac│
+│aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacccccccccccccccccccccccccccccccccccccccccccccccc│
+a: dim
+b: bold, dim
+c: fg Cyan
+d: fg Cyan, bold
+e: fg Black, bg Cyan
+f: fg Black, bg Cyan, dim

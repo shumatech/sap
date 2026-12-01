@@ -241,6 +241,15 @@ impl FakeLibrary {
         }
     }
 
+    /// Gives the track called `title` this encoding.
+    pub(crate) fn set_audio(&mut self, title: &str, audio: &AudioProperties) {
+        for track in &mut self.tracks {
+            if track.row.title == title {
+                track.row.audio = audio.clone();
+            }
+        }
+    }
+
     /// Gives the track called `title` these genres.
     pub(crate) fn set_genres(&mut self, title: &str, genres: &[&str]) {
         for track in &mut self.tracks {

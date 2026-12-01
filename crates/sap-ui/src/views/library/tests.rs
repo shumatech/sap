@@ -10,7 +10,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
-use sap_core::model::{TagEdit, TagField};
+use sap_core::model::{AudioProperties, BitrateMode, Channels, Codec, TagEdit, TagField};
 use sap_core::ports::LibraryRead;
 use sap_core::queue::QueueOp;
 use sap_core::status::PlayerStatus;
@@ -386,7 +386,7 @@ fn v_cycles_the_focused_panes_style() {
     act(&mut view, &world, &[Action::FocusRight, Action::CycleView]);
     assert_eq!(view.style(LibraryPane::Albums), EntryStyle::Text);
     assert_eq!(view.style(LibraryPane::Artists), EntryStyle::Artwork);
-    assert_eq!(view.style(LibraryPane::Tracks), EntryStyle::Artwork);
+    assert_eq!(view.style(LibraryPane::Tracks), EntryStyle::Details);
     act(&mut view, &world, &[Action::CycleView]);
     assert_eq!(view.style(LibraryPane::Albums), EntryStyle::Details);
     act(&mut view, &world, &[Action::CycleView]);
@@ -422,17 +422,70 @@ fn v_cycles_through_three_styles_with_artwork() {
             EntryStyle::Text
         ]
     );
-    // The Tracks pane has no artwork: one line, or two.
-    view.focus = LibraryPane::Tracks;
-    let mut styles = Vec::new();
+}
+
+#[test]
+fn v_cycles_tracks_through_three_styles_without_artwork() {
+    let world = world();
+    let mut view = LibraryView {
+        focus: LibraryPane::Tracks,
+        ..LibraryView::default()
+    };
+    // Two lines to start, then three, one, two.
+    let mut styles = vec![view.style(LibraryPane::Tracks)];
     for _ in 0..3 {
         act(&mut view, &world, &[Action::CycleView]);
         styles.push(view.style(LibraryPane::Tracks));
     }
     assert_eq!(
         styles,
-        [EntryStyle::Text, EntryStyle::Details, EntryStyle::Text]
+        [
+            EntryStyle::Details,
+            EntryStyle::Artwork,
+            EntryStyle::Text,
+            EntryStyle::Details
+        ]
     );
+}
+
+#[test]
+fn snapshot_three_line_tracks() {
+    let mut world = world();
+    // Every genre and the whole format, with its hidden copy after it.
+    world.library.set_genres(
+        "Wish You Were Here",
+        &[
+            "Progressive Rock",
+            "Psychedelic Rock",
+            "Art Rock",
+            "Folk Rock",
+        ],
+    );
+    world.library.set_audio(
+        "Wish You Were Here",
+        &AudioProperties {
+            bitrate_kbps: Some(1011),
+            bitrate_mode: BitrateMode::Variable,
+            sample_rate: Some(44_100),
+            bit_depth: Some(16),
+            channels: Some(Channels::Stereo),
+            ..AudioProperties::new(Codec::Flac)
+        },
+    );
+    let mut view = LibraryView::default();
+    view.set_style(LibraryPane::Artists, EntryStyle::Text);
+    view.set_style(LibraryPane::Albums, EntryStyle::Text);
+    view.set_style(LibraryPane::Tracks, EntryStyle::Artwork);
+    view.focus = LibraryPane::Tracks;
+    select(
+        &mut view,
+        &world,
+        ("Pink Floyd", Some("Wish You Were Here"), None),
+    );
+    let album = draw(&mut view, &world, 200, 20);
+    select(&mut view, &world, ("Pink Floyd", None, Some("Time")));
+    let all = draw(&mut view, &world, 120, 14);
+    insta::assert_snapshot!(format!("album\n{album}\nall albums\n{all}"));
 }
 
 #[test]
