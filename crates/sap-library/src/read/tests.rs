@@ -1207,3 +1207,25 @@ fn an_albums_tracks_are_found_by_the_album() {
     );
     assert!(!reads_every_track(&plan), "{plan:#?}");
 }
+
+#[test]
+fn the_album_artist_totals_add_up_from_the_artist_rows() {
+    let library = LibraryFixture::synthetic(3_000, 5);
+    let reader = library.reader();
+    for filter in ["", "genre=rock", "year>=1990 -genre=pop", "ka", "zzzz"] {
+        for all_copies in [false, true] {
+            let browse = Browse {
+                all_copies,
+                filter: sap_core::filter::parse(filter).unwrap(),
+            };
+            let rows = reader.artists(ArtistView::Album, &browse).unwrap();
+            assert_eq!(
+                Totals::of_album_artists(&rows),
+                reader
+                    .totals(ArtistView::Album, ArtistScope::All, &browse)
+                    .unwrap(),
+                "{filter:?}, every copy: {all_copies}"
+            );
+        }
+    }
+}

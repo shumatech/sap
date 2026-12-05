@@ -54,6 +54,8 @@ pub struct ArtistRow {
     pub album_count: u64,
     /// Tracks matching the filter.
     pub track_count: u64,
+    /// Those tracks' total length.
+    pub duration: Duration,
 }
 
 /// A row in the Albums pane.

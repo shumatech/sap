@@ -3858,8 +3858,14 @@ about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks ma
 
 #### Step 46c3 — *All* totals from the artist rows (F3, `sap-ui`, `sap-library`)
 
-- In the album-artist view, the *All* totals come from the artist rows the view has just read;
-  the artists query adds each artist's duration. The track-artist view keeps its query.
+- **`ArtistRow::duration`:** the artists query adds each artist's tracks' length.
+- **`Totals::of_album_artists`:** the album-artist view's *All* totals, added up from its rows,
+  where each album and track is under one artist. `LibraryView::refresh` uses it there; the
+  track-artist view keeps the totals query, since a track counts under each of its artists.
+- **Measured at 100k tracks:** the first frame 51 ms → 42 ms, applying a filter 146 ms →
+  106 ms, clearing it 50 ms → 40 ms.
+- **Tests:** on a generated library, with filters and with every copy or not, the added-up
+  totals equal the query's; the Library's snapshots are unchanged.
 - **Commit:** `Add up the All totals from the artists`
 
 #### Step 46c4 — The queue's time column (F4, `sap-ui`)
@@ -4066,7 +4072,7 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 46c | Profiling pass | ☑ |
 | 46c1 | Queries for one artist | ☑ |
 | 46c2 | Per-album facts once per album | ☑ |
-| 46c3 | *All* totals from the artist rows | ☐ |
+| 46c3 | *All* totals from the artist rows | ☑ |
 | 46c4 | The queue's time column | ☐ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

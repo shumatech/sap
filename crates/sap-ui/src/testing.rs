@@ -426,6 +426,7 @@ impl LibraryRead for FakeLibrary {
                     name: name.clone(),
                     album_count: albums.len() as u64,
                     track_count: tracks.len() as u64,
+                    duration: tracks.iter().filter_map(|track| track.row.duration).sum(),
                 })
             })
             .collect();

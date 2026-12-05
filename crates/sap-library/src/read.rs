@@ -115,6 +115,7 @@ impl ReadConn {
                     name: row.get(1)?,
                     album_count: count(row, 3)?,
                     track_count: count(row, 4)?,
+                    duration: columns::duration_from(row.get(5)?)?,
                 },
                 sort_name,
             ));
@@ -693,13 +694,14 @@ fn scope_condition(scope: ArtistScope) -> (String, Vec<Value>) {
 fn artists_sql(view: ArtistView, browse: &Browse) -> (String, Vec<Value>) {
     let sql = match view {
         ArtistView::Album => {
-            "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT al.id), count(t.id) \
+            "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT al.id), count(t.id), \
+               coalesce(sum(t.duration_ms), 0) \
              FROM artists ar JOIN albums al ON al.artist_id = ar.id \
              JOIN tracks t ON t.album_id = al.id"
         }
         ArtistView::Track => {
             "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT t.album_id), \
-               count(DISTINCT t.id) \
+               count(DISTINCT t.id), coalesce(sum(t.duration_ms), 0) \
              FROM artists ar JOIN track_artists ta ON ta.artist_id = ar.id \
              JOIN tracks t ON t.id = ta.track_id"
         }

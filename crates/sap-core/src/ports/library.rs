@@ -87,6 +87,21 @@ pub struct Totals {
     pub duration: Duration,
 }
 
+impl Totals {
+    /// The *All* totals of the album-artist view, added up from its artist rows: there each
+    /// album, and so each track, is under one artist (DESIGN.md §7.7, step 46c's F3). Not for
+    /// the track-artist view, where a track counts under each of its artists.
+    #[must_use]
+    pub fn of_album_artists(rows: &[ArtistRow]) -> Self {
+        Self {
+            artists: rows.len() as u64,
+            albums: rows.iter().map(|row| row.album_count).sum(),
+            tracks: rows.iter().map(|row| row.track_count).sum(),
+            duration: rows.iter().map(|row| row.duration).sum(),
+        }
+    }
+}
+
 /// Where a track is in the Library, for revealing it (`c`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Located {

@@ -840,10 +840,15 @@ impl LibraryView {
         let library = ctx.library;
         if let Some(reload) = self.artists.reload.take() {
             let rows = library.artists(self.artist_view, &self.browse);
+            // The album-artist view's totals follow from its rows, which saves reading the
+            // whole library again (DESIGN.md §7.7).
+            self.all = match (&rows, self.artist_view) {
+                (Ok(rows), ArtistView::Album) => Totals::of_album_artists(rows),
+                _ => library
+                    .totals(self.artist_view, ArtistScope::All, &self.browse)
+                    .unwrap_or_default(),
+            };
             self.artists.set(rows, reload);
-            self.all = library
-                .totals(self.artist_view, ArtistScope::All, &self.browse)
-                .unwrap_or_default();
         }
         if upto == LibraryPane::Artists {
             return;
