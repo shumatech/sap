@@ -10,7 +10,6 @@
 //! between waits. Keys typed meanwhile stay queued in the terminal and arrive after.
 
 use std::io;
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -20,7 +19,7 @@ use ratatui::layout::Size;
 use sap_ui::keymap::KeyChord;
 use sap_ui::mouse::Mouse;
 
-use crate::app::AppEvent;
+use crate::app::{AppEvent, BusSender};
 
 /// How long the reader waits for input at a time: the longest a pause waits for it.
 const POLL: Duration = Duration::from_millis(100);
@@ -109,7 +108,7 @@ impl Drop for Paused<'_> {
 impl InputReader {
     /// Starts reading `source`, sending keys, the mouse and resizes to `sender`, until it goes away or
     /// the source fails.
-    pub fn spawn(mut source: impl InputSource, sender: Sender<AppEvent>) -> Self {
+    pub fn spawn(mut source: impl InputSource, sender: BusSender) -> Self {
         let gate = Arc::new(Gate::default());
         let reader_gate = Arc::clone(&gate);
         let spawned = thread::Builder::new()
@@ -183,7 +182,6 @@ impl InputReader {
 mod tests {
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::mpsc;
 
     use ratatui::crossterm::event::{
         KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -191,6 +189,7 @@ mod tests {
     use sap_ui::mouse::MouseKind;
 
     use super::*;
+    use crate::app::EventBus;
 
     /// Input that arrives on a schedule, and records whether it's touched while it shouldn't be.
     struct Fake {
@@ -243,17 +242,17 @@ mod tests {
             mouse(MouseEventKind::Down(MouseButton::Left)),
             key('c'),
         ])));
-        let (sender, receiver) = mpsc::channel();
+        let bus = EventBus::new();
         let _reader = InputReader::spawn(
             Fake {
                 events,
                 reading: Arc::default(),
                 polls: Arc::default(),
             },
-            sender,
+            bus.sender(),
         );
         let got: Vec<AppEvent> = (0..4)
-            .map(|_| receiver.recv_timeout(Duration::from_secs(5)).unwrap())
+            .map(|_| bus.recv(Duration::from_secs(5)).unwrap())
             .collect();
         assert!(matches!(&got[0], AppEvent::Key(chord) if *chord == KeyChord::char('a')));
         assert!(matches!(got[1], AppEvent::Resize(size) if size == Size::new(80, 24)));
@@ -269,14 +268,14 @@ mod tests {
         let events = Arc::new(Mutex::new(VecDeque::new()));
         let reading = Arc::new(AtomicBool::new(false));
         let polls = Arc::new(AtomicUsize::new(0));
-        let (sender, receiver) = mpsc::channel();
+        let bus = EventBus::new();
         let reader = InputReader::spawn(
             Fake {
                 events: Arc::clone(&events),
                 reading: Arc::clone(&reading),
                 polls: Arc::clone(&polls),
             },
-            sender,
+            bus.sender(),
         );
         for _ in 0..20 {
             let paused = reader.pause();
@@ -290,9 +289,9 @@ mod tests {
                 before,
                 "polled during a pause"
             );
-            assert!(receiver.try_recv().is_err());
+            assert!(bus.try_recv().is_none());
             drop(paused);
-            let got = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+            let got = bus.recv(Duration::from_secs(5)).unwrap();
             assert!(matches!(got, AppEvent::Key(_)), "and arrives after");
         }
     }
@@ -308,8 +307,8 @@ mod tests {
                 Err(io::Error::other("gone"))
             }
         }
-        let (sender, _receiver) = mpsc::channel();
-        let reader = InputReader::spawn(Broken, sender);
+        let bus = EventBus::new();
+        let reader = InputReader::spawn(Broken, bus.sender());
         thread::sleep(Duration::from_millis(20));
         let started = std::time::Instant::now();
         drop(reader.pause());

@@ -23,6 +23,7 @@ pub mod play_names;
 pub mod play_paths;
 pub mod run;
 pub mod session;
+pub mod timing;
 
 /// Runs sap with parsed arguments.
 ///
@@ -30,6 +31,7 @@ pub mod session;
 ///
 /// A startup failure, to print before exiting.
 pub fn run(cli: &cli::Cli) -> anyhow::Result<()> {
+    timing::mark_launch();
     let startup = bootstrap::start(cli, &bootstrap::Env::current())?;
     run::run_tui(&startup, cli)
 }

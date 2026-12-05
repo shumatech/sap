@@ -6,7 +6,7 @@
 use std::io::{self, Stdout, Write};
 use std::panic;
 use std::sync::Once;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{
@@ -19,6 +19,37 @@ use ratatui::crossterm::terminal::{
 use ratatui::crossterm::{cursor, execute};
 
 use super::{Console, Mode};
+
+/// The bytes written to the real terminal, for frame timings (DESIGN.md §7.7).
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
+
+/// The bytes sap has written to the terminal so far: frames, artwork and mode changes.
+#[must_use]
+pub fn bytes_written() -> u64 {
+    WRITTEN.load(Ordering::Relaxed)
+}
+
+/// Stdout, counting what's written to it.
+#[derive(Debug)]
+pub struct CountedStdout(Stdout);
+
+impl CountedStdout {
+    fn new() -> Self {
+        Self(io::stdout())
+    }
+}
+
+impl Write for CountedStdout {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.0.write(buf)?;
+        WRITTEN.fetch_add(written as u64, Ordering::Relaxed);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
 
 /// The modes the real terminal has on, as bits, for the panic hook.
 static ACTIVE: AtomicU8 = AtomicU8::new(0);
@@ -36,7 +67,7 @@ const fn bit(mode: Mode) -> u8 {
 /// The terminal on stdout.
 #[derive(Debug)]
 pub struct Crossterm {
-    stdout: Stdout,
+    stdout: CountedStdout,
 }
 
 impl Crossterm {
@@ -44,7 +75,7 @@ impl Crossterm {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            stdout: io::stdout(),
+            stdout: CountedStdout::new(),
         }
     }
 }
@@ -56,10 +87,10 @@ impl Default for Crossterm {
 }
 
 impl Console for Crossterm {
-    type Backend = CrosstermBackend<Stdout>;
+    type Backend = CrosstermBackend<CountedStdout>;
 
     fn backend(&mut self) -> Self::Backend {
-        CrosstermBackend::new(io::stdout())
+        CrosstermBackend::new(CountedStdout::new())
     }
 
     fn set(&mut self, mode: Mode, on: bool) -> io::Result<()> {

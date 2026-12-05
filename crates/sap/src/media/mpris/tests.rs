@@ -8,6 +8,7 @@ use sap_core::model::{AudioProperties, Codec, Locator, Track};
 use sap_core::queue::{PlayQueue, QueueOp};
 
 use super::*;
+use crate::app::EventBus;
 use crate::media::MediaTrack;
 
 fn secs(seconds: u64) -> Duration {
@@ -228,11 +229,11 @@ fn a_cover_shows_only_with_its_track() {
 }
 
 /// The next media event sent to the app.
-fn next_event(received: &Receiver<AppEvent>) -> MediaEvent {
-    match received.recv_timeout(secs(5)) {
-        Ok(AppEvent::Media(event)) => event,
-        Ok(other) => panic!("not a media event: {other:?}"),
-        Err(error) => panic!("no event: {error}"),
+fn next_event(received: &EventBus) -> MediaEvent {
+    match received.recv(secs(5)) {
+        Some(AppEvent::Media(event)) => event,
+        Some(other) => panic!("not a media event: {other:?}"),
+        None => panic!("no event"),
     }
 }
 
@@ -271,8 +272,8 @@ async fn player<'a>(connection: &zbus::Connection, name: &'a str) -> zbus::Proxy
 #[test]
 #[ignore = "needs a session bus of its own: `cargo xtask test --bus`"]
 fn bus_controllers_see_the_track_and_drive_sap() {
-    let (events, received) = mpsc::channel();
-    let mut controls = MprisControls::start(events, Arc::new(Cover));
+    let received = EventBus::new();
+    let mut controls = MprisControls::start(received.sender(), Arc::new(Cover));
     let state = playing();
     controls.publish(&state);
     controls.position(secs(42));
@@ -332,8 +333,8 @@ fn bus_controllers_see_the_track_and_drive_sap() {
         let status: String = player.get_property("PlaybackStatus").await.unwrap();
         assert_eq!(status, "Paused");
         // A second sap gets a name of its own.
-        let (events, _received) = mpsc::channel();
-        let _second = MprisControls::start(events, Arc::new(Cover));
+        let other = EventBus::new();
+        let _second = MprisControls::start(other.sender(), Arc::new(Cover));
         let mut both = Vec::new();
         for _ in 0..100 {
             both = self::names_now(&connection).await;

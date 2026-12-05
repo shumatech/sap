@@ -24,8 +24,8 @@ mod tests;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver, SendError, Sender};
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::layout::Size;
@@ -50,6 +50,7 @@ use self::settings_editor::{Look, SettingsEditor};
 use crate::commands::Outcome;
 use crate::config;
 use crate::media::{MediaControls, MediaEvent, MediaState, NoopControls, SeekWatch};
+use crate::timing;
 use sap_ui::screen::Screen;
 use sap_ui::terminal::{DisplayMode, InlineExit};
 use sap_ui::theme::{Icons, Theme};
@@ -100,6 +101,26 @@ pub enum AppEvent {
     },
 }
 
+impl AppEvent {
+    /// What kind of event it is, in a word, for frame timings (DESIGN.md §7.7).
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Key(_) => "key",
+            Self::Mouse(_) => "mouse",
+            Self::Media(_) => "media",
+            Self::Resize(_) => "resize",
+            Self::Tick => "tick",
+            Self::Player(_) => "player",
+            Self::Library(_) => "library",
+            Self::ArtReady => "artwork",
+            Self::Terminate => "terminate",
+            Self::CommandsRan(_) => "commands",
+            Self::Inspected { .. } => "file info",
+        }
+    }
+}
+
 /// The screen with each mode's view: `places.home` shown as `~` in their files and folders,
 /// `config_label` naming the file Settings writes.
 fn views(library: LibraryOptions, places: Places, config_label: String) -> Screen {
@@ -131,10 +152,36 @@ fn views(library: LibraryOptions, places: Places, config_label: String) -> Scree
 /// The terminal size the app assumes until it's told: the classic 80 × 24.
 pub const ASSUMED_TERMINAL: Size = Size::new(80, 24);
 
+/// An event on the bus, with when it was sent if frame timings are on.
+#[derive(Debug)]
+struct Stamped {
+    event: AppEvent,
+    sent: Option<Instant>,
+}
+
 /// The channel every service reports on.
 pub struct EventBus {
-    sender: Sender<AppEvent>,
-    receiver: Receiver<AppEvent>,
+    sender: BusSender,
+    receiver: Receiver<Stamped>,
+}
+
+/// A service's end of the bus: sends as an `mpsc::Sender` does, stamping each event with the
+/// time it was sent when frame timings are on (DESIGN.md §7.7).
+#[derive(Debug, Clone)]
+pub struct BusSender(Sender<Stamped>);
+
+impl BusSender {
+    /// Sends `event`.
+    ///
+    /// # Errors
+    ///
+    /// The bus is gone; the event comes back.
+    pub fn send(&self, event: AppEvent) -> Result<(), SendError<AppEvent>> {
+        let sent = timing::stamp();
+        self.0
+            .send(Stamped { event, sent })
+            .map_err(|error| SendError(error.0.event))
+    }
 }
 
 impl Default for EventBus {
@@ -148,12 +195,15 @@ impl EventBus {
     #[must_use]
     pub fn new() -> Self {
         let (sender, receiver) = mpsc::channel();
-        Self { sender, receiver }
+        Self {
+            sender: BusSender(sender),
+            receiver,
+        }
     }
 
     /// A sender, for a service's thread.
     #[must_use]
-    pub fn sender(&self) -> Sender<AppEvent> {
+    pub fn sender(&self) -> BusSender {
         self.sender.clone()
     }
 
@@ -179,13 +229,27 @@ impl EventBus {
     /// gone (which can't happen while the bus is alive, since it keeps one).
     #[must_use]
     pub fn recv(&self, timeout: Duration) -> Option<AppEvent> {
-        self.receiver.recv_timeout(timeout).ok()
+        self.recv_stamped(timeout).map(|(event, _)| event)
     }
 
     /// An event that's already waiting.
     #[must_use]
     pub fn try_recv(&self) -> Option<AppEvent> {
-        self.receiver.try_recv().ok()
+        self.try_recv_stamped().map(|(event, _)| event)
+    }
+
+    /// As [`EventBus::recv`], with when the event was sent if frame timings are on.
+    #[must_use]
+    pub fn recv_stamped(&self, timeout: Duration) -> Option<(AppEvent, Option<Instant>)> {
+        let stamped = self.receiver.recv_timeout(timeout).ok()?;
+        Some((stamped.event, stamped.sent))
+    }
+
+    /// As [`EventBus::try_recv`], with when the event was sent if frame timings are on.
+    #[must_use]
+    pub fn try_recv_stamped(&self) -> Option<(AppEvent, Option<Instant>)> {
+        let stamped = self.receiver.try_recv().ok()?;
+        Some((stamped.event, stamped.sent))
     }
 }
 

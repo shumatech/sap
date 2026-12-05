@@ -40,10 +40,12 @@ impl LogFilter {
                 1 => LevelFilter::DEBUG,
                 _ => LevelFilter::TRACE,
             };
-            // Targets match by prefix, so `sap` covers every `sap_*` crate.
+            // Targets match by prefix, so `sap` covers every `sap_*` crate, and frame timings
+            // too unless they're turned off: only `SAP_LOG` turns them on (DESIGN.md §7.7).
             Targets::new()
                 .with_default(LevelFilter::WARN)
                 .with_target("sap", level)
+                .with_target(crate::timing::TARGET, LevelFilter::OFF)
         };
         match sap_log.map(str::trim).filter(|text| !text.is_empty()) {
             None => Self {
@@ -140,6 +142,18 @@ mod tests {
         let trace = LogFilter::new(Some("  "), 3);
         assert!(enabled(&trace, "sap_core::queue", Level::TRACE));
         assert!(!enabled(&trace, "symphonia", Level::INFO));
+        assert!(
+            !enabled(&trace, "sap_timing", Level::DEBUG),
+            "-v doesn't turn frame timings on"
+        );
+    }
+
+    #[test]
+    fn sap_log_turns_frame_timings_on() {
+        let filter = LogFilter::new(Some("info,sap_timing=debug"), 0);
+        assert!(enabled(&filter, "sap_timing", Level::DEBUG));
+        assert!(!enabled(&filter, "sap_timing", Level::TRACE));
+        assert!(enabled(&filter, "sap_ui", Level::INFO));
     }
 
     #[test]

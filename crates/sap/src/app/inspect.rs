@@ -5,13 +5,12 @@
 //! network mount can take a moment, and the library's own thread may be busy with a scan.
 
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 use std::thread;
 
 use sap_core::model::{FileInfo, Locator};
 use sap_core::ports::{ChangeToken, InspectError, Inspector};
 
-use super::AppEvent;
+use super::{AppEvent, BusSender};
 
 /// The app's port to the reading: each request is answered with [`AppEvent::Inspected`].
 pub trait Inspections {
@@ -22,13 +21,13 @@ pub trait Inspections {
 /// Reads each file on a thread of its own and sends what it holds on the app's bus.
 pub struct BackgroundInspections {
     inspector: Arc<dyn Inspector>,
-    events: Sender<AppEvent>,
+    events: BusSender,
 }
 
 impl BackgroundInspections {
     /// Reads with `inspector`, answering on `events`.
     #[must_use]
-    pub fn new(inspector: Arc<dyn Inspector>, events: Sender<AppEvent>) -> Self {
+    pub fn new(inspector: Arc<dyn Inspector>, events: BusSender) -> Self {
         Self { inspector, events }
     }
 }
@@ -64,10 +63,11 @@ pub(super) fn changed(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
     use std::time::{Duration, SystemTime};
 
     use sap_core::model::{AudioProperties, Codec, Container, Track};
+
+    use crate::app::EventBus;
 
     use super::*;
 
@@ -119,12 +119,12 @@ mod tests {
 
     #[test]
     fn the_answer_comes_on_the_bus() {
-        let (sender, receiver) = mpsc::channel();
-        let inspections = BackgroundInspections::new(Arc::new(Gone), sender);
+        let bus = EventBus::new();
+        let inspections = BackgroundInspections::new(Arc::new(Gone), bus.sender());
         let locator = Locator::File("/music/a.flac".into());
         inspections.inspect(locator.clone());
-        match receiver.recv_timeout(Duration::from_secs(5)) {
-            Ok(AppEvent::Inspected {
+        match bus.recv(Duration::from_secs(5)) {
+            Some(AppEvent::Inspected {
                 locator: answered,
                 read,
             }) => {

@@ -33,7 +33,7 @@ use sap_core::ports::ArtProvider;
 use sap_core::queue::{EntryId, RepeatMode};
 
 use super::{MediaControls, MediaEvent, MediaState, MediaStatus, MediaTrack};
-use crate::app::AppEvent;
+use crate::app::{AppEvent, BusSender};
 
 /// The bus name's suffix: `org.mpris.MediaPlayer2.sap`.
 const NAME: &str = "sap";
@@ -91,7 +91,7 @@ impl MprisControls {
     /// Starts the server on its own thread, sending controllers' calls to `events` and finding
     /// covers with `art`. It goes on without one if there's no session bus.
     #[must_use]
-    pub fn start(events: Sender<AppEvent>, art: Arc<dyn ArtProvider>) -> Self {
+    pub fn start(events: BusSender, art: Arc<dyn ArtProvider>) -> Self {
         let (commands, receiver) = mpsc::channel();
         let shared = Arc::new(Shared::default());
         let sap = Sap {
@@ -333,7 +333,7 @@ fn file_url(path: &Path) -> String {
 /// What controllers call: sap's side of the two interfaces.
 #[derive(Debug, Clone)]
 struct Sap {
-    events: Sender<AppEvent>,
+    events: BusSender,
     shared: Arc<Shared>,
 }
 

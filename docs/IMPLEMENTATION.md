@@ -3744,15 +3744,29 @@ timings in the app in 46b2. The profiling itself is step 46c.
 
 #### Step 46b2 — Frame timings
 
-- **Frame timings:** the `sap_timing` target in the run loop. That covers the phase times, the
-  triggering event and its wait, and the bytes per frame. The counting writer goes in front of
-  stdout. The summary is written at exit, and `ReadConn` logs each Library query's time.
-  Timings are off by default and cost one flag check per event.
+- **`sap::timing`:** `FrameClock` (empty when off), `Recorder` with fixed log histograms and the
+  ten slowest frames, and the summary, logged when the clock drops. `timing::init` reads the
+  filter once in `run_tui`; `mark_launch` at the top of `sap::run`.
+- **Event stamps:** the bus carries each event with its send time when timings are on. Services
+  get a `BusSender` (input, MPRIS, File info) whose `send` works as `mpsc::Sender`'s does;
+  `recv_stamped`/`try_recv_stamped` give the time to the run loop. `AppEvent::kind` names an
+  event in a word.
+- **Run loop:** the draw and the event intake move into `draw` and `take_events`, timed through
+  the clock.
+- **Bytes:** `CountedStdout` in `sap-ui`'s console counts every write to the terminal
+  (`bytes_written`).
+- **Queries:** `ReadConn` times artists, albums, track rows, tracks and totals.
+- **Filter:** the default filter turns `sap_timing` off, so `-v` doesn't turn timings on.
 - **Tests:**
-  - The summary's percentiles and formatting, from recorded frames.
-  - With timings off, no histograms are allocated.
-- **Manual check:** run sap with `SAP_LOG=sap_timing=debug` in kitty and in tmux inside kitty, then
-  read the summary in the log.
+  - The histogram's buckets (exact below 8, within an eighth above, the top one open-ended) and
+    nearest-rank percentiles.
+  - The slowest frames kept in order; a frame without an event weighed by its own time.
+  - The summary's text, from recorded frames.
+  - With timings off, the clock holds nothing; a running clock records the oldest event, its
+    wait and the bytes.
+  - `-v` leaves timings off; `SAP_LOG` turns them on.
+- **Manual check:** run sap with `SAP_LOG=info,sap_timing=debug` in kitty and in tmux inside
+  kitty, then read the summary in the log.
 - **Commit:** `Add frame timings`
 
 #### Step 46c — Profiling pass
@@ -3961,7 +3975,7 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 63 | Three-line tracks | ☑ |
 | 46a | Fuzz targets | ☑ |
 | 46b1 | Performance workloads and profiling | ☑ |
-| 46b2 | Frame timings | ☐ |
+| 46b2 | Frame timings | ☑ |
 | 46c | Profiling pass | ☐ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

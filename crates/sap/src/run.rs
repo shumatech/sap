@@ -30,7 +30,8 @@ use sap_library::{LibraryDb, LibraryService, ReadConn, TagReader};
 use sap_ui::graphics::{ArtPainter, ArtworkCache, ArtworkSetting, GraphicsCaps, ProbeOutcome};
 use sap_ui::graphics::{Artwork, CellWatch, probe, window_cell};
 use sap_ui::terminal::{
-    Crossterm, DisplayMode, ScreenHook, SessionOptions, TerminalSession, install_panic_hook,
+    Crossterm, DisplayMode, ScreenHook, SessionOptions, TerminalSession, bytes_written,
+    install_panic_hook,
 };
 use sap_ui::views::Places;
 
@@ -46,6 +47,7 @@ use crate::input::{self, InputReader};
 use crate::play_names;
 use crate::play_paths::{self, Item, Play};
 use crate::session::{Display, SessionStore};
+use crate::timing::{self, FrameClock};
 
 /// Why sap won't start when it isn't in a terminal.
 pub const NO_TERMINAL: &str =
@@ -64,6 +66,7 @@ const TICK_SLACK: Duration = Duration::from_millis(5);
 /// What stops sap from starting (printed before the terminal is taken over), or a terminal
 /// that stops working.
 pub fn run_tui(startup: &Startup, cli: &Cli) -> anyhow::Result<()> {
+    timing::init();
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if !(terminal || play_paths::reads_stdin(&cli.items)) {
         bail!("{NO_TERMINAL}");
@@ -675,6 +678,9 @@ fn event_loop(
     // A font size change is a resize with a new cell size.
     let mut cells = CellWatch::new(window_cell());
     let mut running: Option<Running<'_>> = None;
+    // Frame timings, when `sap_timing` is on (DESIGN.md §7.7); the summary is logged on the way
+    // out.
+    let mut clock = FrameClock::new();
     loop {
         if cache.poll() {
             app.mark_dirty();
@@ -683,24 +689,9 @@ fn event_loop(
             fit_text_art(app, session, cache, wanted, live.caps)?;
         }
         if running.is_none() && app.take_dirty() {
-            // Placing the inline viewport again asks for the cursor position.
-            let _paused = session.draw_queries().then(|| input.pause());
-            let painter = ArtPainter::new(cache);
-            session.draw(|frame| app.render(frame, Some(&painter)))?;
-            let used = painter.into_used();
-            cache.update(used);
-            if session.take_screen_change() {
-                ScreenHook::enter(cache);
-                follow_session(app, session);
-            }
+            draw(app, session, cache, input, &mut clock)?;
         }
-        let event = bus.recv(wait(app)).unwrap_or(AppEvent::Tick);
-        let mut resized = matches!(event, AppEvent::Resize(_));
-        let mut effects = app.update(event);
-        while let Some(event) = bus.try_recv() {
-            resized |= matches!(event, AppEvent::Resize(_));
-            effects.extend(app.update(event));
-        }
+        let (effects, resized) = take_events(app, bus, &mut clock);
         if resized
             && running.is_none()
             && let Some(cell) = cells.changed(window_cell())
@@ -776,6 +767,54 @@ fn event_loop(
             }
         }
     }
+}
+
+/// Draws a frame, and follows a screen change the draw made (an inline viewport falling back to
+/// full screen).
+fn draw(
+    app: &mut App,
+    session: &mut TerminalSession<Crossterm>,
+    cache: &mut ArtworkCache,
+    input: &InputReader,
+    clock: &mut FrameClock,
+) -> anyhow::Result<()> {
+    // Placing the inline viewport again asks for the cursor position.
+    let _paused = session.draw_queries().then(|| input.pause());
+    let painter = ArtPainter::new(cache);
+    clock.drawing(bytes_written());
+    let mut render = None;
+    session.draw(|frame| {
+        let start = clock.now();
+        app.render(frame, Some(&painter));
+        render = start.map(|start| start.elapsed());
+    })?;
+    clock.drawn(render, bytes_written());
+    let used = painter.into_used();
+    cache.update(used);
+    if session.take_screen_change() {
+        ScreenHook::enter(cache);
+        follow_session(app, session);
+    }
+    Ok(())
+}
+
+/// Waits for an event, or for the time to tick, then updates the app with it and with every
+/// event waiting behind it. The effects they asked for, and whether the terminal resized.
+fn take_events(app: &mut App, bus: &EventBus, clock: &mut FrameClock) -> (Vec<Effect>, bool) {
+    let (event, sent) = bus
+        .recv_stamped(wait(app))
+        .unwrap_or((AppEvent::Tick, None));
+    let mut resized = matches!(event, AppEvent::Resize(_));
+    let (kind, start) = (event.kind(), clock.now());
+    let mut effects = app.update(event);
+    clock.updated(kind, sent, start);
+    while let Some((event, sent)) = bus.try_recv_stamped() {
+        resized |= matches!(event, AppEvent::Resize(_));
+        let (kind, start) = (event.kind(), clock.now());
+        effects.extend(app.update(event));
+        clock.updated(kind, sent, start);
+    }
+    (effects, resized)
 }
 
 /// How long to wait for an event: until the position reaches its next whole second while

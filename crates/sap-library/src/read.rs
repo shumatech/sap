@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, Row, params_from_iter};
@@ -506,21 +506,29 @@ impl LibraryRead for ReadConn {
     }
 
     fn artists(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, LibraryError> {
-        self.artist_rows(view, browse).map_err(LibraryError::new)
+        timed("artists", || {
+            self.artist_rows(view, browse).map_err(LibraryError::new)
+        })
     }
 
     fn albums(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, LibraryError> {
-        self.album_rows(scope, browse).map_err(LibraryError::new)
+        timed("albums", || {
+            self.album_rows(scope, browse).map_err(LibraryError::new)
+        })
     }
 
     fn track_rows(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<TrackRow>, LibraryError> {
-        let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
-        Ok(fetched.into_iter().map(Fetched::into_row).collect())
+        timed("track rows", || {
+            let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
+            Ok(fetched.into_iter().map(Fetched::into_row).collect())
+        })
     }
 
     fn tracks(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Track>, LibraryError> {
-        let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
-        Ok(fetched.into_iter().map(|f| f.track).collect())
+        timed("tracks", || {
+            let fetched = self.fetch(set, browse).map_err(LibraryError::new)?;
+            Ok(fetched.into_iter().map(|f| f.track).collect())
+        })
     }
 
     fn locate(&self, track: TrackId) -> Result<Option<Located>, LibraryError> {
@@ -557,9 +565,28 @@ impl LibraryRead for ReadConn {
         scope: ArtistScope,
         browse: &Browse,
     ) -> Result<Totals, LibraryError> {
-        self.totals_of(view, scope, browse)
-            .map_err(LibraryError::new)
+        timed("totals", || {
+            self.totals_of(view, scope, browse)
+                .map_err(LibraryError::new)
+        })
     }
+}
+
+/// Runs a Library query, logging how long it took under `sap_timing` when frame timings are on
+/// (DESIGN.md §7.7). The queries run on the UI thread, so their time is part of a frame's.
+fn timed<T>(query: &'static str, run: impl FnOnce() -> T) -> T {
+    if !tracing::enabled!(target: "sap_timing", tracing::Level::DEBUG) {
+        return run();
+    }
+    let start = Instant::now();
+    let result = run();
+    tracing::debug!(
+        target: "sap_timing",
+        query,
+        micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
+        "library query"
+    );
+    result
 }
 
 /// A track with what the Tracks pane shows about its album.

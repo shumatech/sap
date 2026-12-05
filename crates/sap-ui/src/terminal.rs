@@ -37,7 +37,7 @@ use ratatui::{Frame, Terminal, TerminalOptions, Viewport};
 
 use crate::graphics::ArtworkCache;
 
-pub use console::{Crossterm, install_panic_hook};
+pub use console::{CountedStdout, Crossterm, bytes_written, install_panic_hook};
 use placed::Placed;
 
 /// The column the hidden cursor rests in between inline frames (see the module docs).
