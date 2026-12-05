@@ -3763,7 +3763,14 @@ These are measurements and aims, not assertions. They guide profiling.
 - A filtered refresh is shown in under about 100 ms. Measured in step 17: a word search runs all
   four Library queries over 100k tracks in 72 ms. A substring filter has to scan the tracks, about
   13 ms per 100k rows. Going much lower would need an FTS5 trigram index, which can come later if
-  profiling shows a need.
+  profiling shows a need. After step 46c, applying a word filter over 100k tracks takes about
+  106 ms, moving between artists under 1 ms, and the first frame about 42 ms.
+- **A known limit:** the Tracks pane of every track (*All artists*, *All albums*) reads and
+  builds every track's row when it opens: about 350 ms at 100k tracks, about 10 ms in a
+  collection of ordinary size. Loading a pane's rows as they're shown would fix it; it waits for
+  a need.
+- The frame timings' percentiles are a bucket's top, up to an eighth above the true value; the
+  maximum is exact.
 
 ### 7.8 Manual test matrix
 

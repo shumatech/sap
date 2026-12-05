@@ -114,6 +114,7 @@ fn the_summary() {
     assert_eq!(
         summary,
         "frame timings: 3 frames, the first 85.0ms after launch
+(p50, p90 and p99 are up to an eighth above the true value; max is exact)
                     p50      p90      p99      max
 update            100µs    100µs    100µs    100µs
 render            2.0ms   12.0ms   12.0ms   12.0ms

@@ -3813,6 +3813,21 @@ on a generated 100k library.
 | F6 | Open: in the real kitty run, nearly every frame wrote exactly 18,431 bytes, about 13 frames a second for 2¼ minutes, and some ticks rendered for about 20 ms. The workloads don't do this, even with the player's artwork drawn. | Your `sap_timing` summaries (kitty: bytes p50 = p90 = p99 = 18,431; tmux with `blocks`: p50 831). | A trace run in kitty (`SAP_LOG=info,sap_timing=trace`) to see which events and frames write it; then a finding of its own. | Investigation |
 | F7 | In tmux with passthrough off, the probe waits 200 ms and artwork falls back to `blocks`. | tmux run: `timed out in 200 ms`, first frame 246 ms (53 ms in kitty). | Recorded as step 64. | Small |
 
+**Outcomes** (reviewed 2026-12-05): F1–F4 fixed in 46c1–46c4; F7 is step 64.
+
+- **F6, resolved, not a bug:** a trace run in kitty (paging through every artist, album, track
+  and a filter playlist's entries, then playing) showed no frame writing 18,431 bytes. That
+  figure was the top of the histogram's bucket for 16,384–18,431, which the summary printed as
+  if exact (fixed in 46c5). Of 1,238 frames, 717 were artwork arriving, about 16 KB each (a new
+  image sent to kitty); keys wrote about 4.9 KB at the median, idle ticks 25–151 bytes. The
+  earlier 20 ms ticks were filters applied on a tick, before F1's fix. The slowest frames: a
+  28 ms key (most likely loading the filter playlist), a 10 ms key (paging the tracks), a 6.7 ms
+  first redraw; render p99 575 µs.
+- **F5, dropped:** idle ticks cost about 0.2 ms and 25 bytes a second in a real terminal, which
+  doesn't pay for views reporting whether they changed.
+- **F2b, deferred:** in Scott's library, paging every track costs about 10 ms a query; the
+  349 ms is at 100k tracks. Recorded as a known limit in DESIGN.md §7.7.
+
 Not findings: scanning is about 52 µs a file and linear; a keystroke in the filter bar draws in
 about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks matches in at most
 6.5 ms; the flush is under 0.1 ms; making the app takes 0.3 ms.
@@ -3876,6 +3891,14 @@ about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks ma
 - **Tests:** a longer duration is never narrower (proptest); the Queue's snapshots are
   unchanged.
 - **Commit:** `Size the queue's time column once`
+
+#### Step 46c5 — Percentiles marked approximate (`sap`)
+
+- **`sap_timing`'s summary** says that p50, p90 and p99 are up to an eighth above the true value
+  (a bucket's top), and max is exact: a bucket's top was taken for an exact figure (F6).
+- **Docs:** the outcomes of F5, F6 and F2b in step 46c; the 100k-track limit in DESIGN.md §7.7.
+- **Tests:** the summary's text.
+- **Commit:** `Mark the timing percentiles as approximate`
 
 #### Step 46d — Performance budgets and benchmarks
 
@@ -4078,5 +4101,6 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 46c2 | Per-album facts once per album | ☑ |
 | 46c3 | *All* totals from the artist rows | ☑ |
 | 46c4 | The queue's time column | ☑ |
+| 46c5 | Percentiles marked approximate | ☑ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

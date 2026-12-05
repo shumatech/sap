@@ -235,6 +235,11 @@ impl fmt::Display for Recorder {
             write!(f, ", the first {} after launch", short(micros(first)))?;
         }
         writeln!(f)?;
+        // A percentile is the top of its bucket, which a reader could take for an exact figure.
+        writeln!(
+            f,
+            "(p50, p90 and p99 are up to an eighth above the true value; max is exact)"
+        )?;
         writeln!(
             f,
             "{:<14}{:>9}{:>9}{:>9}{:>9}",
