@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use sap_core::model::Track;
-use sap_core::ports::{ArtistScope, Browse, LibraryRead as _, TrackSet};
+use sap_core::model::{Track, TrackId};
+use sap_core::ports::{Browse, LibraryRead as _, TrackSet};
 
 use super::driver::Driver;
 
@@ -17,14 +17,16 @@ const TYPING: Duration = Duration::from_millis(60);
 /// Long enough for the filter bar to apply what was typed.
 const PAUSE: Duration = Duration::from_millis(200);
 
-/// The first `count` tracks of the library, by album.
+/// The first `count` tracks of the library, by id: read by id, so setting up a queue doesn't
+/// read and sort the whole library.
 fn tracks(driver: &mut Driver, count: usize) -> Vec<Track> {
     let reader = driver.harness().library().reader();
-    let mut tracks = reader
-        .tracks(&TrackSet::AllAlbums(ArtistScope::All), &Browse::default())
-        .unwrap_or_else(|error| panic!("reading the library: {error}"));
-    tracks.truncate(count);
-    tracks
+    let ids = (1..=i64::try_from(count).unwrap_or(i64::MAX))
+        .map(TrackId)
+        .collect();
+    reader
+        .tracks(&TrackSet::Tracks(ids), &Browse::default())
+        .unwrap_or_else(|error| panic!("reading the library: {error}"))
 }
 
 /// Nothing more: making the app and its first frame is the workload.
@@ -54,7 +56,9 @@ pub(super) fn filter(driver: &mut Driver) {
 }
 
 pub(super) fn quick_find(driver: &mut Driver) {
-    driver.step("to tracks").keys("right right");
+    // The Library starts on the first artist and album: *All artists* and *All albums* make
+    // the Tracks pane every track.
+    driver.step("to all tracks").keys("home right home right");
     driver.step("open").keys("/");
     driver.step("typing").type_text("karon", TYPING);
     driver.step("close").keys("esc");

@@ -3678,6 +3678,23 @@ out to fit; a line that doesn't fit is cut with an ellipsis.
   `FakeLibrary::set_audio` sets a track's encoding.
 - **Commit:** `Add a three-line style to the Tracks pane`
 
+#### Step 64 — Probing through tmux (`sap-ui`) — recorded 2026-12-05, not started
+
+Found in step 46b2's manual check: in tmux inside kitty, with tmux's `allow-passthrough` off
+(its default), sap's probe timed out after 200 ms (`no images … tmux · timed out`) and fell back
+to `blocks`. DESIGN.md §5 says ratatui-image's `Picker` turns passthrough on for the pane, but
+sap's own probe runs before any `Picker` exists, so the image query never reaches kitty and the
+`Picker` is never made. The 200 ms also lands on the time to the first frame.
+
+- **Fix:** inside tmux (`TMUX` set), turn passthrough on for the pane before probing
+  (`tmux set -p allow-passthrough on`), the side effect DESIGN.md §5 already documents for the
+  `Picker`. If the command fails (an old tmux without the option), probe as now.
+- **Tests:** the probe asks for passthrough only inside tmux, and goes on when the command fails
+  (through a fake command runner).
+- **Manual check:** tmux inside kitty with `allow-passthrough` off: kitty images, and the probe
+  answered in a few milliseconds in the log.
+- **Commit:** `Turn on tmux passthrough before probing`
+
 ### Phase 7 — Hardening and release
 
 #### Step 46a — Fuzz targets
@@ -3779,7 +3796,38 @@ timings in the app in 46b2. The profiling itself is step 46c.
 - **Follow-up:** each finding you approve becomes a step of its own (46c1, 46c2, …), done before
   46d. A finding that changes the design goes through §1.1's redesign route. Profiles aren't
   committed.
-- **Commit:** `Record profiling findings` (docs only)
+- **Commit:** `Record profiling findings` (docs, and the workload fixes below)
+
+**Profiled 2026-12-05:** every workload at 100k tracks with `blocks` and `kitty`, the scan at
+500 and 5,000 files, and the real app with frame timings in kitty and in tmux inside kitty. Times
+are this machine's, for comparing before and after; queries were also timed alone in `sqlite3`
+on a generated 100k library.
+
+| # | Finding | Evidence | Proposed change | Size |
+|---|---|---|---|---|
+| F1 | Queries scoped to one artist read nearly every track: with no statistics, SQLite picks the `tracks_preferred` index (`preferred = 1`, about 95% of the rows) and then filters on the artist, instead of artist → albums → tracks. | Browse spends 82% in `LibraryView::refresh`, the `albums` and `totals` queries about 16 ms each; moving between artists is 32 ms at p90. Alone: 16 ms → 0.3 ms with `+t.preferred` or after `ANALYZE`. The same holds for *All albums* of an artist (`track_rows`). | Drop the `tracks_preferred` index (no query is helped by an index that matches nearly every row), editing `0001` while unreleased (step 62). Check the plans of the other Library queries with `EXPLAIN QUERY PLAN` tests so a planner change can't bring it back. | Small |
+| F2 | The Tracks pane of every track (*All artists*, *All albums*) takes about half a second to open at 100k. | Quick-find workload: 488 ms for that frame, 70% in `track_rows`. Of its SQL (140 ms), 118 ms is the per-track multi-disc `EXISTS`, which for a one-disc album reads all its tracks to say no, again for every track. The rest is building 95k `Track`s, their credits and sort keys, and the pane's rows. | (a) Work out multi-disc and shared-title once per album (a grouped subquery joined in, or columns on `albums` kept by the writer): about 100 ms off, and off every track list. (b) A design question: load a pane's rows lazily (ids and sort keys first, details for the rows shown), for a pane of every track to open in a frame. | (a) Small; (b) Large, redesign |
+| F3 | The *All* totals read the whole library again just after the artists query has. | `totals(All)` is 23–35% of startup and of each filter applied, about 25 ms at 100k. The album-artist view's totals follow from the artist rows (rows, the album and track counts summed). | Work out the *All* totals from the artist rows in the album-artist view, adding the duration to the artists query. Keep the query for the track-artist view, where tracks are counted under several artists. | Small |
+| F4 | The Queue view does work over every entry on every frame. | 0.55–0.6 ms a frame with 5,000 entries, against 0.08 ms for a Library frame; 76% of it formats every entry's duration to find the time column's width. The title sums the durations again. | Size the time column from the longest duration, formatted once; keep the rest. Revisit if 50k-entry queues matter. | Small |
+| F5 | Every event redraws the whole screen, changed or not: `App::update` always sets `dirty`. | Idle ticks (once a second) and keys that do nothing each draw a frame; 0.1–0.2 ms in the workloads, but up to 5–20 ms in the real kitty run (F6). | Low priority on its own. Revisit after F6: if frames are costly in a real terminal, views say whether they changed. | Medium |
+| F6 | Open: in the real kitty run, nearly every frame wrote exactly 18,431 bytes, about 13 frames a second for 2¼ minutes, and some ticks rendered for about 20 ms. The workloads don't do this, even with the player's artwork drawn. | Your `sap_timing` summaries (kitty: bytes p50 = p90 = p99 = 18,431; tmux with `blocks`: p50 831). | A trace run in kitty (`SAP_LOG=info,sap_timing=trace`) to see which events and frames write it; then a finding of its own. | Investigation |
+| F7 | In tmux with passthrough off, the probe waits 200 ms and artwork falls back to `blocks`. | tmux run: `timed out in 200 ms`, first frame 246 ms (53 ms in kitty). | Recorded as step 64. | Small |
+
+Not findings: scanning is about 52 µs a file and linear; a keystroke in the filter bar draws in
+about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks matches in at most
+6.5 ms; the flush is under 0.1 ms; making the app takes 0.3 ms.
+
+**Workload fixes found on the way** (in this step's commit):
+
+- The scan workload hard-linked the fixtures, so every copy had the same tags and one duplicate
+  group held about 2,000 copies: 2.8 ms a file at 5,000 files, reranking that group on every
+  batch. Each copy is now its own track (`TagWriter`), and the scan is linear.
+- The quick-find workload searched the first album's 20 tracks: the Library starts on the first
+  artist. It goes to *All artists* and *All albums* first now.
+- The queue workload read and sorted the whole library to queue 5,000 tracks; it reads them by
+  id now.
+- `SyntheticArt` didn't serve the player's `ArtKey::File`, so the player only ever drew the
+  built-in image; three files in four have a cover now.
 
 #### Step 46d — Performance budgets and benchmarks
 
@@ -3973,9 +4021,10 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 61 | No ASCII artwork | ☑ |
 | 62 | One migration per release | ☑ |
 | 63 | Three-line tracks | ☑ |
+| 64 | Probing through tmux | ☐ |
 | 46a | Fuzz targets | ☑ |
 | 46b1 | Performance workloads and profiling | ☑ |
 | 46b2 | Frame timings | ☑ |
-| 46c | Profiling pass | ☐ |
+| 46c | Profiling pass | ☑ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

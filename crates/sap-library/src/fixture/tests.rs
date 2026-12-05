@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
-use sap_core::model::{AlbumId, ArtKey, ArtistId};
+use sap_core::model::{AlbumId, ArtKey, ArtistId, Locator};
 use sap_core::ports::ArtProvider as _;
 
 use super::*;
@@ -253,4 +253,14 @@ fn synthetic_art_covers_some_albums_and_artists() {
     assert_eq!(art.load(&ArtKey::Album(AlbumId(4))).unwrap(), None);
     assert!(art.load(&ArtKey::Artist(ArtistId(3))).unwrap().is_some());
     assert_eq!(art.load(&ArtKey::Artist(ArtistId(1))).unwrap(), None);
+    let covered = (0..100)
+        .filter(|index| {
+            let file = ArtKey::File(Locator::File(format!("/synthetic/{index}.flac").into()));
+            art.load(&file).unwrap().is_some()
+        })
+        .count();
+    assert!(
+        (50..=95).contains(&covered),
+        "about three files in four: {covered}"
+    );
 }

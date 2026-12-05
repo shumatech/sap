@@ -393,8 +393,8 @@ fn extension(codec: &Codec) -> &'static str {
     }
 }
 
-/// Covers for a [`LibraryFixture::synthetic`] library: three albums in four have one, and one
-/// artist in three an image. They're 600×600 JPEGs, as a typical `cover.jpg` is, made once, so
+/// Covers for a [`LibraryFixture::synthetic`] library: three albums in four have one, one artist
+/// in three an image, and three files in four a folder image (the player's artwork). They're 600×600 JPEGs, as a typical `cover.jpg` is, made once, so
 /// loading one costs no more than reading a file would.
 pub struct SyntheticArt {
     covers: Vec<Vec<u8>>,
@@ -458,6 +458,13 @@ impl ArtProvider for SyntheticArt {
         Ok(match key {
             ArtKey::Album(album) if album.0 % 4 != 0 => self.cover(album.0),
             ArtKey::Artist(artist) if artist.0 % 3 == 0 => self.cover(artist.0 + 3),
+            // The player's artwork: the file's folder image, three files in four.
+            ArtKey::File(locator) => {
+                let hash = locator.to_string().bytes().fold(0i64, |hash, byte| {
+                    hash.wrapping_mul(31).wrapping_add(i64::from(byte))
+                });
+                (hash % 4 != 0).then(|| self.cover(hash)).flatten()
+            }
             _ => None,
         })
     }
