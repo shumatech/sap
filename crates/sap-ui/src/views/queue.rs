@@ -515,13 +515,14 @@ impl Component for QueueView {
         }
         // The rows start after the list's gutter, and keep a column clear on the right.
         let row_width = inner.width.saturating_sub(2);
+        // The longest length is the widest (`fmt_duration` never gets narrower), so only it is
+        // formatted, not every entry's, on every frame (DESIGN.md §7.7).
         let time = queue
             .entries()
             .iter()
             .filter_map(|entry| entry.track.duration)
-            .map(|duration| width(&fmt_duration(duration)))
             .max()
-            .unwrap_or(0);
+            .map_or(0, |longest| width(&fmt_duration(longest)));
         let time = u16::try_from(time).unwrap_or(u16::MAX);
         let columns = Columns::new(self.style, area.width, row_width, queue.len(), time);
         let mut list_area = inner;

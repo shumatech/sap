@@ -3870,7 +3870,11 @@ about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks ma
 
 #### Step 46c4 — The queue's time column (F4, `sap-ui`)
 
-- Size the Queue view's time column from the longest duration, formatted once.
+- **`QueueView::render`:** the time column's width comes from the longest length, formatted
+  once, not from formatting every entry's on every frame.
+- **Measured with 5,000 entries:** a frame renders in 0.14 ms, from 0.56–0.6 ms.
+- **Tests:** a longer duration is never narrower (proptest); the Queue's snapshots are
+  unchanged.
 - **Commit:** `Size the queue's time column once`
 
 #### Step 46d — Performance budgets and benchmarks
@@ -4073,6 +4077,6 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 46c1 | Queries for one artist | ☑ |
 | 46c2 | Per-album facts once per album | ☑ |
 | 46c3 | *All* totals from the artist rows | ☑ |
-| 46c4 | The queue's time column | ☐ |
+| 46c4 | The queue's time column | ☑ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

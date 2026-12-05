@@ -152,10 +152,23 @@ fn ago(count: u64, unit: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
+    }
+
+    proptest! {
+        /// The Queue view sizes its time column from the longest length alone.
+        #[test]
+        fn a_longer_duration_is_never_narrower(a in 0u64..400_000, b in 0u64..400_000) {
+            let (shorter, longer) = (a.min(b), a.max(b));
+            prop_assert!(
+                fmt_duration(secs(shorter)).len() <= fmt_duration(secs(longer)).len()
+            );
+        }
     }
 
     #[test]
