@@ -558,6 +558,19 @@ fn an_album_has_several_discs_when_a_track_is_past_disc_1_or_says_so() {
     assert_eq!(multi(&single), [false; 2], "a missing number is disc 1");
     assert_eq!(multi(&[said]), [true], "its tags say so");
     assert_eq!(multi(&[only_two]), [true], "only disc 2 is here");
+    // Worked out from the whole album, not from the tracks a filter lets through.
+    let filtered = Browse {
+        all_copies: true,
+        filter: sap_core::filter::parse("path=/music/e/1").unwrap(),
+    };
+    let rows = reader
+        .track_rows(&TrackSet::AllAlbums(ArtistScope::All), &filtered)
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|row| row.multi_disc).collect::<Vec<_>>(),
+        [true],
+        "disc 2 is filtered out"
+    );
 }
 
 #[test]

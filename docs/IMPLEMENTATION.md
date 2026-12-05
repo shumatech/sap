@@ -3844,7 +3844,16 @@ about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks ma
 
 #### Step 46c2 — Per-album facts once per album (F2a, `sap-library`)
 
-- Work out multi-disc and shared-title once per album, not once per track, in the track queries.
+- **`fetch`:** the track queries read `TRACK_COLUMNS_WITHOUT_FACTS` (the album's two facts left
+  `0`) and no longer `TITLE_SHARED`, which repeated the shared-title test. `fill_album_facts`
+  then works out multi-disc and shared-title with one query over the albums fetched, before
+  sorting (a track's disc counts once its album has several). `track_fields!` gives both
+  column lists their fields. Writing and reranking, which read a few rows, keep
+  `TRACK_COLUMNS`.
+- **Measured at 100k tracks:** the pane of every track opens in 349 ms, from 488 ms; the rest
+  is building its 95k rows (F2b).
+- **Tests:** the existing multi-disc and shared-title tests, and a filter that leaves out an
+  album's disc 2 still finds it has two.
 - **Commit:** `Work out album facts once per album`
 
 #### Step 46c3 — *All* totals from the artist rows (F3, `sap-ui`, `sap-library`)
@@ -4056,7 +4065,7 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 46b2 | Frame timings | ☑ |
 | 46c | Profiling pass | ☑ |
 | 46c1 | Queries for one artist | ☑ |
-| 46c2 | Per-album facts once per album | ☐ |
+| 46c2 | Per-album facts once per album | ☑ |
 | 46c3 | *All* totals from the artist rows | ☐ |
 | 46c4 | The queue's time column | ☐ |
 | 46d | Performance budgets and benchmarks | ☐ |

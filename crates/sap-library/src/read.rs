@@ -7,7 +7,7 @@
 //! folded) and ignored articles (DESIGN.md §3.6), so it follows `library.ignore_articles` without
 //! touching the database.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -191,9 +191,11 @@ impl ReadConn {
                 album_artist: row.get(at + 4)?,
                 alternates: row.get(at + 5)?,
                 album_edition: row.get(at + 6)?,
-                title_shared: row.get(at + 7)?,
+                title_shared: false,
             });
         }
+        // Before sorting: a track's disc counts once its album is known to have several.
+        self.fill_album_facts(&mut fetched)?;
         match set {
             // Within one album, the album parts of the key are all the same.
             TrackSet::Album { .. } | TrackSet::AllAlbums(_) => {
@@ -207,6 +209,33 @@ impl ReadConn {
         }
         self.fill_credits(&mut fetched)?;
         Ok(fetched)
+    }
+
+    /// Fills in each track's album facts, worked out once per album: whether the album has
+    /// several discs, and whether another album of its artist has its title.
+    fn fill_album_facts(&self, fetched: &mut [Fetched]) -> Result<(), DbError> {
+        let albums: BTreeSet<i64> = fetched.iter().map(|f| f.album.0).collect();
+        if albums.is_empty() {
+            return Ok(());
+        }
+        let list = albums.iter().map(i64::to_string).collect::<Vec<_>>();
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT al.id, EXISTS (SELECT 1 FROM tracks d WHERE d.album_id = al.id \
+               AND (d.disc_no > 1 OR d.disc_total > 1)), {TITLE_SHARED} \
+             FROM albums al WHERE al.id IN (SELECT value FROM json_each(?1))"
+        ))?;
+        let facts = statement
+            .query_map([format!("[{}]", list.join(","))], |row| {
+                Ok((row.get::<_, i64>(0)?, (row.get(1)?, row.get(2)?)))
+            })?
+            .collect::<Result<HashMap<i64, (bool, bool)>, _>>()?;
+        for f in fetched {
+            let (multi_disc, title_shared) = facts.get(&f.album.0).copied().unwrap_or_default();
+            f.track.multi_disc = multi_disc;
+            f.track.title_shared = title_shared;
+            f.title_shared = title_shared;
+        }
+        Ok(())
     }
 
     /// Fills each track's credited artists from `track_artists`.
@@ -748,11 +777,11 @@ fn fetch_sql(set: &TrackSet, browse: &Browse) -> (String, Vec<Value>) {
         }
     };
     let sql = format!(
-        "SELECT {TRACK_COLUMNS}, al.id, al.title, al.sort_title, al.year, ar.name, \
+        "SELECT {TRACK_COLUMNS_WITHOUT_FACTS}, al.id, al.title, al.sort_title, al.year, ar.name, \
            CASE WHEN t.preferred = 1 AND t.copy_group IS NOT NULL THEN \
              (SELECT count(*) FROM tracks o \
               WHERE o.copy_group = t.copy_group AND o.preferred = 0) \
-           ELSE 0 END, al.edition, {TITLE_SHARED} \
+           ELSE 0 END, al.edition \
          FROM tracks t JOIN albums al ON al.id = t.album_id \
          JOIN artists ar ON ar.id = al.artist_id \
          WHERE {condition}"
@@ -790,18 +819,33 @@ pub(crate) fn credits(
 const TITLE_SHARED: &str = "EXISTS (SELECT 1 FROM albums ts \
     WHERE ts.artist_id = al.artist_id AND ts.title_key = al.title_key AND ts.id <> al.id)";
 
+/// The track's own columns, which every track query reads first.
+macro_rules! track_fields {
+    () => {
+        "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
+         t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
+         t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
+         t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
+         t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, \
+         t.rg_track_peak, t.rg_album_peak, t.edition"
+    };
+}
+
 /// The `tracks` columns [`track_from_row`] reads, in order, for a query aliasing `tracks` as `t`,
 /// then whether its album has more than one disc, and whether another album of the album's
 /// artist has its title.
-pub(crate) const TRACK_COLUMNS: &str = "t.id, t.locator, t.title, t.artist, t.album_artist, t.album, \
-    t.genre, t.year, t.track_no, t.track_total, t.disc_no, t.disc_total, t.compilation, \
-    t.sort_artist, t.sort_album_artist, t.sort_album, t.sort_title, t.duration_ms, t.codec, \
-    t.bitrate_mode, t.bitrate_kbps, t.sample_rate, t.bit_depth, t.channels, t.rg_track_gain, \
-    t.rg_album_gain, t.recording_id, t.mb_release_id, t.mb_release_group_id, t.rg_track_peak, \
-    t.rg_album_peak, t.edition, EXISTS (SELECT 1 FROM tracks d WHERE d.album_id = t.album_id \
-    AND (d.disc_no > 1 OR d.disc_total > 1)), EXISTS (SELECT 1 FROM albums ta \
-    JOIN albums ts ON ts.artist_id = ta.artist_id AND ts.title_key = ta.title_key \
-    AND ts.id <> ta.id WHERE ta.id = t.album_id)";
+pub(crate) const TRACK_COLUMNS: &str = concat!(
+    track_fields!(),
+    ", EXISTS (SELECT 1 FROM tracks d WHERE d.album_id = t.album_id \
+     AND (d.disc_no > 1 OR d.disc_total > 1)), EXISTS (SELECT 1 FROM albums ta \
+     JOIN albums ts ON ts.artist_id = ta.artist_id AND ts.title_key = ta.title_key \
+     AND ts.id <> ta.id WHERE ta.id = t.album_id)"
+);
+
+/// [`TRACK_COLUMNS`] with the album's two facts left `0`, for a query of many tracks, which
+/// works them out once per album instead ([`ReadConn::fill_album_facts`]): per track, the
+/// multi-disc test reads every track of a one-disc album, again for each of them (step 46c, F2).
+const TRACK_COLUMNS_WITHOUT_FACTS: &str = concat!(track_fields!(), ", 0, 0");
 
 /// How many columns [`TRACK_COLUMNS`] has.
 pub(crate) const TRACK_COLUMN_COUNT: usize = 34;
