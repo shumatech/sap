@@ -73,6 +73,33 @@ impl LibraryFixture {
         Self { db, _dir: dir }
     }
 
+    /// A library that starts as a copy of the database saved at `path` (by
+    /// [`LibraryFixture::save`]), so changing it leaves the saved one as it was.
+    #[must_use]
+    pub fn copy_of(path: &Path) -> Self {
+        let dir = ok(tempfile::tempdir().map_err(|source| DbError::Directory {
+            path: std::env::temp_dir(),
+            source,
+        }));
+        let file = dir.path().join("library.db");
+        ok(
+            std::fs::copy(path, &file).map_err(|source| DbError::Directory {
+                path: path.to_owned(),
+                source,
+            }),
+        );
+        let db = ok(LibraryDb::open(&file));
+        Self { db, _dir: dir }
+    }
+
+    /// Saves the database, whole, to the new file `path`: for [`LibraryFixture::copy_of`].
+    pub fn save(&self, path: &Path) {
+        ok(self
+            .db
+            .conn()
+            .execute("VACUUM INTO ?1", [path.to_string_lossy().as_ref()]));
+    }
+
     /// The database.
     #[must_use]
     pub fn db(&self) -> &LibraryDb {

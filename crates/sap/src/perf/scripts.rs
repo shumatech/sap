@@ -19,7 +19,7 @@ const PAUSE: Duration = Duration::from_millis(200);
 
 /// The first `count` tracks of the library, by id: read by id, so setting up a queue doesn't
 /// read and sort the whole library.
-fn tracks(driver: &mut Driver, count: usize) -> Vec<Track> {
+pub(super) fn tracks(driver: &mut Driver, count: usize) -> Vec<Track> {
     let reader = driver.harness().library().reader();
     let ids = (1..=i64::try_from(count).unwrap_or(i64::MAX))
         .map(TrackId)

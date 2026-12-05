@@ -3927,11 +3927,25 @@ on-demand instruction counts in 46d2, which needs valgrind and the `gungraun` ru
 DESIGN.md §7.7, *Instruction counts*. Needs `valgrind` (Arch) and
 `cargo install gungraun-runner --version 0.20.1` (the runner matches the library's version).
 
-- **`cargo xtask perf [--against <rev>]`:** the §7.7 instruction-count benchmarks with
-  `gungraun`. Before starting, confirm the crate's current name and how its runner is installed.
-  The command builds the revision (default `HEAD`) in a worktree under `target/`, compares, and
-  flags changes over 2%. It isn't part of the gate.
-- **Tests:** `xtask perf` against `HEAD` on a clean tree reports no change (manual).
+- **Benchmarks:** `crates/sap/benches/instructions.rs` (`gungraun` 0.20.1, a new
+  dev-dependency; `required-features = ["perf"]`), over `perf::bench`: `prepared` (a copy of
+  the saved library named by `SAP_PERF_LIBRARY`, and the covers), `Session` (start, keys, wait,
+  redraw) and `ScanFile`. Callgrind, Gungraun's default, rather than Cachegrind: the same
+  instruction counts, with no client requests to add. Gungraun clears the environment, so the
+  benchmarks pass `SAP_PERF_LIBRARY` through.
+- **Saved libraries:** `LibraryFixture::save` (`VACUUM INTO`) and `copy_of`; the workload
+  runner's `--save-library FILE`.
+- **`cargo xtask perf [--against <rev>] [--tracks <n>]`:** checks for valgrind and
+  `gungraun-runner`; checks the revision out in `target/perf/worktree`; for it and then the
+  working tree, saves the library and runs the benchmarks, sharing `target/perf/build` and
+  Gungraun's home `target/perf/gungraun`. The revision saves the baseline `against`; the working
+  tree compares with `--callgrind-limits=ir=2%`. The worktree is removed afterwards, on failure
+  too. A revision from before this step has no `--save-library`, so it fails with a message.
+- **Measured** on 10k tracks: two runs differ by under 0.1% (a scan's file, which allocates
+  around SQLite's pages), by a few parts in a million otherwise; the 11 benchmarks take about a
+  minute a side.
+- **Tests:** the arguments (`--against`, `--tracks`, defaults, refusals); a saved library copies
+  whole. Manual: `xtask perf` against `HEAD` on a clean tree reports no change.
 - **Commit:** `Add instruction-count benchmarks`
 
 #### Step 47 — Packaging and release tooling
@@ -4118,5 +4132,5 @@ DESIGN.md §7.7, *Instruction counts*. Needs `valgrind` (Arch) and
 | 46c4 | The queue's time column | ☑ |
 | 46c5 | Percentiles marked approximate | ☑ |
 | 46d1 | Work budgets | ☑ |
-| 46d2 | Instruction counts | ☐ |
+| 46d2 | Instruction counts | ☑ |
 | 47 | Packaging and release tooling | ☐ |

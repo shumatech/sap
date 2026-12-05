@@ -58,9 +58,15 @@ required-features = ["perf"]
 name = "allocations"
 required-features = ["perf"]
 
+[[bench]]
+name = "instructions"
+harness = false
+required-features = ["perf"]
+
 [dev-dependencies]
 assert_cmd.workspace = true
 dhat.workspace = true
+gungraun.workspace = true
 insta.workspace = true
 sap-fixtures.workspace = true
 sap-library = { workspace = true, features = ["test-support"] }

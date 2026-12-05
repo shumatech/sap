@@ -264,3 +264,20 @@ fn synthetic_art_covers_some_albums_and_artists() {
         "about three files in four: {covered}"
     );
 }
+
+#[test]
+fn a_saved_library_is_copied_whole() {
+    let library = LibraryFixture::synthetic(300, 2);
+    let dir = tempfile::tempdir().unwrap();
+    let saved = dir.path().join("saved.db");
+    library.save(&saved);
+    let mut copy = LibraryFixture::copy_of(&saved);
+    assert_eq!(dump(&copy), dump(&library));
+    let source = copy.source("More", "/more");
+    copy.add(source, track("/more/a.flac"));
+    assert_eq!(
+        LibraryFixture::copy_of(&saved).count("tracks"),
+        300,
+        "the saved one is as it was"
+    );
+}

@@ -7,6 +7,7 @@ mod ci;
 mod fixtures;
 mod fuzz;
 mod headers;
+mod perf;
 mod profile;
 mod sample;
 mod tools;
@@ -27,6 +28,10 @@ Commands:
   fuzz [TARGET] [--time SECONDS]
                   Fuzz one target, or each in turn, for 300 s each by default (needs nightly
                   and cargo-fuzz); the targets: filter, m3u, tags
+  perf [--against REV] [--tracks N]
+                  Count the benchmarks' instructions under Callgrind, the working tree against
+                  REV (default HEAD), failing on growth over 2% (needs valgrind and
+                  gungraun-runner; on demand, minutes at 100,000 tracks)
   profile [WORKLOAD [OPTIONS]]
                   Profile a performance workload under perf into target/profile/WORKLOAD.svg
                   (needs perf and cargo-flamegraph); without one, list the workloads
@@ -50,6 +55,7 @@ fn main() -> ExitCode {
         ["fixtures"] => fixtures::run(&root),
         ["fuzz", rest @ ..] => fuzz_command(&root, rest),
         ["profile", rest @ ..] => profile::run(&root, rest),
+        ["perf", rest @ ..] => perf::parse(rest).and_then(|request| perf::run(&root, &request)),
         ["sample-library"] => sample::run(&root),
         ["test", "--sample"] => ci::sample_tests(&root),
         ["test", "--bus"] => ci::bus_tests(&root),

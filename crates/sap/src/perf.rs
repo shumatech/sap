@@ -15,6 +15,7 @@
 //! println!("{report}");
 //! ```
 
+pub mod bench;
 #[cfg(test)]
 mod budgets;
 mod driver;

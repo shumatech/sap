@@ -3449,6 +3449,8 @@ sap/
   `sap-audio` (and preferably none).
 - **`cargo xtask`** for project tasks, so contributors need nothing beyond cargo:
   - `xtask fixtures`: regenerates test audio (needs ffmpeg). The output is committed.
+  - `xtask profile [workload [options]]` and `xtask perf [--against rev] [--tracks n]`: the
+    performance tools (§7.7).
   - `xtask fuzz [target] [--time seconds]`: runs the fuzz targets (needs nightly and
     cargo-fuzz), 300 s each by default. The gate runs each for 10 s when nightly is installed.
   - `xtask dist`: release build, completions, man page, tarball.
@@ -3753,16 +3755,23 @@ The budgets run at 10k tracks, not 100k: the gate's debug build would take minut
 
 #### Instruction counts (on demand)
 
-`cargo xtask perf [--against <rev>]` builds the benchmarks from the working tree and from a git
-revision (default `HEAD`) in a worktree under `target/`. It runs both under Cachegrind (with
-`gungraun`, formerly `iai-callgrind`) and prints each benchmark's change in instructions and
-estimated cycles. It flags any change over 2%. The benchmarks:
+`cargo xtask perf [--against <rev>] [--tracks <n>]` runs the benchmarks of a git revision
+(default `HEAD`, checked out in a worktree under `target/perf/`), then the working tree's against
+them, under Callgrind with `gungraun` (formerly `iai-callgrind`; its runner, `gungraun-runner`,
+is installed at the library's version). It prints each benchmark's instructions, cache hits
+and estimated cycles with the change, and fails when a benchmark's instructions grow by more
+than 2%. Each side first saves its own generated library (100k tracks unless told) with the
+workload runner, natively, since generating it under Valgrind would take minutes; the
+benchmarks open a copy of it. Their set-up, making the app and getting to a view, isn't
+counted. The benchmarks (`crates/sap/benches/instructions.rs`, over `perf::bench`):
 
-- A full frame of each view at 120×40 with 100k tracks.
-- One quick-find keystroke over 100k entries.
-- A filtered refresh (every Library query) over 100k tracks.
-- Reading and adding one file during a scan.
 - Startup to the first frame.
+- A full frame of each view at 120×40: the Library, a 5,000-entry Queue, Playlists, Sources,
+  Settings.
+- One quick-find keystroke in the Tracks pane of every track.
+- A filtered refresh (every Library query), for a word and for two fields.
+- Reading and adding one file (FLAC, MP3), as a scan does for each: the scan reads files on
+  threads of its own, which Callgrind's count of one call leaves out.
 
 The counts are nearly identical from run to run and on any machine, so small changes show up.
 The command never runs in the gate or in CI. It's run by hand, and before review of a step that

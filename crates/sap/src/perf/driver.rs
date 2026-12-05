@@ -212,6 +212,13 @@ impl Driver {
         self
     }
 
+    /// Draws the whole screen again, as after `Ctrl-L`.
+    pub(crate) fn redraw(&mut self) -> &mut Self {
+        self.harness.app_mut().mark_dirty();
+        self.settle(Duration::ZERO);
+        self
+    }
+
     /// Lets `by` pass on the clock, then delivers the tick the run loop would wake for.
     pub(crate) fn wait(&mut self, by: Duration) -> &mut Self {
         let start = Instant::now();

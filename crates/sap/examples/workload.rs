@@ -15,6 +15,7 @@ use std::time::Instant;
 use clap::Parser;
 use ratatui::layout::Size;
 use sap::perf::{self, Art, Options, WORKLOADS};
+use sap_library::fixture::LibraryFixture;
 
 #[derive(Debug, Parser)]
 #[command(about = "Run a sap performance workload and print where its time went")]
@@ -39,6 +40,10 @@ struct Args {
     /// Where the scan puts its files.
     #[arg(long)]
     scratch: Option<PathBuf>,
+    /// Instead of running a workload, generate the library (`--tracks`, default 100,000, and
+    /// `--seed`) and save it here, for the instruction-count benchmarks.
+    #[arg(long, value_name = "FILE")]
+    save_library: Option<PathBuf>,
 }
 
 fn size(text: &str) -> Result<Size, String> {
@@ -56,6 +61,12 @@ fn size(text: &str) -> Result<Size, String> {
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    if let Some(path) = &args.save_library {
+        let library = LibraryFixture::synthetic(args.tracks.unwrap_or(100_000), args.seed);
+        let _ = std::fs::remove_file(path);
+        library.save(path);
+        return ExitCode::SUCCESS;
+    }
     let Some(name) = args.workload else {
         for workload in &WORKLOADS {
             println!("{:<12} {}", workload.name, workload.about);
