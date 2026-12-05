@@ -8,6 +8,7 @@
 
 pub mod album;
 pub mod art;
+pub mod counters;
 pub mod db;
 mod dedup;
 mod edit;

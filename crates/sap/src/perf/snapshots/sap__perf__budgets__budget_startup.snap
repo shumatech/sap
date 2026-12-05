@@ -1,0 +1,7 @@
+---
+source: crates/sap/src/perf/budgets.rs
+expression: report.counts_table(false)
+---
+startup · 10000 tracks · 1 run
+step               frames statements decodes encodes   cells    rows    bytes
+startup                 2          6       4       7    5072      75    15490

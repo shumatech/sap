@@ -1,0 +1,17 @@
+---
+source: crates/sap/tests/allocations.rs
+expression: large.counts_table(true)
+---
+browse · 8000 tracks · 1 run
+step               frames statements decodes encodes   cells    rows    bytes allocations
+startup                 2          6       4       7    5090      75    15966        4454
+artists down           80        200       4       5   54864    1556   259426       72328
+to albums               1          0       0       0     476      34     3160         746
+albums down            20         60       0       0   23500     660    52050       30401
+to tracks               1          0       0       0     490      34     3177         744
+tracks down            30          0       0       0    8162     255    18085       19456
+page down              10          0       0       0     750      31     2064        6094
+to artists              2          0       0       0     966      68     6372        1439
+entry style             2          0       0       0    1434      62     2493        1260
+artists down (3)       80        200       0       0   59117    1600   208942       78933
+end, home               3          9       0       0    3709      82    18166        7676

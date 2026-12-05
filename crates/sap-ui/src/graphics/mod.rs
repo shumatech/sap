@@ -19,7 +19,7 @@ mod text_art;
 /// The fake artwork and caches the cache's tests use, for other modules' tests.
 #[cfg(test)]
 pub(crate) use cache::tests as testing;
-pub use cache::{ArtRequest, ArtworkCache, DEFAULT_CAPACITY, Lookup};
+pub use cache::{ArtRequest, ArtworkCache, DEFAULT_CAPACITY, Lookup, decodes, encodes};
 pub use caps::{
     Artwork, ArtworkSetting, CellSize, CellWatch, GraphicsCaps, ImageProtocol, ProbeOutcome,
     art_cols,

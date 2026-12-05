@@ -70,10 +70,12 @@ fn main() -> ExitCode {
             size: args.size,
             repeat: args.repeat,
             scratch: args.scratch.unwrap_or_else(std::env::temp_dir),
+            allocations: None,
         };
         let start = Instant::now();
         let report = perf::run(workload, &options)?;
         print!("{report}");
+        println!("\n{}", report.counts_table(false));
         println!(
             "{:.2} s in all, the library's generation included",
             start.elapsed().as_secs_f64()

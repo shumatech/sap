@@ -49,6 +49,24 @@ use super::caps::{Artwork, CellSize, GraphicsCaps, ImageProtocol, art_cols};
 use super::encoder::{EncodedArt, Encoder, fit};
 use super::generic::generic_image;
 
+/// The pictures the worker has decoded, and the encodings it has made, in this process: for the
+/// work budgets (DESIGN.md §7.7), which check that a frame doesn't redo either. Counting costs an
+/// atomic addition beside a decode or an encode, which take far longer.
+static DECODES: AtomicU64 = AtomicU64::new(0);
+static ENCODES: AtomicU64 = AtomicU64::new(0);
+
+/// How many pictures the artwork workers have decoded so far, in this process.
+#[must_use]
+pub fn decodes() -> u64 {
+    DECODES.load(Ordering::Relaxed)
+}
+
+/// How many encodings the artwork workers have made so far, in this process.
+#[must_use]
+pub fn encodes() -> u64 {
+    ENCODES.load(Ordering::Relaxed)
+}
+
 /// How many encoded pictures the cache keeps: several screens of list entries.
 pub const DEFAULT_CAPACITY: usize = 256;
 
@@ -198,6 +216,7 @@ impl Worker {
                 let (_, part) = job.encoder.pixels(request.cols, shown);
                 image = image.crop_imm(0, 0, width, part);
             }
+            ENCODES.fetch_add(1, Ordering::Relaxed);
             let encoded = job.encoder.encode(image, request.cols, shown).map(Arc::new);
             if let Ok(encoded) = &encoded {
                 self.encoded.put(key, Arc::clone(encoded));
@@ -255,6 +274,7 @@ impl Worker {
         bytes.hash(&mut hasher);
         let hash = hasher.finish();
         if self.decoded.get(&hash).is_none() {
+            DECODES.fetch_add(1, Ordering::Relaxed);
             let Ok(image) = image::load_from_memory(&bytes) else {
                 return generic;
             };

@@ -1,0 +1,11 @@
+---
+source: crates/sap/src/perf/budgets.rs
+expression: report.counts_table(false)
+---
+display · 10000 tracks · 1 run
+step               frames statements decodes encodes   cells    rows    bytes
+startup                 2          6       4       7    5072      75    15490
+resize                  5          0       2       2   19326     157    50646
+to inline               3          0       0       0    1800      15     3846
+to full screen          3          0       0       0   14400     120    47703
+player layout           3          0       0       1    1203      26     5773

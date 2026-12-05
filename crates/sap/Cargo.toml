@@ -48,14 +48,19 @@ default = ["mpris"]
 mpris = ["dep:mpris-server"]
 # The performance workloads, for profiling (`cargo xtask profile`, DESIGN.md §7.7): the headless
 # app on a generated library. Never in a release build.
-perf = ["dep:tempfile", "sap-library/test-support"]
+perf = ["dep:tempfile", "sap-library/test-support", "sap-library/counters"]
 
 [[example]]
 name = "workload"
 required-features = ["perf"]
 
+[[test]]
+name = "allocations"
+required-features = ["perf"]
+
 [dev-dependencies]
 assert_cmd.workspace = true
+dhat.workspace = true
 insta.workspace = true
 sap-fixtures.workspace = true
 sap-library = { workspace = true, features = ["test-support"] }

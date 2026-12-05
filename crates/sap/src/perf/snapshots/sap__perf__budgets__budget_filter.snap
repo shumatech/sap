@@ -1,0 +1,12 @@
+---
+source: crates/sap/src/perf/budgets.rs
+expression: report.counts_table(false)
+---
+filter · 10000 tracks · 1 run
+step               frames statements decodes encodes   cells    rows    bytes
+startup                 2          6       4       7    5072      75    15490
+to the filter           1          0       0       0     314      35     1495
+typing                 48          0       0       0      22      22     1712
+applying                6         18       3       4    2518     118    14434
+clearing                3          6       0       0    2106      58    12442
+to the panes            1          0       0       0     314      35     1776

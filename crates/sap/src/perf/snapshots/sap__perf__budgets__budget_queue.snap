@@ -1,0 +1,18 @@
+---
+source: crates/sap/src/perf/budgets.rs
+expression: report.counts_table(false)
+---
+queue · 10000 tracks · 1 run
+step               frames statements decodes encodes   cells    rows    bytes
+startup                 2          6       4       7    5072      75    15490
+to the queue            1          3       0       0    3114      36     8147
+down                   50          0       0       0   28374     730    74050
+select                 20          0       0       0   24304     640    64214
+move down              10          0       0       0    3813     320    12410
+to the top              1          0       0       0    3286      32     5088
+undo                    5          0       0       0    7693     124    15728
+sort by artist          2          0       0       0    1615      33     4572
+undo the sort           1          0       0       0     806      20     2210
+page down              10          0       0       0   23060     320    56707
+entry style             1          0       0       0    2584      32     5249
+down (2)               20          0       0       0   15835     550    36167

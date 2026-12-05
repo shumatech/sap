@@ -89,10 +89,10 @@ Later steps need:
 |---|---|---|
 | nightly toolchain (`rustup toolchain install nightly`) | Step 46a | `cargo-fuzz` |
 | `perf`, `cargo-flamegraph` | Step 46b1 | `cargo xtask profile` |
-| `valgrind` | Step 46d | `cargo xtask perf` (Cachegrind), on demand only |
+| `valgrind` | Step 46d2 | `cargo xtask perf` (Cachegrind), on demand only |
 
-The `gungraun` runner for step 46d may be a `cargo install`. Its exact install comes with that
-step.
+Step 46d2 also needs gungraun's runner, matching the library's version:
+`cargo install gungraun-runner --version 0.20.1`.
 
 ---
 
@@ -3900,24 +3900,39 @@ about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks ma
 - **Tests:** the summary's text.
 - **Commit:** `Mark the timing percentiles as approximate`
 
-#### Step 46d — Performance budgets and benchmarks
+#### Step 46d1 — Work budgets
 
-DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the improved behavior.
+DESIGN.md §7.7, *Work budgets*. Step 46d was split in two: the budgets in the gate here, the
+on-demand instruction counts in 46d2, which needs valgrind and the `gungraun` runner.
 
-- **Counters**, behind the `perf` feature: a counting terminal backend (bytes, cells changed),
-  statement counts on the read and write connections, and artwork decode and encode counts.
-- **Allocations:** a test binary of its own, with `dhat` in its testing mode as the global
-  allocator, measuring update and render.
-- **Budgets:** the §7.7 invariants as assertions, and each workload's totals at 10k and 100k as
-  `insta` snapshots.
+- **Counters:** `sap_library::counters::statements`, SQLite's statement tracing on every
+  connection with the new `counters` feature (`rusqlite/trace`), which `perf` turns on.
+  `sap_ui::graphics::decodes` and `encodes`, always counted by the artwork worker.
+- **Driver:** each frame records `Counts` since the frame before: statements, decodes, encodes,
+  cells changed and their rows (a diff with the last frame's buffer; every cell after the
+  terminal is made again), and allocations when `Options::allocations` gives a probe.
+  `Report::by_step` and `counts_table` give them to the tests; the runner prints the table too.
+- **Budgets** (`perf::budgets`, at 10k tracks): the invariants, the statements at 5k and 10k,
+  and each UI workload's counts table as a snapshot.
+- **Allocations:** the `allocations` test binary, with `dhat` (new dev-dependency) as its global
+  allocator: browse, playing and queue at 4k and 8k, the size bound, and the 8k tables as
+  snapshots. About 20 s, most of it generating the libraries.
+- **Deviations from the plan:** 10k tracks, not 100k (generating 100k in the gate's debug build
+  takes minutes); allocations compared with a bound, not for equality, since a frame's
+  allocations follow what it shows.
+- **Commit:** `Add work budgets`
+
+#### Step 46d2 — Instruction counts
+
+DESIGN.md §7.7, *Instruction counts*. Needs `valgrind` (Arch) and
+`cargo install gungraun-runner --version 0.20.1` (the runner matches the library's version).
+
 - **`cargo xtask perf [--against <rev>]`:** the §7.7 instruction-count benchmarks with
   `gungraun`. Before starting, confirm the crate's current name and how its runner is installed.
   The command builds the revision (default `HEAD`) in a worktree under `target/`, compares, and
   flags changes over 2%. It isn't part of the gate.
-- **Tests:**
-  - The budgets run in the gate.
-  - `xtask perf` against `HEAD` on a clean tree reports no change (manual).
-- **Commit:** `Add performance budgets and benchmarks`
+- **Tests:** `xtask perf` against `HEAD` on a clean tree reports no change (manual).
+- **Commit:** `Add instruction-count benchmarks`
 
 #### Step 47 — Packaging and release tooling
 
@@ -4102,5 +4117,6 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 46c3 | *All* totals from the artist rows | ☑ |
 | 46c4 | The queue's time column | ☑ |
 | 46c5 | Percentiles marked approximate | ☑ |
-| 46d | Performance budgets and benchmarks | ☐ |
+| 46d1 | Work budgets | ☑ |
+| 46d2 | Instruction counts | ☐ |
 | 47 | Packaging and release tooling | ☐ |

@@ -79,6 +79,8 @@ unicode-width = "0.2.3"
 
 # Development and test tooling
 assert_cmd = "2.2.2"
+# Allocation counts in the work budgets, as the global allocator of one test (DESIGN.md §7.7).
+dhat = "0.3.3"
 insta = "1.49.0"
 # The fuzz targets' libFuzzer runtime (DESIGN.md §7.7).
 libfuzzer-sys = "0.4.13"

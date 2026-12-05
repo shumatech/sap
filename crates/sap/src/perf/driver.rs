@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ratatui::backend::CrosstermBackend;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use sap_library::fixture::{LibraryFixture, SyntheticArt};
@@ -20,7 +21,7 @@ use sap_ui::graphics::{
 };
 use sap_ui::terminal::DisplayMode;
 
-use super::report::{Frame, Phase, Report};
+use super::report::{Counts, Frame, Phase, Report};
 use super::{Art, Options};
 use crate::app::{AppEvent, Effect};
 use crate::config::Config;
@@ -47,6 +48,25 @@ impl Write for Counter {
     }
 }
 
+/// The cells of `screen` that differ from `last`'s, and the rows they're on; every cell when
+/// there's no last screen.
+fn changed(last: Option<&Buffer>, screen: &Buffer) -> (u64, u64) {
+    let area = screen.area;
+    let Some(last) = last.filter(|last| last.area == area) else {
+        return (
+            u64::from(area.width) * u64::from(area.height),
+            u64::from(area.height),
+        );
+    };
+    let mut rows = std::collections::BTreeSet::new();
+    let mut cells = 0;
+    for (_, y, _) in last.diff(screen) {
+        rows.insert(y);
+        cells += 1;
+    }
+    (cells, rows.len() as u64)
+}
+
 /// A terminal of `area` sending its bytes to a counter that adds them to `bytes`.
 fn terminal(area: Rect, bytes: &Rc<Cell<u64>>) -> Terminal<CrosstermBackend<Counter>> {
     let counter = Counter {
@@ -68,13 +88,45 @@ pub(crate) struct Driver {
     cache: ArtworkCache,
     /// What the terminal has been sent.
     bytes: Rc<Cell<u64>>,
+    /// The last frame's screen, for the cells the next one changes; `None` after the terminal
+    /// was made again, when every cell is new.
+    last: Option<Buffer>,
+    /// The allocations made so far, if the run counts them.
+    allocations: Option<fn() -> u64>,
+    /// The counters when the last frame ended.
+    mark: Counts,
     step: &'static str,
     frames: Vec<Frame>,
+}
+
+/// The work counters' totals so far.
+fn counted(allocations: Option<fn() -> u64>) -> Counts {
+    Counts {
+        statements: sap_library::counters::statements(),
+        decodes: sap_ui::graphics::decodes(),
+        encodes: sap_ui::graphics::encodes(),
+        cells: 0,
+        rows: 0,
+        allocations: allocations.map_or(0, |count| count()),
+    }
+}
+
+/// What a frame did: the totals now less those at the last frame's end.
+fn since(now: Counts, mark: Counts) -> Counts {
+    Counts {
+        statements: now.statements - mark.statements,
+        decodes: now.decodes - mark.decodes,
+        encodes: now.encodes - mark.encodes,
+        cells: 0,
+        rows: 0,
+        allocations: now.allocations.saturating_sub(mark.allocations),
+    }
 }
 
 impl Driver {
     /// The app over `library`, with its first frame drawn (the `startup` step).
     pub(crate) fn new(library: LibraryFixture, options: &Options, art: &Arc<SyntheticArt>) -> Self {
+        let mark = counted(options.allocations);
         let start = Instant::now();
         let mut harness = AppHarness::with_library(library, &Config::default());
         harness.app_mut().state_mut().terminal = options.size;
@@ -107,6 +159,9 @@ impl Driver {
             terminal,
             cache,
             bytes,
+            last: None,
+            allocations: options.allocations,
+            mark,
             step: "startup",
             frames: Vec::new(),
         };
@@ -201,6 +256,7 @@ impl Driver {
             // with nothing drawn yet, so the next frame is drawn whole. (Its resize asks the
             // terminal for the cursor, which a counter can't answer.)
             self.terminal = terminal(area, &self.bytes);
+            self.last = None;
             self.harness.app_mut().mark_dirty();
         }
     }
@@ -226,20 +282,25 @@ impl Driver {
             terminal,
             cache,
             bytes,
+            last,
             ..
         } = self;
         let before = bytes.get();
         let mut render = Duration::ZERO;
         let start = Instant::now();
         let painter = ArtPainter::new(cache);
-        terminal
+        let screen = terminal
             .draw(|frame| {
                 let start = Instant::now();
                 harness.app_mut().render(frame, Some(&painter));
                 render = start.elapsed();
             })
-            .unwrap_or_else(|error| panic!("drawing to a counter: {error}"));
+            .unwrap_or_else(|error| panic!("drawing to a counter: {error}"))
+            .buffer
+            .clone();
         let drawn = start.elapsed();
+        let (cells, rows) = changed(last.as_ref(), &screen);
+        *last = Some(screen);
         let used = painter.into_used();
         let start = Instant::now();
         cache.update(used);
@@ -249,10 +310,18 @@ impl Driver {
         times[Phase::Render as usize] = render;
         times[Phase::Flush as usize] = drawn.saturating_sub(render);
         times[Phase::Art as usize] = art;
+        let now = counted(self.allocations);
+        let counts = Counts {
+            cells,
+            rows,
+            ..since(now, self.mark)
+        };
+        self.mark = now;
         self.frames.push(Frame {
             step: self.step,
             times,
             bytes: bytes.get() - before,
+            counts,
         });
     }
 

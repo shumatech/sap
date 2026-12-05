@@ -3716,26 +3716,40 @@ kitty protocol, written to a buffer), since encoding is part of what the user wa
 
 #### Work budgets (gate)
 
-Each workload step reports what it cost:
+Each frame of a workload counts the work since the frame before, its update included
+(`perf::Counts`):
 
 - Terminal bytes written (ratatui's crossterm backend over a counting writer, so escape sequences
-  count) and cells changed.
-- Database statements, counted at the read and write connections.
-- Artwork decodes and encodes.
-- Heap allocations and bytes during update and render. These come from `dhat`'s testing mode as
-  the global allocator, in a test binary of its own because `dhat` allows one profiler per
-  process. Our code still needs no `unsafe`.
+  count), and the cells that differ from the last frame's buffer, with the rows they're on.
+- SQL statements, from SQLite's statement tracing on every connection
+  (`sap_library::counters`, with `sap-library`'s `counters` feature, which `perf` turns on;
+  without it nothing is traced).
+- Artwork decodes and encodes, counted by the artwork worker (`sap_ui::graphics::decodes` and
+  `encodes`): an atomic addition beside work that takes far longer.
+- Heap allocations, when the run has an allocation probe (`Options::allocations`). The
+  `allocations` test binary gives one: `dhat`'s testing mode is its global allocator, so it's a
+  binary of its own, with one test, since `dhat` allows one profiler a process. Our code still
+  needs no `unsafe`.
 
-The reports are checked two ways:
+Counts are the same on every run of a workload, so they're checked two ways:
 
-- **Invariants**, asserted. For example:
-  - Moving the cursor within a loaded list runs no statements.
-  - A progress tick runs no statements, encodes no artwork, and changes only the progress row's
-    cells.
-  - Rendering, moving the cursor and a tick cost the same at 10k tracks as at 100k.
-- **Totals**, as `insta` snapshots, one per workload. Any change fails the gate until it's
+- **Invariants**, asserted:
+  - Moving the cursor within a loaded list, paging and changing styles run no statements, nor
+    does anything in the Queue once it's shown.
+  - A progress tick runs no statements, decodes and encodes no artwork, and changes cells on at
+    most two rows (the progress row, and a toast's going); adding to the queue touches no
+    artwork; in both `blocks` and kitty.
+  - The statements don't grow with the library: each step runs as many at 5k tracks as at 10k.
+  - The allocations don't either: the most a frame of moving within a loaded list, paging or a
+    tick allocates at 8k tracks is at most a quarter more than at 4k. Work over the whole library
+    would double it; what a frame shows (names' lengths) moves it a little.
+- **Totals**, as `insta` snapshots: each UI workload's counts per step at 10k tracks, and
+  browse's, playing's and queue's allocations at 8k. Any change fails the gate until it's
   reviewed, better or worse, the same as a UI snapshot. A regression gets seen, and an improvement
   gets recorded.
+
+The budgets run at 10k tracks, not 100k: the gate's debug build would take minutes to generate
+100k. The size checks compare two sizes big enough that the scripts don't wrap around a list.
 
 #### Instruction counts (on demand)
 

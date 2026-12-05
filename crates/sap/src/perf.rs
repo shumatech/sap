@@ -15,6 +15,8 @@
 //! println!("{report}");
 //! ```
 
+#[cfg(test)]
+mod budgets;
 mod driver;
 mod report;
 mod scan;
@@ -30,7 +32,7 @@ use ratatui::layout::Size;
 use sap_library::fixture::{LibraryFixture, SyntheticArt};
 
 use self::driver::Driver;
-pub use self::report::{Phase, Report};
+pub use self::report::{Counts, Phase, Report, StepFrame};
 
 /// A scenario.
 #[derive(Debug)]
@@ -131,9 +133,11 @@ pub struct Options {
     pub size: Size,
     /// How many times the scenario runs, each on a new app over the same library.
     pub repeat: usize,
-    /// Where the scan's files go: a directory on the fixtures' file system lets them be hard
-    /// links instead of copies.
+    /// Where the scan's files go.
     pub scratch: PathBuf,
+    /// The heap allocations made so far, for counting each frame's (the allocations test
+    /// gives one; nothing else needs a counting allocator).
+    pub allocations: Option<fn() -> u64>,
 }
 
 impl Default for Options {
@@ -145,6 +149,7 @@ impl Default for Options {
             size: Size::new(120, 40),
             repeat: 1,
             scratch: std::env::temp_dir(),
+            allocations: None,
         }
     }
 }

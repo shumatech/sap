@@ -113,6 +113,7 @@ impl LibraryDb {
     }
 
     fn finish(mut conn: Connection, path: Option<PathBuf>) -> Result<Self, DbError> {
+        crate::counters::watch(&conn);
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         migrations().to_latest(&mut conn)?;

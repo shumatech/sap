@@ -1,0 +1,17 @@
+---
+source: crates/sap/src/perf/budgets.rs
+expression: report.counts_table(false)
+---
+browse · 10000 tracks · 1 run
+step               frames statements decodes encodes   cells    rows    bytes
+startup                 2          6       4       7    5072      75    15490
+artists down           80        200       4       5   53958    1610   302653
+to albums               1          0       0       0     477      34     3149
+albums down            20         60       0       0   19919     591    45308
+to tracks               1          0       0       0     491      34     3129
+tracks down            30          0       0       0   11330     552    26075
+page down              10          0       0       0    2850      88     6061
+to artists              2          0       0       0     968      68     6316
+entry style             2          0       0       0    1481      62     2611
+artists down (3)       80        200       0       0   55472    1574   192276
+end, home               3          9       0       0    3512      76    17104

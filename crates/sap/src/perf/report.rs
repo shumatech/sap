@@ -35,12 +35,46 @@ impl Phase {
     }
 }
 
-/// One frame: its step, its phases' times, and the bytes it wrote.
+/// One frame: its step, its phases' times, and the work done since the frame before (its
+/// update included).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Frame {
     pub(crate) step: &'static str,
     pub(crate) times: [Duration; 4],
     pub(crate) bytes: u64,
+    pub(crate) counts: Counts,
+}
+
+/// Work counted, the same on any machine (DESIGN.md §7.7, *Work budgets*).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// SQL statements run.
+    pub statements: u64,
+    /// Pictures decoded.
+    pub decodes: u64,
+    /// Artwork encodings made.
+    pub encodes: u64,
+    /// Cells that differ from the last frame's.
+    pub cells: u64,
+    /// The rows those cells are on.
+    pub rows: u64,
+    /// Heap allocations, when the run has an allocation probe.
+    pub allocations: u64,
+}
+
+impl std::ops::Add for Counts {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            statements: self.statements + other.statements,
+            decodes: self.decodes + other.decodes,
+            encodes: self.encodes + other.encodes,
+            cells: self.cells + other.cells,
+            rows: self.rows + other.rows,
+            allocations: self.allocations + other.allocations,
+        }
+    }
 }
 
 impl Frame {
@@ -102,6 +136,71 @@ impl Report {
         self.frames.iter().map(|frame| frame.bytes).sum()
     }
 
+    /// Each step's frames, in the order the steps first came.
+    #[must_use]
+    pub fn by_step(&self) -> Vec<(&'static str, Vec<StepFrame>)> {
+        self.steps()
+            .into_iter()
+            .map(|step| {
+                let frames = self
+                    .frames
+                    .iter()
+                    .filter(|frame| frame.step == step)
+                    .map(|frame| StepFrame {
+                        bytes: frame.bytes,
+                        counts: frame.counts,
+                    })
+                    .collect();
+                (step, frames)
+            })
+            .collect()
+    }
+
+    /// The work each step did, in all, as a table that's the same on any machine: for the work
+    /// budgets' snapshots. Allocations are left out unless `allocations`.
+    #[must_use]
+    pub fn counts_table(&self, allocations: bool) -> String {
+        use std::fmt::Write as _;
+        let mut out = format!(
+            "{} · {} tracks · {} {}\n{:<18} {:>6} {:>10} {:>7} {:>7} {:>7} {:>7} {:>8}",
+            self.name,
+            self.tracks,
+            self.runs,
+            if self.runs == 1 { "run" } else { "runs" },
+            "step",
+            "frames",
+            "statements",
+            "decodes",
+            "encodes",
+            "cells",
+            "rows",
+            "bytes"
+        );
+        if allocations {
+            let _ = write!(out, " {:>11}", "allocations");
+        }
+        for (step, frames) in self.by_step() {
+            let total = frames
+                .iter()
+                .fold(Counts::default(), |total, frame| total + frame.counts);
+            let bytes: u64 = frames.iter().map(|frame| frame.bytes).sum();
+            let _ = write!(
+                out,
+                "\n{step:<18} {:>6} {:>10} {:>7} {:>7} {:>7} {:>7} {bytes:>8}",
+                frames.len(),
+                total.statements,
+                total.decodes,
+                total.encodes,
+                total.cells,
+                total.rows
+            );
+            if allocations {
+                let _ = write!(out, " {:>11}", total.allocations);
+            }
+        }
+        out
+    }
+
     /// The steps, in the order they first came.
     fn steps(&self) -> Vec<&'static str> {
         let mut steps: Vec<&'static str> = Vec::new();
@@ -112,6 +211,15 @@ impl Report {
         }
         steps
     }
+}
+
+/// One frame of a step, for checking budgets: the bytes it wrote and the work it did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepFrame {
+    /// Bytes written to the terminal.
+    pub bytes: u64,
+    /// The work counted.
+    pub counts: Counts,
 }
 
 /// The `p`th percentile (0–100) of sorted `values`, nearest rank.

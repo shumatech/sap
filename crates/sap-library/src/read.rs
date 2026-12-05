@@ -51,6 +51,7 @@ impl ReadConn {
         )?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         crate::query::register(&conn)?;
+        crate::counters::watch(&conn);
         Ok(Self { conn, articles })
     }
 
