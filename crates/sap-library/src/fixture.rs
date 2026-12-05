@@ -28,6 +28,10 @@ use sap_core::model::{AudioProperties, Codec, Locator, SourceId, Track, TrackId}
 use sap_core::ports::ChangeToken;
 use tempfile::TempDir;
 
+mod synthetic;
+
+pub use synthetic::{SYNTHETIC_SOURCES, SyntheticArt};
+
 use crate::album;
 pub use crate::album::VARIOUS_ARTISTS;
 use crate::db::{DbError, LibraryDb};

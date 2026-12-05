@@ -88,7 +88,7 @@ Later steps need:
 | Package | Needed from | Purpose |
 |---|---|---|
 | nightly toolchain (`rustup toolchain install nightly`) | Step 46a | `cargo-fuzz` |
-| `perf`, `cargo-flamegraph` | Step 46b | `cargo xtask profile` |
+| `perf`, `cargo-flamegraph` | Step 46b1 | `cargo xtask profile` |
 | `valgrind` | Step 46d | `cargo xtask perf` (Cachegrind), on demand only |
 
 The `gungraun` runner for step 46d may be a `cargo install`. Its exact install comes with that
@@ -3712,28 +3712,48 @@ out to fit; a line that doesn't fit is cut with an ellipsis.
   - Each finding has a unit test.
 - **Commit:** `Add fuzz targets`
 
-#### Step 46b — Performance workloads and profiling
+#### Step 46b1 — Performance workloads and profiling
 
-DESIGN.md §7.7. This step builds the tools. The profiling itself is step 46c.
+DESIGN.md §7.7. Step 46b was split in two: the workloads and `xtask profile` here, the frame
+timings in the app in 46b2. The profiling itself is step 46c.
 
-- **Synthetic library:** a seeded generator in `sap_library::fixture` that builds the §7.7 library
-  at a given size (10k, 100k). The same seed gives the same rows.
-- **Workloads:** the §7.7 scenarios as key scripts on `AppHarness`. The harness is `pub(crate)`
-  today. A non-default `perf` feature exposes it and the workloads to benchmarks and xtask.
-- **`cargo xtask profile <workload>`:** a release build with debug info under `perf`, a flamegraph
-  in `target/profile/`, and the wall time per phase. With no argument it lists the workloads.
+- **Synthetic library:** `LibraryFixture::synthetic(tracks, seed)` builds the §7.7 library at any
+  size in one transaction, with its own small PRNG (no new dependency). The same seed gives the
+  same rows. `SyntheticArt` is its `ArtProvider`. About 5.7 s for 100k tracks in release.
+- **Workloads:** the `sap` crate's `perf` module, behind the non-default `perf` feature: the §7.7
+  scenarios as scripts on a `Driver`, which wraps `AppHarness` (`with_library`, `into_library`)
+  with ratatui's crossterm backend over a byte counter and a synchronous `ArtworkCache`. The
+  harness stays `pub(crate)`. Each frame records its step, its update, render, flush and artwork
+  times, and its bytes. A size change builds the terminal again: ratatui's own resize asks the
+  terminal for the cursor.
+- **Runner:** the `workload` example prints a report per step, with p50/p90/max.
+- **`cargo xtask profile [workload [options]]`:** `cargo flamegraph` on the runner, in release
+  with symbols, into `target/profile/<workload and options>.svg`. Frame pointers
+  (`-C force-frame-pointers=yes`, `CFLAGS=-fno-omit-frame-pointer` for SQLite) and
+  `--call-graph fp`, built in `target/profile/build`: DWARF call graphs lost the stacks in
+  SQLite and wrote about 90 MB a run (0.5 MB now). The generator and the covers are
+  `#[inline(never)]`, so `--post-process` can drop their stacks by name. `perf.data` and the
+  scan's files (hard links to the fixtures) go in `target/profile/` too. Without a workload it
+  lists them.
+- **Tests:**
+  - The generator is deterministic, produces the requested size, and has compilations, double
+    albums, duplicates, several artists and CJK names. The covers decode.
+  - Every UI workload runs at 10k tracks in the gate, as a smoke test, and the scan on 30 files.
+  - Kitty artwork is encoded; percentiles and short durations; the flamegraph's file name.
+- **Commit:** `Add performance workloads and profiling`
+
+#### Step 46b2 — Frame timings
+
 - **Frame timings:** the `sap_timing` target in the run loop. That covers the phase times, the
   triggering event and its wait, and the bytes per frame. The counting writer goes in front of
-  stdout. The summary is written at exit, and the library service logs each query's time.
+  stdout. The summary is written at exit, and `ReadConn` logs each Library query's time.
   Timings are off by default and cost one flag check per event.
 - **Tests:**
-  - The generator is deterministic and produces the requested size.
-  - Every workload runs at 10k in the gate, as a smoke test.
   - The summary's percentiles and formatting, from recorded frames.
   - With timings off, no histograms are allocated.
 - **Manual check:** run sap with `SAP_LOG=sap_timing=debug` in kitty and in tmux inside kitty, then
   read the summary in the log.
-- **Commit:** `Add performance workloads and profiling`
+- **Commit:** `Add frame timings`
 
 #### Step 46c — Profiling pass
 
@@ -3940,7 +3960,8 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 62 | One migration per release | ☑ |
 | 63 | Three-line tracks | ☑ |
 | 46a | Fuzz targets | ☑ |
-| 46b | Performance workloads and profiling | ☐ |
+| 46b1 | Performance workloads and profiling | ☑ |
+| 46b2 | Frame timings | ☐ |
 | 46c | Profiling pass | ☐ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

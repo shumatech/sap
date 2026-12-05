@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Scott Shumate
 // SPDX-License-Identifier: MIT
 
+use sap_core::model::{AlbumId, ArtKey, ArtistId};
+use sap_core::ports::ArtProvider as _;
+
 use super::*;
 
 /// Rows of a query, as strings.
@@ -189,4 +192,65 @@ fn every_credited_artist_is_a_track_artist() {
         ],
         "without an album artist, the album goes under the artist as shown"
     );
+}
+
+/// Every track row, in id order, as text: the generator's whole output.
+fn dump(library: &LibraryFixture) -> Vec<String> {
+    rows(
+        library,
+        "SELECT printf('%d|%s|%s|%s|%s|%s|%d|%d', t.id, t.locator, t.title, t.artist, al.title, \
+         t.genre, t.preferred, t.year) \
+         FROM tracks t JOIN albums al ON al.id = t.album_id ORDER BY t.id",
+    )
+}
+
+#[test]
+fn a_synthetic_library_is_the_same_for_the_same_seed() {
+    let first = LibraryFixture::synthetic(2_000, 7);
+    let again = LibraryFixture::synthetic(2_000, 7);
+    let other = LibraryFixture::synthetic(2_000, 8);
+    assert_eq!(dump(&first), dump(&again));
+    assert_ne!(dump(&first), dump(&other));
+}
+
+#[test]
+fn a_synthetic_library_has_the_tracks_asked_for() {
+    for size in [1, 25, 2_000] {
+        let library = LibraryFixture::synthetic(size, 1);
+        assert_eq!(library.count("tracks"), size as u64, "{size}");
+    }
+}
+
+#[test]
+fn a_synthetic_library_looks_like_a_collection() {
+    let library = LibraryFixture::synthetic(5_000, 3);
+    let count = |sql: &str| -> i64 {
+        library
+            .db()
+            .conn()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
+    let albums = count("SELECT count(*) FROM albums");
+    assert!((200..=700).contains(&albums), "{albums} albums");
+    let alternates = count("SELECT count(*) FROM tracks WHERE NOT preferred");
+    assert!(alternates > 0, "copies in the second source");
+    assert!(count("SELECT count(*) FROM tracks WHERE compilation") > 0);
+    assert!(count("SELECT count(*) FROM tracks WHERE disc_no = 2") > 0);
+    assert!(count("SELECT count(*) FROM track_artists WHERE position = 1") > 0);
+    assert!(
+        count(
+            "SELECT count(*) FROM tracks WHERE title GLOB '*[東京夜空花火雨風海星光影音楽月夢青春森道心声時雪]*'"
+        ) > 0
+    );
+}
+
+#[test]
+fn synthetic_art_covers_some_albums_and_artists() {
+    let art = SyntheticArt::new();
+    let cover = art.load(&ArtKey::Album(AlbumId(1))).unwrap().unwrap();
+    assert!(image::load_from_memory(&cover).is_ok());
+    assert_eq!(art.load(&ArtKey::Album(AlbumId(4))).unwrap(), None);
+    assert!(art.load(&ArtKey::Artist(ArtistId(3))).unwrap().is_some());
+    assert_eq!(art.load(&ArtKey::Artist(ArtistId(1))).unwrap(), None);
 }

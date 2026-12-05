@@ -7,6 +7,7 @@ mod ci;
 mod fixtures;
 mod fuzz;
 mod headers;
+mod profile;
 mod sample;
 mod tools;
 
@@ -26,6 +27,9 @@ Commands:
   fuzz [TARGET] [--time SECONDS]
                   Fuzz one target, or each in turn, for 300 s each by default (needs nightly
                   and cargo-fuzz); the targets: filter, m3u, tags
+  profile [WORKLOAD [OPTIONS]]
+                  Profile a performance workload under perf into target/profile/WORKLOAD.svg
+                  (needs perf and cargo-flamegraph); without one, list the workloads
   sample-library  Build the local sample library in testdata/ from ~/Music (read-only)
   test --sample   Run the tests that need the sample library
   test --bus      Run the tests that need a session bus, on a private one (dbus-run-session)
@@ -45,6 +49,7 @@ fn main() -> ExitCode {
         ["coverage"] => ci::coverage(&root),
         ["fixtures"] => fixtures::run(&root),
         ["fuzz", rest @ ..] => fuzz_command(&root, rest),
+        ["profile", rest @ ..] => profile::run(&root, rest),
         ["sample-library"] => sample::run(&root),
         ["test", "--sample"] => ci::sample_tests(&root),
         ["test", "--bus"] => ci::bus_tests(&root),

@@ -29,6 +29,9 @@ tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 
+# The performance workloads (feature `perf`, DESIGN.md §7.7).
+tempfile = { workspace = true, optional = true }
+
 [target.'cfg(unix)'.dependencies]
 # Raising SIGTSTP for Ctrl-Z, after the terminal is put back.
 # Putting the terminal in stdin's place after reading paths from it (`sap -`).
@@ -43,6 +46,13 @@ mpris-server = { workspace = true, optional = true }
 default = ["mpris"]
 # MPRIS media controls on Linux (DESIGN.md §3.18).
 mpris = ["dep:mpris-server"]
+# The performance workloads, for profiling (`cargo xtask profile`, DESIGN.md §7.7): the headless
+# app on a generated library. Never in a release build.
+perf = ["dep:tempfile", "sap-library/test-support"]
+
+[[example]]
+name = "workload"
+required-features = ["perf"]
 
 [dev-dependencies]
 assert_cmd.workspace = true

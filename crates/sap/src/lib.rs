@@ -9,10 +9,16 @@ pub mod bootstrap;
 pub mod cli;
 pub mod commands;
 pub mod config;
-#[cfg(test)]
+// The scenario tests' harness (DESIGN.md §7.4). The performance workloads use part of it, and a
+// test harness may panic.
+#[cfg(any(test, feature = "perf"))]
+#[cfg_attr(not(test), allow(dead_code))]
+#[allow(clippy::expect_used)]
 mod harness;
 pub mod input;
 pub mod media;
+#[cfg(feature = "perf")]
+pub mod perf;
 pub mod play_names;
 pub mod play_paths;
 pub mod run;

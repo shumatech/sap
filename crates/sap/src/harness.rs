@@ -177,9 +177,17 @@ impl AppHarness {
     /// With `config`, the settings made from it changed by `change` (the themes directory,
     /// `NO_COLOR`, the command line's overrides).
     pub(crate) fn with_settings(config: &Config, change: impl FnOnce(&mut Settings)) -> Self {
+        Self::over(LibraryFixture::new(), config, change)
+    }
+
+    /// With `config`, reading `library`, which [`AppHarness::into_library`] gives back.
+    pub(crate) fn with_library(library: LibraryFixture, config: &Config) -> Self {
+        Self::over(library, config, |_| {})
+    }
+
+    fn over(library: LibraryFixture, config: &Config, change: impl FnOnce(&mut Settings)) -> Self {
         let player = Arc::new(FakePlayer::default());
         player.set_status(|status| status.volume = 70);
-        let library = LibraryFixture::new();
         let clock = Arc::new(ManualClock::new());
         let library_control = Arc::new(FakeLibraryControl::default());
         let inspections = Arc::new(FakeInspections::default());
@@ -224,6 +232,11 @@ impl AppHarness {
     /// Playlists view is first drawn, and again after `LibraryEvent::Changed`.
     pub(crate) fn playlist_dir(&self) -> &Path {
         self.playlists.path()
+    }
+
+    /// The library, for another harness.
+    pub(crate) fn into_library(self) -> LibraryFixture {
+        self.library
     }
 
     /// The app.

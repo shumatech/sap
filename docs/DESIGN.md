@@ -3646,13 +3646,19 @@ a duration. Instead there are three layers:
 
 All three layers use the same scenarios, so a profile, a budget and a benchmark describe the same
 thing. A workload is a key script (§7.4) run by `AppHarness` against its real `LibraryDb`, filled
-by a seeded synthetic-library generator at 10k and 100k tracks. The generated library looks like
-a real one:
+by a seeded synthetic-library generator at 10k and 100k tracks (`LibraryFixture::synthetic`). As
+in the run loop, each event is followed by a frame when the app is dirty, drawn through ratatui's
+crossterm backend into a byte counter, so the escape sequences are made and counted as a terminal
+would get them. Artwork comes from a synchronous cache over generated covers, and its encoding is
+timed apart, since sap does it on a worker thread. The workloads live in the `sap` crate's
+`perf` module, behind the non-default `perf` feature; the harness stays private to the crate.
+The generated library looks like a real one:
 
-- Albums of 8–20 tracks, some compilations, and several artists per track.
+- Albums of 8–20 tracks, some EPs and double albums, some compilations, and several artists on
+  some tracks. A few artists have many albums; most have one or two.
 - Long, CJK and emoji names.
 - Duplicates across two sources.
-- Artwork on some albums.
+- Artwork on three albums in four and one artist in three: 600×600 JPEGs, made once.
 
 The workloads:
 
@@ -3671,9 +3677,15 @@ kitty protocol, written to a buffer), since encoding is part of what the user wa
 
 #### Profiling
 
-- **`cargo xtask profile <workload>`:** builds the workload in release with debug info, runs it
-  under `perf`, and writes a flamegraph to `target/profile/`. It also prints the wall time per
-  phase (update, render, flush).
+- **`cargo xtask profile <workload> [options]`:** builds the workload runner (the `workload`
+  example) in release with its symbols and with frame pointers (Rust and the bundled SQLite), in
+  its own target directory, runs it under `perf` through `cargo flamegraph` with frame-pointer
+  call graphs, and writes a flamegraph to `target/profile/`. perf's DWARF unwinding lost the
+  stacks in SQLite's C code and recorded hundreds of times the data. The library's generation
+  is left out of the flamegraph. The
+  runner prints each step's frames with p50/p90/max for each phase (update, render, flush, and
+  the artwork's encoding) and the bytes written. The options: `--tracks`, `--seed`,
+  `--art off|blocks|kitty`, `--size COLSxROWS` and `--repeat`. Without a workload it lists them.
 - **Frame timings in the app.** These measure real terminals, which the harness can't. Enabling
   the `sap_timing` target at `debug` (for example `SAP_LOG=sap_timing=debug`) records, for each
   frame:
@@ -3683,7 +3695,8 @@ kitty protocol, written to a buffer), since encoding is part of what the user wa
 
   At exit, the log gets a summary: the frame count, p50/p90/p99/max for each phase and for
   event-to-flush, bytes per frame, the time to the first frame, and the ten slowest frames with
-  their events. The library service logs each query's time under the same target.
+  their events. `ReadConn` logs each Library query's time under the same target: the queries
+  run on the UI thread, so their time is part of a frame's update.
 - **Cost.** Whether timings are on is read once at startup. When they're off, each event costs one
   check of that flag. When they're on, each phase boundary reads the clock, and the figures go
   into fixed-size histograms, so no frame allocates. Bytes are always counted by a counting
