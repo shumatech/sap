@@ -1133,3 +1133,64 @@ fn an_albums_title_is_shared_when_another_of_its_artist_has_it() {
         .unwrap();
     assert!(read[0].title_shared, "a track knows too");
 }
+
+/// How SQLite will run a query: `EXPLAIN QUERY PLAN`'s steps.
+fn plan(reader: &ReadConn, (sql, params): (String, Vec<Value>)) -> Vec<String> {
+    let mut statement = reader
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap();
+    statement
+        .query_map(params_from_iter(params), |row| row.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Whether a plan reads the whole `tracks` table, or goes through the index on `preferred`,
+/// which matches nearly every track (DESIGN.md §7.7, step 46c's F1).
+fn reads_every_track(plan: &[String]) -> bool {
+    plan.iter().any(|step| {
+        step.starts_with("SCAN t ") || step == "SCAN t" || step.contains("INDEX tracks_preferred")
+    })
+}
+
+#[test]
+fn queries_for_one_artist_start_from_its_albums() {
+    let library = LibraryFixture::new();
+    let reader = library.reader();
+    let browse = Browse::default();
+    let artist = ArtistScope::AlbumArtist(ArtistId(1));
+    let queries = [
+        ("albums", albums_sql(artist, &browse)),
+        ("totals", totals_sql(ArtistView::Album, artist, &browse)),
+        (
+            "all albums",
+            fetch_sql(&TrackSet::AllAlbums(artist), &browse),
+        ),
+    ];
+    for (name, query) in queries {
+        let plan = plan(&reader, query);
+        assert!(
+            plan.iter().any(|step| step.contains("albums_artist_title")),
+            "{name}: {plan:#?}"
+        );
+        assert!(!reads_every_track(&plan), "{name}: {plan:#?}");
+    }
+}
+
+#[test]
+fn an_albums_tracks_are_found_by_the_album() {
+    let library = LibraryFixture::new();
+    let reader = library.reader();
+    let set = TrackSet::Album {
+        album: AlbumId(1),
+        artist: ArtistScope::All,
+    };
+    let plan = plan(&reader, fetch_sql(&set, &Browse::default()));
+    assert!(
+        plan.iter().any(|step| step.contains("tracks_album")),
+        "{plan:#?}"
+    );
+    assert!(!reads_every_track(&plan), "{plan:#?}");
+}

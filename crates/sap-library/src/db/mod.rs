@@ -19,7 +19,10 @@ use rusqlite_migration::{M, MigrationDefinitionError, Migrations};
 /// that's `0001`.
 #[must_use]
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("migrations/0001_initial.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("migrations/0001_initial.sql")),
+        M::up(include_str!("migrations/0002_drop_tracks_preferred.sql")),
+    ])
 }
 
 /// How long a connection waits for another one's lock before giving up.

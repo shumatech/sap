@@ -3829,6 +3829,35 @@ about 0.1 ms and writes 30–40 bytes; a quick-find keystroke over 95k tracks ma
 - `SyntheticArt` didn't serve the player's `ArtKey::File`, so the player only ever drew the
   built-in image; three files in four have a cover now.
 
+#### Step 46c1 — Queries for one artist (F1, `sap-library`)
+
+- **Migration `0002`:** drops `tracks_preferred`, which matched nearly every track: SQLite chose
+  it for one artist's queries and read the whole library. Step 47 squashes it into `0001`.
+- **`read.rs`:** each Library query's SQL comes from a function of its own (`artists_sql`,
+  `albums_sql`, `totals_sql`, `fetch_sql`), so tests can ask for its plan.
+- **Measured at 100k tracks:** moving between artists 32 ms → 0.25 ms (render p90), between
+  albums 16 ms → 0.7 ms (max), the first frame 99 ms → 51 ms, clearing a filter 96 ms → 50 ms.
+- **Tests:** `EXPLAIN QUERY PLAN` of the albums, totals and *All albums* queries for one artist
+  starts from `albums_artist_title`, and an album's tracks from `tracks_album`, neither reading
+  every track; a version-1 database loses the index; a new one is at version 2.
+- **Commit:** `Drop the index on preferred tracks`
+
+#### Step 46c2 — Per-album facts once per album (F2a, `sap-library`)
+
+- Work out multi-disc and shared-title once per album, not once per track, in the track queries.
+- **Commit:** `Work out album facts once per album`
+
+#### Step 46c3 — *All* totals from the artist rows (F3, `sap-ui`, `sap-library`)
+
+- In the album-artist view, the *All* totals come from the artist rows the view has just read;
+  the artists query adds each artist's duration. The track-artist view keeps its query.
+- **Commit:** `Add up the All totals from the artists`
+
+#### Step 46c4 — The queue's time column (F4, `sap-ui`)
+
+- Size the Queue view's time column from the longest duration, formatted once.
+- **Commit:** `Size the queue's time column once`
+
 #### Step 46d — Performance budgets and benchmarks
 
 DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the improved behavior.
@@ -4026,5 +4055,9 @@ DESIGN.md §7.7. This step comes after the fixes, so the budgets lock in the imp
 | 46b1 | Performance workloads and profiling | ☑ |
 | 46b2 | Frame timings | ☑ |
 | 46c | Profiling pass | ☑ |
+| 46c1 | Queries for one artist | ☑ |
+| 46c2 | Per-album facts once per album | ☐ |
+| 46c3 | *All* totals from the artist rows | ☐ |
+| 46c4 | The queue's time column | ☐ |
 | 46d | Performance budgets and benchmarks | ☐ |
 | 47 | Packaging and release tooling | ☐ |

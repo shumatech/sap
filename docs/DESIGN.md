@@ -2831,10 +2831,13 @@ erDiagram
 - `PRAGMA journal_mode=WAL`, `foreign_keys=ON`. Write transactions begin `IMMEDIATE`: with two
   writers (the service and a scan), a transaction that read before its first write would
   otherwise fail at once with `SQLITE_BUSY_SNAPSHOT` instead of waiting.
-- Indexes on `tracks(album_id)`, `track_artists(artist_id)`, `tracks(source_id)`,
-  `tracks(identity_key)`, `tracks(preferred)`, `tracks(genre)`, `tracks(year)` and
+- Indexes on `tracks(album_id, preferred)`, `track_artists(artist_id)`, `tracks(source_id)`,
+  `tracks(identity_key)`, `tracks(copy_group)`, `tracks(genre)`, `tracks(year)` and
   `albums(artist_id, title_key)`, which also serves lookups by `artist_id`. Case-insensitive
-  comparisons use `COLLATE NOCASE`.
+  comparisons use `COLLATE NOCASE`. There's no index on `tracks(preferred)` alone: it matches
+  nearly every track, and with no statistics SQLite chose it for one artist's queries, reading
+  the whole library (step 46c, F1). Tests check the plans of the queries for one artist and one
+  album.
 - **Sorting** happens in `ReadConn` after the query, not in SQL. Each row's key (`SortKey`) is
   computed once from the sort tag, or from the name without an ignored article, so changing
   `library.ignore_articles` needs no rebuild of stored keys. Keys follow `natural_cmp`'s order with

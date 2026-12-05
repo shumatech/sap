@@ -52,7 +52,7 @@ fn the_migrations_are_valid() {
 #[test]
 fn a_new_database_has_the_whole_schema() {
     let db = LibraryDb::open_in_memory().unwrap();
-    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.schema_version().unwrap(), 2);
     assert_eq!(db.path(), None);
     assert_eq!(
         tables(&db),
@@ -82,13 +82,37 @@ fn opening_again_keeps_the_data_and_the_version() {
         parents(&db);
     }
     let db = LibraryDb::open(&path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 1);
+    assert_eq!(db.schema_version().unwrap(), 2);
     let sources: i64 = db
         .conn()
         .query_row("SELECT count(*) FROM sources", [], |row| row.get(0))
         .unwrap();
     assert_eq!(sources, 1);
     assert!(pragma::<bool>(&db, "foreign_keys"));
+}
+
+#[test]
+fn a_version_1_database_loses_the_preferred_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        Migrations::new(vec![M::up(include_str!("migrations/0001_initial.sql"))])
+            .to_latest(&mut conn)
+            .unwrap();
+    }
+    let index = |db: &LibraryDb| -> i64 {
+        db.conn()
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name = 'tracks_preferred'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let db = LibraryDb::open(&path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(index(&db), 0);
 }
 
 #[test]

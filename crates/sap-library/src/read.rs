@@ -103,21 +103,7 @@ impl ReadConn {
     }
 
     fn artist_rows(&self, view: ArtistView, browse: &Browse) -> Result<Vec<ArtistRow>, DbError> {
-        let sql = match view {
-            ArtistView::Album => {
-                "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT al.id), count(t.id) \
-                 FROM artists ar JOIN albums al ON al.artist_id = ar.id \
-                 JOIN tracks t ON t.album_id = al.id"
-            }
-            ArtistView::Track => {
-                "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT t.album_id), \
-                   count(DISTINCT t.id) \
-                 FROM artists ar JOIN track_artists ta ON ta.artist_id = ar.id \
-                 JOIN tracks t ON t.id = ta.track_id"
-            }
-        };
-        let (browsed, params) = browse_condition(browse);
-        let sql = format!("{sql} WHERE {browsed} GROUP BY ar.id");
+        let (sql, params) = artists_sql(view, browse);
         let mut statement = self.conn.prepare_cached(&sql)?;
         let mut rows = statement.query(params_from_iter(params))?;
         let mut artists = Vec::new();
@@ -144,18 +130,9 @@ impl ReadConn {
     }
 
     fn album_rows(&self, scope: ArtistScope, browse: &Browse) -> Result<Vec<AlbumRow>, DbError> {
-        let (condition, params) = scope_condition(scope);
-        let (browsed, mut browse_params) = browse_condition(browse);
-        let sql = format!(
-            "SELECT al.id, ar.name, ar.sort_name, al.title, al.sort_title, al.year, \
-               count(t.id), coalesce(sum(t.duration_ms), 0), ar.id, al.edition, {TITLE_SHARED} \
-             FROM albums al JOIN artists ar ON ar.id = al.artist_id \
-             JOIN tracks t ON t.album_id = al.id \
-             WHERE {browsed} AND {condition} GROUP BY al.id"
-        );
-        browse_params.extend(params);
+        let (sql, params) = albums_sql(scope, browse);
         let mut statement = self.conn.prepare_cached(&sql)?;
-        let mut rows = statement.query(params_from_iter(browse_params))?;
+        let mut rows = statement.query(params_from_iter(params))?;
         let mut albums = Vec::new();
         while let Some(row) = rows.next()? {
             let artist_sort: Option<String> = row.get(2)?;
@@ -199,41 +176,7 @@ impl ReadConn {
 
     /// The tracks in a set with their album details, sorted.
     fn fetch(&self, set: &TrackSet, browse: &Browse) -> Result<Vec<Fetched>, DbError> {
-        let (condition, params) = match set {
-            TrackSet::Album { album, artist } => {
-                let (condition, mut params) = scope_condition(*artist);
-                let (browsed, browse_params) = browse_condition(browse);
-                params.insert(0, Value::Integer(album.0));
-                params.extend(browse_params);
-                (
-                    format!("t.album_id = ? AND {condition} AND {browsed}"),
-                    params,
-                )
-            }
-            TrackSet::AllAlbums(scope) => {
-                let (condition, mut params) = scope_condition(*scope);
-                let (browsed, browse_params) = browse_condition(browse);
-                params.extend(browse_params);
-                (format!("{condition} AND {browsed}"), params)
-            }
-            TrackSet::Tracks(ids) => {
-                let list = ids.iter().map(|id| id.0.to_string()).collect::<Vec<_>>();
-                (
-                    "t.id IN (SELECT value FROM json_each(?))".to_owned(),
-                    vec![Value::Text(format!("[{}]", list.join(",")))],
-                )
-            }
-        };
-        let sql = format!(
-            "SELECT {TRACK_COLUMNS}, al.id, al.title, al.sort_title, al.year, ar.name, \
-               CASE WHEN t.preferred = 1 AND t.copy_group IS NOT NULL THEN \
-                 (SELECT count(*) FROM tracks o \
-                  WHERE o.copy_group = t.copy_group AND o.preferred = 0) \
-               ELSE 0 END, al.edition, {TITLE_SHARED} \
-             FROM tracks t JOIN albums al ON al.id = t.album_id \
-             JOIN artists ar ON ar.id = al.artist_id \
-             WHERE {condition}"
-        );
+        let (sql, params) = fetch_sql(set, browse);
         let mut statement = self.conn.prepare_cached(&sql)?;
         let mut rows = statement.query(params_from_iter(params))?;
         let mut fetched = Vec::new();
@@ -468,26 +411,7 @@ impl ReadConn {
         scope: ArtistScope,
         browse: &Browse,
     ) -> Result<Totals, DbError> {
-        let (condition, scope_params) = scope_condition(scope);
-        let (browsed, mut params) = browse_condition(browse);
-        params.extend(scope_params);
-        let filter = format!(
-            "FROM tracks t JOIN albums al ON al.id = t.album_id WHERE {browsed} AND {condition}"
-        );
-        let artists = match view {
-            ArtistView::Album => "count(DISTINCT al.artist_id)".to_owned(),
-            ArtistView::Track => format!(
-                "(SELECT count(DISTINCT ta.artist_id) FROM track_artists ta \
-                 WHERE ta.track_id IN (SELECT t.id {filter}))"
-            ),
-        };
-        let sql = format!(
-            "SELECT {artists}, count(DISTINCT t.album_id), count(*), \
-               coalesce(sum(t.duration_ms), 0) {filter}"
-        );
-        // The track-artist count repeats the condition's parameters.
-        let repeat = if view == ArtistView::Track { 2 } else { 1 };
-        let params = std::iter::repeat_n(params, repeat).flatten();
+        let (sql, params) = totals_sql(view, scope, browse);
         let mut statement = self.conn.prepare_cached(&sql)?;
         Ok(statement.query_row(params_from_iter(params), |row| {
             Ok(Totals {
@@ -734,6 +658,106 @@ fn scope_condition(scope: ArtistScope) -> (String, Vec<Value>) {
             vec![Value::Integer(id.0)],
         ),
     }
+}
+
+/// The Artists pane's query and its parameters.
+fn artists_sql(view: ArtistView, browse: &Browse) -> (String, Vec<Value>) {
+    let sql = match view {
+        ArtistView::Album => {
+            "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT al.id), count(t.id) \
+             FROM artists ar JOIN albums al ON al.artist_id = ar.id \
+             JOIN tracks t ON t.album_id = al.id"
+        }
+        ArtistView::Track => {
+            "SELECT ar.id, ar.name, ar.sort_name, count(DISTINCT t.album_id), \
+               count(DISTINCT t.id) \
+             FROM artists ar JOIN track_artists ta ON ta.artist_id = ar.id \
+             JOIN tracks t ON t.id = ta.track_id"
+        }
+    };
+    let (browsed, params) = browse_condition(browse);
+    let sql = format!("{sql} WHERE {browsed} GROUP BY ar.id");
+    (sql, params)
+}
+
+/// The Albums pane's query for an Artists entry, and its parameters.
+fn albums_sql(scope: ArtistScope, browse: &Browse) -> (String, Vec<Value>) {
+    let (condition, params) = scope_condition(scope);
+    let (browsed, mut browse_params) = browse_condition(browse);
+    let sql = format!(
+        "SELECT al.id, ar.name, ar.sort_name, al.title, al.sort_title, al.year, \
+           count(t.id), coalesce(sum(t.duration_ms), 0), ar.id, al.edition, {TITLE_SHARED} \
+         FROM albums al JOIN artists ar ON ar.id = al.artist_id \
+         JOIN tracks t ON t.album_id = al.id \
+         WHERE {browsed} AND {condition} GROUP BY al.id"
+    );
+    browse_params.extend(params);
+    (sql, browse_params)
+}
+
+/// The totals query for an Artists entry, and its parameters.
+fn totals_sql(view: ArtistView, scope: ArtistScope, browse: &Browse) -> (String, Vec<Value>) {
+    let (condition, scope_params) = scope_condition(scope);
+    let (browsed, mut params) = browse_condition(browse);
+    params.extend(scope_params);
+    let filter = format!(
+        "FROM tracks t JOIN albums al ON al.id = t.album_id WHERE {browsed} AND {condition}"
+    );
+    let artists = match view {
+        ArtistView::Album => "count(DISTINCT al.artist_id)".to_owned(),
+        ArtistView::Track => format!(
+            "(SELECT count(DISTINCT ta.artist_id) FROM track_artists ta \
+             WHERE ta.track_id IN (SELECT t.id {filter}))"
+        ),
+    };
+    let sql = format!(
+        "SELECT {artists}, count(DISTINCT t.album_id), count(*), \
+           coalesce(sum(t.duration_ms), 0) {filter}"
+    );
+    // The track-artist count repeats the condition's parameters.
+    let repeat = if view == ArtistView::Track { 2 } else { 1 };
+    let params = std::iter::repeat_n(params, repeat).flatten().collect();
+    (sql, params)
+}
+
+/// The query for a set of tracks with their album details, and its parameters.
+fn fetch_sql(set: &TrackSet, browse: &Browse) -> (String, Vec<Value>) {
+    let (condition, params) = match set {
+        TrackSet::Album { album, artist } => {
+            let (condition, mut params) = scope_condition(*artist);
+            let (browsed, browse_params) = browse_condition(browse);
+            params.insert(0, Value::Integer(album.0));
+            params.extend(browse_params);
+            (
+                format!("t.album_id = ? AND {condition} AND {browsed}"),
+                params,
+            )
+        }
+        TrackSet::AllAlbums(scope) => {
+            let (condition, mut params) = scope_condition(*scope);
+            let (browsed, browse_params) = browse_condition(browse);
+            params.extend(browse_params);
+            (format!("{condition} AND {browsed}"), params)
+        }
+        TrackSet::Tracks(ids) => {
+            let list = ids.iter().map(|id| id.0.to_string()).collect::<Vec<_>>();
+            (
+                "t.id IN (SELECT value FROM json_each(?))".to_owned(),
+                vec![Value::Text(format!("[{}]", list.join(",")))],
+            )
+        }
+    };
+    let sql = format!(
+        "SELECT {TRACK_COLUMNS}, al.id, al.title, al.sort_title, al.year, ar.name, \
+           CASE WHEN t.preferred = 1 AND t.copy_group IS NOT NULL THEN \
+             (SELECT count(*) FROM tracks o \
+              WHERE o.copy_group = t.copy_group AND o.preferred = 0) \
+           ELSE 0 END, al.edition, {TITLE_SHARED} \
+         FROM tracks t JOIN albums al ON al.id = t.album_id \
+         JOIN artists ar ON ar.id = al.artist_id \
+         WHERE {condition}"
+    );
+    (sql, params)
 }
 
 /// A count column, which SQLite returns as a signed integer.
