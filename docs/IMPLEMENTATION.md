@@ -3678,7 +3678,7 @@ out to fit; a line that doesn't fit is cut with an ellipsis.
   `FakeLibrary::set_audio` sets a track's encoding.
 - **Commit:** `Add a three-line style to the Tracks pane`
 
-#### Step 64 — Probing through tmux (`sap-ui`) — recorded 2026-12-05, not started
+#### Step 64 — Probing through tmux (`sap-ui`)
 
 Found in step 46b2's manual check: in tmux inside kitty, with tmux's `allow-passthrough` off
 (its default), sap's probe timed out after 200 ms (`no images … tmux · timed out`) and fell back
@@ -3686,11 +3686,15 @@ to `blocks`. DESIGN.md §5 says ratatui-image's `Picker` turns passthrough on fo
 sap's own probe runs before any `Picker` exists, so the image query never reaches kitty and the
 `Picker` is never made. The 200 ms also lands on the time to the first frame.
 
-- **Fix:** inside tmux (`TMUX` set), turn passthrough on for the pane before probing
-  (`tmux set -p allow-passthrough on`), the side effect DESIGN.md §5 already documents for the
-  `Picker`. If the command fails (an old tmux without the option), probe as now.
-- **Tests:** the probe asks for passthrough only inside tmux, and goes on when the command fails
-  (through a fake command runner).
+- **Fix:** `turn_on_passthrough` runs `tmux set -p allow-passthrough on` (ratatui-image's own
+  command) before the query, when the hints say tmux and `TMUX` is set. Without `TMUX` (an ssh
+  session started from tmux, where `TERM` still says tmux) there's no tmux server to ask. tmux
+  runs with stdin, stdout and stderr away from the terminal. If it refuses (a tmux older than 3.3
+  has no `allow-passthrough`) or can't be run, the log says why at `info` and the probe goes on
+  as before. The probe's 200 ms deadline starts after tmux answers (about 2 ms); the elapsed
+  time in the log counts both.
+- **Tests:** tmux is asked for passthrough inside tmux; not outside it, nor with `TMUX` unset or
+  empty; and a refusal is reported, not fatal (through a fake tmux).
 - **Manual check:** tmux inside kitty with `allow-passthrough` off: kitty images, and the probe
   answered in a few milliseconds in the log.
 - **Commit:** `Turn on tmux passthrough before probing`
@@ -3811,9 +3815,9 @@ on a generated 100k library.
 | F4 | The Queue view does work over every entry on every frame. | 0.55–0.6 ms a frame with 5,000 entries, against 0.08 ms for a Library frame; 76% of it formats every entry's duration to find the time column's width. The title sums the durations again. | Size the time column from the longest duration, formatted once; keep the rest. Revisit if 50k-entry queues matter. | Small |
 | F5 | Every event redraws the whole screen, changed or not: `App::update` always sets `dirty`. | Idle ticks (once a second) and keys that do nothing each draw a frame; 0.1–0.2 ms in the workloads, but up to 5–20 ms in the real kitty run (F6). | Low priority on its own. Revisit after F6: if frames are costly in a real terminal, views say whether they changed. | Medium |
 | F6 | Open: in the real kitty run, nearly every frame wrote exactly 18,431 bytes, about 13 frames a second for 2¼ minutes, and some ticks rendered for about 20 ms. The workloads don't do this, even with the player's artwork drawn. | Your `sap_timing` summaries (kitty: bytes p50 = p90 = p99 = 18,431; tmux with `blocks`: p50 831). | A trace run in kitty (`SAP_LOG=info,sap_timing=trace`) to see which events and frames write it; then a finding of its own. | Investigation |
-| F7 | In tmux with passthrough off, the probe waits 200 ms and artwork falls back to `blocks`. | tmux run: `timed out in 200 ms`, first frame 246 ms (53 ms in kitty). | Recorded as step 64. | Small |
+| F7 | In tmux with passthrough off, the probe waits 200 ms and artwork falls back to `blocks`. | tmux run: `timed out in 200 ms`, first frame 246 ms (53 ms in kitty). | Fixed in step 64. | Small |
 
-**Outcomes** (reviewed 2026-12-05): F1–F4 fixed in 46c1–46c4; F7 is step 64.
+**Outcomes** (reviewed 2026-12-05): F1–F4 fixed in 46c1–46c4; F7 fixed in step 64.
 
 - **F6, resolved, not a bug:** a trace run in kitty (paging through every artist, album, track
   and a filter playlist's entries, then playing) showed no frame writing 18,431 bytes. That
@@ -4121,7 +4125,7 @@ DESIGN.md §7.7, *Instruction counts*. Needs `valgrind` (Arch) and
 | 61 | No ASCII artwork | ☑ |
 | 62 | One migration per release | ☑ |
 | 63 | Three-line tracks | ☑ |
-| 64 | Probing through tmux | ☐ |
+| 64 | Probing through tmux | ☑ |
 | 46a | Fuzz targets | ☑ |
 | 46b1 | Performance workloads and profiling | ☑ |
 | 46b2 | Frame timings | ☑ |

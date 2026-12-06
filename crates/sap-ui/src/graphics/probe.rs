@@ -8,6 +8,7 @@
 //! when the terminal is slow, which swallows a keypress and undoes raw mode.
 
 use std::io;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ratatui_image::picker::ProtocolType;
@@ -43,7 +44,8 @@ pub fn window_cell() -> Option<CellSize> {
 #[must_use]
 pub fn probe() -> GraphicsCaps {
     let start = Instant::now();
-    let hints = Hints::from_env(|name| std::env::var(name).ok());
+    let var = |name: &str| std::env::var(name).ok();
+    let hints = Hints::from_env(var);
     if let Some(reason) = hints.skip_query {
         return interpret(
             hints,
@@ -53,11 +55,20 @@ pub fn probe() -> GraphicsCaps {
             start.elapsed(),
         );
     }
-    let exchange = terminal::query(&query(hints), start).unwrap_or_else(|error| Exchange {
-        responses: Vec::new(),
-        keyboard: false,
-        outcome: ProbeOutcome::Failed(error.to_string()),
-    });
+    match turn_on_passthrough(hints, var, run_tmux) {
+        Passthrough::NotAsked => {}
+        Passthrough::TurnedOn => tracing::debug!("tmux: passthrough turned on for the pane"),
+        Passthrough::Failed(error) => {
+            tracing::info!("tmux: couldn't turn on passthrough for the pane ({error})");
+        }
+    }
+    // The deadline starts once tmux has answered; the elapsed time counts tmux too.
+    let exchange =
+        terminal::query(&query(hints), Instant::now()).unwrap_or_else(|error| Exchange {
+            responses: Vec::new(),
+            keyboard: false,
+            outcome: ProbeOutcome::Failed(error.to_string()),
+        });
     GraphicsCaps {
         keyboard: exchange.keyboard,
         ..interpret(
@@ -68,6 +79,56 @@ pub fn probe() -> GraphicsCaps {
             start.elapsed(),
         )
     }
+}
+
+/// The tmux command that turns on passthrough for the current pane: ratatui-image's own, which
+/// every `Picker` runs too (DESIGN.md §5).
+const PASSTHROUGH_ON: [&str; 4] = ["set", "-p", "allow-passthrough", "on"];
+
+/// What [`turn_on_passthrough`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Passthrough {
+    /// Not inside tmux, or no tmux server to ask: `TERM` says tmux but `TMUX` isn't set, as in an
+    /// ssh session started from tmux.
+    NotAsked,
+    TurnedOn,
+    /// tmux refused (one older than 3.3 has no `allow-passthrough`) or couldn't be run.
+    Failed(String),
+}
+
+/// Inside tmux, turns on passthrough for sap's pane, so the image queries reach the terminal
+/// outside tmux: with it off (tmux's default), they're dropped and the probe times out. `var`
+/// reads an environment variable; `tmux` runs tmux with arguments.
+pub(crate) fn turn_on_passthrough(
+    hints: Hints,
+    var: impl Fn(&str) -> Option<String>,
+    tmux: impl FnOnce(&[&str]) -> io::Result<()>,
+) -> Passthrough {
+    if !hints.tmux || var("TMUX").is_none_or(|value| value.is_empty()) {
+        return Passthrough::NotAsked;
+    }
+    match tmux(&PASSTHROUGH_ON) {
+        Ok(()) => Passthrough::TurnedOn,
+        Err(error) => Passthrough::Failed(error.to_string()),
+    }
+}
+
+/// Runs tmux, away from the terminal: it mustn't read the keys meant for sap.
+fn run_tmux(args: &[&str]) -> io::Result<()> {
+    let output = Command::new("tmux")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&output.stderr);
+    Err(io::Error::other(match message.trim() {
+        "" => output.status.to_string(),
+        message => message.to_owned(),
+    }))
 }
 
 /// The query for these hints.
@@ -462,6 +523,71 @@ mod tests {
                 keyboard: false,
                 outcome: ProbeOutcome::InputClosed,
             }
+        );
+    }
+
+    /// A tmux that records what it was asked, and answers `answer`.
+    fn passthrough(
+        hints: Hints,
+        vars: &[(&str, &str)],
+        answer: io::Result<()>,
+    ) -> (Passthrough, Vec<String>) {
+        let mut asked = Vec::new();
+        let outcome = turn_on_passthrough(
+            hints,
+            |name| {
+                vars.iter()
+                    .find(|(var, _)| *var == name)
+                    .map(|(_, value)| (*value).to_owned())
+            },
+            |args| {
+                asked = args.iter().map(|&arg| arg.to_owned()).collect();
+                answer
+            },
+        );
+        (outcome, asked)
+    }
+
+    const IN_TMUX: Hints = Hints {
+        tmux: true,
+        skip_kitty_and_sixel: false,
+        iterm2: false,
+        true_color: false,
+        skip_query: None,
+    };
+
+    const TMUX_VAR: (&str, &str) = ("TMUX", "/tmp/tmux-1000/default,1234,0");
+
+    #[test]
+    fn passthrough_is_turned_on_inside_tmux() {
+        let (outcome, asked) = passthrough(IN_TMUX, &[TMUX_VAR], Ok(()));
+        assert_eq!(outcome, Passthrough::TurnedOn);
+        assert_eq!(asked, ["set", "-p", "allow-passthrough", "on"]);
+    }
+
+    #[test]
+    fn tmux_isnt_asked_outside_tmux_or_without_its_server() {
+        for (hints, vars) in [
+            (Hints::default(), &[TMUX_VAR][..]),
+            (IN_TMUX, &[][..]),
+            (IN_TMUX, &[("TMUX", "")][..]),
+        ] {
+            let (outcome, asked) = passthrough(hints, vars, Ok(()));
+            assert_eq!(outcome, Passthrough::NotAsked, "{hints:?} {vars:?}");
+            assert_eq!(asked, Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn the_probe_goes_on_when_tmux_refuses() {
+        let (outcome, _) = passthrough(
+            IN_TMUX,
+            &[TMUX_VAR],
+            Err(io::Error::other("invalid option: allow-passthrough")),
+        );
+        assert_eq!(
+            outcome,
+            Passthrough::Failed("invalid option: allow-passthrough".to_owned())
         );
     }
 
