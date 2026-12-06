@@ -151,7 +151,6 @@ CREATE TABLE filter_history (
 CREATE INDEX tracks_album ON tracks (album_id, preferred);
 CREATE INDEX tracks_source ON tracks (source_id, directory);
 CREATE INDEX tracks_identity ON tracks (identity_key);
-CREATE INDEX tracks_preferred ON tracks (preferred);
 CREATE INDEX tracks_copy_group ON tracks (copy_group);
 CREATE INDEX tracks_genre ON tracks (genre COLLATE NOCASE);
 CREATE INDEX tracks_year ON tracks (year);

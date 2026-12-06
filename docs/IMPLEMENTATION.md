@@ -3954,17 +3954,66 @@ DESIGN.md §7.7, *Instruction counts*. Needs `valgrind` (Arch) and
 
 #### Step 47 — Packaging and release tooling
 
-- **`xtask dist`:** release build, shell completions, man page and tarball.
-- **Packaging:** an AUR `PKGBUILD`.
-- **Migrations:** any added since step 62 are squashed into `0001` (DESIGN.md §4.7), and the
-  development database is rebuilt.
-- **CI:** we choose the hosting service (GitHub or GitLab) at this step, then add its
-  configuration, which runs `cargo xtask ci`.
-- **Docs:** a README with install and usage.
-- **Tests:**
-  - `xtask dist` produces the expected artifact layout (in a temporary directory).
-  - The completions and man page generate.
-- **Commit:** `Add release packaging`
+Split in four on 2026-12-05. Decided then: GitHub (`github.com/shumatech/sap`, public) with
+GitHub Actions for CI and releases; release tarballs for x86_64 and aarch64; AUR packages `sap`
+(from source) and `sap-bin` (the release tarball). Not crates.io: the name `sap` is taken there,
+and the `[patch]` forks of lofty and cpal can't be published, so sap installs from the git
+repository or a checkout. The README with install and usage came before this step (5d392c7).
+
+#### Step 47a — The release's migration (`sap-library`)
+
+DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
+
+- **`0001_initial.sql`:** without `tracks_preferred`. `0002_drop_tracks_preferred.sql` goes.
+- **The development database** is rebuilt: it's at version 2, which this sap refuses as too new.
+- **Tests:** a new database is at version 1; the version-1 upgrade test goes. The read tests'
+  query plans still check that nothing reads every track.
+- **Commit:** `Squash migration 0002 into 0001`
+
+#### Step 47b — `xtask dist` (`sap`, `xtask`)
+
+- **Completions and man page:** the `sap` crate's `dist` feature (new optional dependencies
+  `clap_complete` and `clap_mangen`) adds `sap::dist`, which writes the bash, zsh and fish
+  completions (`sap.bash`, `_sap`, `sap.fish`) and the man page (`sap.1`) from `Cli::command()`.
+  The `dist-assets` example (needing `dist`) writes them into a directory. The binary doesn't
+  carry them, and `xtask` doesn't build the app's dependencies.
+- **`cargo xtask dist`:** `cargo build --release --locked -p sap`, then the example (release
+  too, sharing the build), then `target/dist/sap-<version>-<target>.tar.gz`, `<target>` being
+  rustc's host triple, holding `sap-<version>-<target>/` with `sap`, `LICENSE`, `README.md`,
+  `completions/` and `man/`; and beside it the tarball's `.sha256` (`sha256sum` format, with
+  `sha2`). `tar` writes it with owner 0 and sorted names.
+- **Tests:** the completions and man page generate (each names sap's options); the tarball's
+  layout, assembled from stand-in files in a temporary directory; the checksum file.
+- **Commit:** `Add xtask dist`
+
+#### Step 47c — GitHub Actions
+
+- **`ci.yml`:** on pushes to `main` and pull requests, on `ubuntu-24.04`: the build packages
+  (ALSA, PipeWire, PulseAudio, clang, cmake, dbus), the tools (`cargo-nextest`, `cargo-deny`,
+  `typos`), a cargo cache, then `cargo xtask ci`. The toolchain is `rust-toolchain.toml`'s. A
+  second job builds `sap` with the MSRV (`rust-version`, 1.97).
+- **`release.yml`:** on a `v*` tag, `cargo xtask dist` on `ubuntu-24.04` and
+  `ubuntu-24.04-arm`, failing when the tag isn't `v` and the workspace version; then a GitHub
+  Release of the tag with both tarballs and their checksums, notes generated.
+- **DESIGN.md §6.5:** Linux only (sap targets Linux; the macOS and Windows builds go).
+- **Tests:** none local; the first push runs `ci.yml`.
+- **Commit:** `Add GitHub Actions workflows`
+
+#### Step 47d — AUR packages and install docs
+
+- **`packaging/aur/sap/PKGBUILD`:** builds the tag's source archive with the stable toolchain
+  (`cargo fetch --locked`, `cargo build --frozen --release`), runs `dist-assets`, and installs
+  the binary, completions, man page and license. `sha256sums` are filled in with `updpkgsums`
+  when publishing.
+- **`packaging/aur/sap-bin/PKGBUILD`:** the release tarballs for x86_64 and aarch64;
+  `provides`/`conflicts` `sap`.
+- **`build.rs`:** the commit is only read when the git checkout is sap's own, so building inside
+  another repository (an AUR checkout) gives the plain version.
+- **Header check:** `PKGBUILD` takes `#` comments.
+- **Docs:** README's install section (AUR, release tarballs, `cargo install --git`); DESIGN.md
+  §6.4 without crates.io; a release checklist (bump the version, tag, push, update the AUR).
+- **Tests:** the header rule; `makepkg` of `sap` by hand, and `namcap` when installed.
+- **Commit:** `Add AUR packages`
 
 ---
 
@@ -4137,4 +4186,7 @@ DESIGN.md §7.7, *Instruction counts*. Needs `valgrind` (Arch) and
 | 46c5 | Percentiles marked approximate | ☑ |
 | 46d1 | Work budgets | ☑ |
 | 46d2 | Instruction counts | ☑ |
-| 47 | Packaging and release tooling | ☐ |
+| 47a | The release's migration | ☑ |
+| 47b | `xtask dist` | ☐ |
+| 47c | GitHub Actions | ☐ |
+| 47d | AUR packages and install docs | ☐ |
