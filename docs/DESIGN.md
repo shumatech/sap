@@ -3456,7 +3456,7 @@ sap/
     performance tools (§7.7).
   - `xtask fuzz [target] [--time seconds]`: runs the fuzz targets (needs nightly and
     cargo-fuzz), 300 s each by default. The gate runs each for 10 s when nightly is installed.
-  - `xtask dist`: release build, completions, man page, tarball.
+  - `xtask dist`: release build, completions, man page, tarball (`target/dist`, with a `.sha256`).
   - `xtask ci`: runs the same checks as CI, locally.
 
 ### 6.2 Feature flags (binary crate)
@@ -3468,6 +3468,7 @@ sap/
 | `jack` | off | cpal JACK host (needs libjack). Packagers can enable it. |
 | `opus` | on | libopus adapter (bundled build) |
 | `mpris` | on (Linux) | MPRIS media controls (mpris-server) |
+| `dist` | off | `sap::dist` and the `dist-assets` example: the shell completions and man page (`clap_complete`, `clap_mangen`) for `xtask dist` and packages. The binary doesn't use it. |
 
 ### 6.3 System dependencies (Linux)
 

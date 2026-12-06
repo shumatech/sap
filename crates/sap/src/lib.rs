@@ -9,6 +9,8 @@ pub mod bootstrap;
 pub mod cli;
 pub mod commands;
 pub mod config;
+#[cfg(feature = "dist")]
+pub mod dist;
 // The scenario tests' harness (DESIGN.md §7.4). The performance workloads use part of it, and a
 // test harness may panic.
 #[cfg(any(test, feature = "perf"))]

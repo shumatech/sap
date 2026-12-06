@@ -17,7 +17,7 @@ const SORT_KEYS: &str = "artist, album, title, track, year or genre (KEY:desc fo
 
 /// Simple Audio Player: a terminal music player and library manager.
 #[derive(Debug, Default, Parser)]
-#[command(name = "sap", version = env!("SAP_VERSION"), about)]
+#[command(name = "sap", version = env!("SAP_VERSION"), author, about)]
 pub struct Cli {
     // `paths` and `playlists` are as clap parses them; the `parse_ordered` functions move them
     // into `items`, in order, leaving them empty.

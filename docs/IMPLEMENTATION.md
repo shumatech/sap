@@ -3975,15 +3975,20 @@ DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
 - **Completions and man page:** the `sap` crate's `dist` feature (new optional dependencies
   `clap_complete` and `clap_mangen`) adds `sap::dist`, which writes the bash, zsh and fish
   completions (`sap.bash`, `_sap`, `sap.fish`) and the man page (`sap.1`) from `Cli::command()`.
-  The `dist-assets` example (needing `dist`) writes them into a directory. The binary doesn't
-  carry them, and `xtask` doesn't build the app's dependencies.
-- **`cargo xtask dist`:** `cargo build --release --locked -p sap`, then the example (release
-  too, sharing the build), then `target/dist/sap-<version>-<target>.tar.gz`, `<target>` being
-  rustc's host triple, holding `sap-<version>-<target>/` with `sap`, `LICENSE`, `README.md`,
-  `completions/` and `man/`; and beside it the tarball's `.sha256` (`sha256sum` format, with
-  `sha2`). `tar` writes it with owner 0 and sorted names.
-- **Tests:** the completions and man page generate (each names sap's options); the tarball's
-  layout, assembled from stand-in files in a temporary directory; the checksum file.
+  The man page adds EXAMPLES, ENVIRONMENT and FILES (DESIGN.md §4.8, §4.9) after the options;
+  `Cli` names its author, for AUTHORS. The `dist-assets` example (needing `dist`) writes them
+  into a directory. `xtask` doesn't build the app's dependencies.
+- **`cargo xtask dist`:** one `cargo build --release --locked -p sap --features dist` of the
+  binary and the example, so sap's library is compiled once (the binary doesn't use `dist`; the
+  linker leaves it out); the example writes the assets into a staging directory; then
+  `target/dist/sap-<version>-<target>.tar.gz`, `<target>` being rustc's host triple, holding
+  `sap-<version>-<target>/` with `sap`, `LICENSE`, `README.md`, `completions/` and `man/`; and
+  beside it the tarball's `.sha256` (`sha256sum` format, with `sha2`). `tar` writes it with
+  owner 0 and sorted names. About 30 s after a release build, a few minutes from clean.
+- **Tests:** each shell's completions name every option; the man page's sections, in order, and
+  its options; `write`'s files; the tarball's layout, owners and executable binary, assembled
+  from stand-in files in a temporary directory; the checksum file; a missing asset directory.
+  Manual: `cargo xtask dist`, then `sha256sum -c` and `man -l`.
 - **Commit:** `Add xtask dist`
 
 #### Step 47c — GitHub Actions
@@ -4187,6 +4192,6 @@ DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
 | 46d1 | Work budgets | ☑ |
 | 46d2 | Instruction counts | ☑ |
 | 47a | The release's migration | ☑ |
-| 47b | `xtask dist` | ☐ |
+| 47b | `xtask dist` | ☑ |
 | 47c | GitHub Actions | ☐ |
 | 47d | AUR packages and install docs | ☐ |

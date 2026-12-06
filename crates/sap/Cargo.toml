@@ -29,6 +29,10 @@ tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 
+# The shell completions and man page (feature `dist`, DESIGN.md §6.4).
+clap_complete = { workspace = true, optional = true }
+clap_mangen = { workspace = true, optional = true }
+
 # The performance workloads (feature `perf`, DESIGN.md §7.7).
 tempfile = { workspace = true, optional = true }
 
@@ -49,10 +53,17 @@ mpris = ["dep:mpris-server"]
 # The performance workloads, for profiling (`cargo xtask profile`, DESIGN.md §7.7): the headless
 # app on a generated library. Never in a release build.
 perf = ["dep:tempfile", "sap-library/test-support", "sap-library/counters"]
+# The shell completions and man page, for release tarballs and packages (`cargo xtask dist`,
+# DESIGN.md §6.4). The binary doesn't use them.
+dist = ["dep:clap_complete", "dep:clap_mangen"]
 
 [[example]]
 name = "workload"
 required-features = ["perf"]
+
+[[example]]
+name = "dist-assets"
+required-features = ["dist"]
 
 [[test]]
 name = "allocations"

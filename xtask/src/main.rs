@@ -4,6 +4,7 @@
 //! Project automation for sap, run as `cargo xtask <command>`.
 
 mod ci;
+mod dist;
 mod fixtures;
 mod fuzz;
 mod headers;
@@ -24,6 +25,8 @@ Commands:
   ci              Run every check the project requires before a commit
   check-headers   Check that every file starts with the copyright and license header
   coverage        Print a test coverage summary (informational)
+  dist            Build the release tarball for this machine, with completions and man page,
+                  into target/dist with its checksum
   fixtures        Regenerate the committed test fixtures in tests/fixtures (needs ffmpeg)
   fuzz [TARGET] [--time SECONDS]
                   Fuzz one target, or each in turn, for 300 s each by default (needs nightly
@@ -52,6 +55,7 @@ fn main() -> ExitCode {
         ["ci"] => ci::run(&root),
         ["check-headers"] => headers::run(&root),
         ["coverage"] => ci::coverage(&root),
+        ["dist"] => dist::run(&root),
         ["fixtures"] => fixtures::run(&root),
         ["fuzz", rest @ ..] => fuzz_command(&root, rest),
         ["profile", rest @ ..] => profile::run(&root, rest),
