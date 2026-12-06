@@ -1,0 +1,73 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# A release, when a `v<version>` tag is pushed (DESIGN.md §6.4): `cargo xtask dist` on x86_64 and
+# aarch64, then a GitHub Release of the tag with both tarballs and their checksums.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The build packages for sap's default features (no JACK).
+  PACKAGES: >-
+    pkg-config clang libclang-dev cmake libasound2-dev libpipewire-0.3-dev libspa-0.2-dev
+    libpulse-dev
+
+jobs:
+  dist:
+    name: dist (${{ matrix.runner }})
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag is the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME isn't v$version, the workspace's version"
+            exit 1
+          fi
+      - name: Install the build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $PACKAGES
+      - name: Install the toolchain
+        run: rustup toolchain install
+      # No cache: a release builds from clean.
+      - name: Build the tarball
+        run: cargo xtask dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.runner }}
+          path: target/dist/sap-*.tar.gz*
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: dist
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
+            --title "sap ${GITHUB_REF_NAME#v}"

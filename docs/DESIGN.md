@@ -3491,21 +3491,23 @@ sap/
 
 ### 6.5 Continuous integration
 
-Every push and merge request runs:
+CI is GitHub Actions, on Linux only (Ubuntu 24.04), since sap targets Linux. Every push to `main`
+and every pull request runs (`.github/workflows/ci.yml`):
 
-1. `cargo fmt --check` and `typos`.
-2. `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
-3. `cargo nextest run --workspace`, on Linux (primary). macOS and Windows run build and core tests
-   to keep the code portable.
-4. `cargo deny check` (licenses, advisories, bans, sources).
-5. An MSRV build.
-6. A coverage report (`cargo llvm-cov`), informational. A floor is enforced only on `sap-core` and
-   `sap-library`.
-7. Snapshot tests fail on any unreviewed `.snap.new`.
+1. `cargo xtask ci`, the same gate as before a local commit: `cargo fmt --check`, clippy with
+   `-D warnings`, `cargo nextest run --workspace --all-features` (an unreviewed snapshot fails),
+   the MPRIS tests on a private D-Bus session, the doc tests, the header check, `typos` and
+   `cargo deny check`. The tools are pinned to the versions used locally. The fuzz targets are
+   skipped there (no nightly toolchain); the local gate runs them when nightly is installed.
+2. An MSRV build: `cargo check` of `sap` with the workspace's `rust-version`.
 
-Nightly runs add short fuzzing (about 5 min per target), the slow integration tests (MPRIS over a
-private D-Bus session, large synthetic scans). The work budgets (§7.7) are ordinary tests, so they
-run with every push. Instruction-count benchmarks run on demand only, never in CI.
+A `v<version>` tag runs `.github/workflows/release.yml`: `cargo xtask dist` on x86_64 and aarch64
+runners (the tag must match the workspace's version), then a GitHub Release with both tarballs and
+their checksums (§6.4).
+
+The work budgets (§7.7) are ordinary tests, so they run with every push. The coverage report
+(`cargo xtask coverage`) is informational and run locally. Longer fuzzing (`cargo xtask fuzz`)
+and the instruction-count benchmarks run on demand only, never in CI.
 
 ---
 

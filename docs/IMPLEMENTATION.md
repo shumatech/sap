@@ -3994,14 +3994,21 @@ DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
 #### Step 47c — GitHub Actions
 
 - **`ci.yml`:** on pushes to `main` and pull requests, on `ubuntu-24.04`: the build packages
-  (ALSA, PipeWire, PulseAudio, clang, cmake, dbus), the tools (`cargo-nextest`, `cargo-deny`,
-  `typos`), a cargo cache, then `cargo xtask ci`. The toolchain is `rust-toolchain.toml`'s. A
-  second job builds `sap` with the MSRV (`rust-version`, 1.97).
+  (ALSA, PipeWire, PulseAudio, and JACK since the gate builds every feature; clang, cmake,
+  dbus), the toolchain `rust-toolchain.toml` names, the tools pinned to the local versions
+  (`cargo-nextest` 0.9.150, `cargo-deny` 0.20.2, `typos` 1.51.1, through
+  `taiki-e/install-action`), a cargo cache (`Swatinem/rust-cache`), then `cargo xtask ci`. A
+  second job checks `sap` with the MSRV (`rust-version`, 1.97). A newer push cancels a running
+  one.
 - **`release.yml`:** on a `v*` tag, `cargo xtask dist` on `ubuntu-24.04` and
-  `ubuntu-24.04-arm`, failing when the tag isn't `v` and the workspace version; then a GitHub
-  Release of the tag with both tarballs and their checksums, notes generated.
-- **DESIGN.md §6.5:** Linux only (sap targets Linux; the macOS and Windows builds go).
-- **Tests:** none local; the first push runs `ci.yml`.
+  `ubuntu-24.04-arm`, without a cache, failing when the tag isn't `v` and the workspace
+  version; then a GitHub Release of the tag (`gh release create --verify-tag
+  --generate-notes`) with both tarballs and their checksums.
+- **DESIGN.md §6.5:** rewritten to what runs: Linux only (no macOS or Windows builds), no
+  nightly workflow (fuzzing stays in the local gate), coverage informational and local (no
+  floor).
+- **Tests:** none local beyond parsing the YAML; the first push runs `ci.yml`, and the first
+  tag `release.yml`.
 - **Commit:** `Add GitHub Actions workflows`
 
 #### Step 47d — AUR packages and install docs
@@ -4193,5 +4200,5 @@ DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
 | 46d2 | Instruction counts | ☑ |
 | 47a | The release's migration | ☑ |
 | 47b | `xtask dist` | ☑ |
-| 47c | GitHub Actions | ☐ |
+| 47c | GitHub Actions | ☑ |
 | 47d | AUR packages and install docs | ☐ |

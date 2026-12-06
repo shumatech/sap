@@ -1,0 +1,69 @@
+# Copyright (c) 2026 Scott Shumate
+# SPDX-License-Identifier: MIT
+
+# The pre-commit gate on every push to main and pull request (DESIGN.md §6.5), and a build with the
+# oldest Rust sap supports.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The build packages: ALSA, PipeWire, PulseAudio and JACK (the gate builds every feature),
+  # clang for the PipeWire bindings, cmake for libopus, and dbus for the MPRIS tests' bus.
+  PACKAGES: >-
+    pkg-config clang libclang-dev cmake libasound2-dev libpipewire-0.3-dev libspa-0.2-dev
+    libpulse-dev libjack-jackd2-dev dbus
+
+jobs:
+  gate:
+    name: cargo xtask ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $PACKAGES
+      # The toolchain rust-toolchain.toml names.
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          # The versions the gate is run with locally, so a new release can't fail it.
+          tool: cargo-nextest@0.9.150,cargo-deny@0.20.2,typos@1.51.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Run the gate
+        run: cargo xtask ci
+
+  msrv:
+    name: MSRV build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $PACKAGES
+      # The workspace's rust-version.
+      - name: Install the toolchain
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal
+          echo "MSRV=$msrv" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build sap
+        run: cargo "+$MSRV" check --locked --package sap
