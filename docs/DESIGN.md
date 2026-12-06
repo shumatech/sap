@@ -3481,7 +3481,8 @@ sap/
 ### 6.4 Profiles and artifacts
 
 - `dev`: dependencies optimized at `opt-level = 2`, so decoding and resampling are real-time-capable
-  in debug builds. Our own crates stay at `opt-level = 0`.
+  in debug builds. Our own crates stay at `opt-level = 0`. `split-debuginfo = "unpacked"` keeps
+  debug info in the object files rather than in each of the many test binaries.
 - `release`: `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `panic = "unwind"` (the panic
   hook must run to restore the terminal).
 - Release artifacts: Linux x86_64 and aarch64 tarballs (glibc), checksums, completions for

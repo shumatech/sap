@@ -121,6 +121,11 @@ module_name_repetitions = "allow"
 unwrap_used = "warn"
 expect_used = "warn"
 
+[profile.dev]
+# Debug info stays in the object files (`.dwo`) instead of being copied into every test and
+# example binary, each of which links every dependency; target/debug had grown past 100 GB.
+split-debuginfo = "unpacked"
+
 [profile.dev.package."*"]
 # Optimize dependencies so decoding and resampling run in real time in debug builds.
 opt-level = 2
