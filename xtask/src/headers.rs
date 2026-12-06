@@ -83,7 +83,8 @@ pub(crate) fn rule_for(path: &Path) -> Option<Rule> {
     match name {
         // Generated, or the license text itself (which carries its own copyright notice).
         "Cargo.lock" | "LICENSE" => return Some(Rule::Skip),
-        ".gitignore" | ".gitattributes" => return Some(HASH),
+        // PKGBUILDs are bash.
+        ".gitignore" | ".gitattributes" | "PKGBUILD" => return Some(HASH),
         _ => {}
     }
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -410,6 +411,7 @@ mod tests {
             (".gitattributes", Some(Rule::Require(HASH))),
             ("ci/check.yml", Some(Rule::Require(HASH))),
             ("scripts/run.sh", Some(Rule::Require(HASH))),
+            ("packaging/aur/sap/PKGBUILD", Some(Rule::Require(HASH))),
             (
                 "crates/sap-library/src/db/migrations/0001.sql",
                 Some(Rule::Require(CommentStyle::Line("--"))),

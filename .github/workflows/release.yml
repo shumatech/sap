@@ -18,7 +18,6 @@ env:
   # The build packages for sap's default features (no JACK).
   PACKAGES: >-
     pkg-config clang libclang-dev cmake libasound2-dev libpipewire-0.3-dev libspa-0.2-dev
-    libpulse-dev
 
 jobs:
   dist:

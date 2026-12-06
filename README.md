@@ -138,28 +138,48 @@ Below 60 columns, the Library switches to showing one pane at a time, with a bre
 
 ## Installation
 
-sap targets Linux. Packages and release tarballs are planned, but for now you'll need to build it from source.
+sap runs on Linux, on x86_64 and aarch64.
 
-### Requirements
+### Release tarballs
+
+Each [release](https://github.com/shumatech/sap/releases) has tarballs for x86_64 and aarch64 with a `.sha256` checksum. Each one holds the `sap` binary, completions for bash (`completions/sap.bash`), zsh (`completions/_sap`), and fish (`completions/sap.fish`), and the man page (`man/sap.1`):
+
+```sh
+sha256sum -c sap-0.1.0-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf sap-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+install -Dm755 sap-0.1.0-x86_64-unknown-linux-gnu/sap ~/.local/bin/sap
+```
+
+The binary is built on Ubuntu 24.04 (glibc 2.39) and needs ALSA (`libasound`) and PipeWire's client library (`libpipewire-0.3`).
+
+### From source
+
+You'll need:
 
 - **Rust 1.97 or newer.** If you use rustup, `rust-toolchain.toml` automatically selects the pinned toolchain.
-- **Build dependencies:** a C compiler, `clang` (for the PipeWire bindings), `cmake` (libopus is compiled in), `pkg-config`, and the ALSA, PipeWire, and PulseAudio development libraries. SQLite is compiled in, and D-Bus requires no additional dependencies.
+- **Build dependencies:** a C compiler, `clang` (for the PipeWire bindings), `cmake` (libopus is compiled in), `pkg-config`, and the ALSA and PipeWire development libraries. SQLite is compiled in, and PulseAudio and D-Bus require no additional libraries.
 
-### Building
+Then install straight from the repository:
 
-Clone the repository and run:
+```sh
+cargo install --locked --git https://github.com/shumatech/sap sap
+```
+
+Or, from a clone:
 
 ```sh
 cargo install --locked --path crates/sap
 ```
 
-This installs `sap` into your cargo install folder or `~/.cargo/bin` by default.
+Either way, `sap` goes into your cargo install folder, `~/.cargo/bin` by default. sap isn't on crates.io.
 
-To enable JACK output, install its development library and build with the JACK feature:
+To enable JACK output, install its development library and add the JACK feature:
 
 ```sh
 cargo install --locked --path crates/sap --features sap-audio/jack
 ```
+
+To generate the completions and man page from a clone, run `cargo run --release --features dist --example dist-assets -- DIR`, which writes them into `DIR/completions` and `DIR/man`.
 
 ### Terminal support
 

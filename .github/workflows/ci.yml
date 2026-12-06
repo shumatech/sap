@@ -20,11 +20,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The build packages: ALSA, PipeWire, PulseAudio and JACK (the gate builds every feature),
+  # The build packages: ALSA, PipeWire and JACK (the gate builds every feature),
   # clang for the PipeWire bindings, cmake for libopus, and dbus for the MPRIS tests' bus.
   PACKAGES: >-
     pkg-config clang libclang-dev cmake libasound2-dev libpipewire-0.3-dev libspa-0.2-dev
-    libpulse-dev libjack-jackd2-dev dbus
+    libjack-jackd2-dev dbus
 
 jobs:
   gate:

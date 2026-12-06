@@ -4014,17 +4014,24 @@ DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
 #### Step 47d — AUR packages and install docs
 
 - **`packaging/aur/sap/PKGBUILD`:** builds the tag's source archive with the stable toolchain
-  (`cargo fetch --locked`, `cargo build --frozen --release`), runs `dist-assets`, and installs
-  the binary, completions, man page and license. `sha256sums` are filled in with `updpkgsums`
-  when publishing.
+  (`cargo fetch --locked`, then one `cargo build --frozen --release --features dist` of the
+  binary and `dist-assets`), runs `dist-assets`, and installs the binary, completions, man page,
+  README and license. `options=('!lto')`: the release profile does its own LTO. `depends` is
+  what the binary links: `alsa-lib`, `libpipewire` (and `glibc`, `gcc-libs`).
 - **`packaging/aur/sap-bin/PKGBUILD`:** the release tarballs for x86_64 and aarch64;
-  `provides`/`conflicts` `sap`.
+  `provides`/`conflicts` `sap`. Both PKGBUILDs keep `SKIP` checksums; `updpkgsums` fills them in
+  when publishing.
 - **`build.rs`:** the commit is only read when the git checkout is sap's own, so building inside
   another repository (an AUR checkout) gives the plain version.
 - **Header check:** `PKGBUILD` takes `#` comments.
-- **Docs:** README's install section (AUR, release tarballs, `cargo install --git`); DESIGN.md
-  §6.4 without crates.io; a release checklist (bump the version, tag, push, update the AUR).
-- **Tests:** the header rule; `makepkg` of `sap` by hand, and `namcap` when installed.
+- **No libpulse:** cpal's PulseAudio host is pure Rust (the `pulseaudio` crate), so
+  `libpulse-dev` leaves the workflows, the README and DESIGN.md §6.3.
+- **Docs:** README's install section (release tarballs, `cargo install --git`, the completions
+  from a clone; an AUR section waits until the packages are published); DESIGN.md §6.4 without crates.io; `docs/RELEASING.md`, the release
+  checklist (migrations, version, checks, tag, AUR).
+- **Tests:** the header rule. Manual: `makepkg` of `sap` from a tarball of the working tree,
+  inside a git repository like an AUR checkout: the package's files, and `sap --version` without
+  a commit. `namcap` and `updpkgsums` (`pacman-contrib`) aren't installed yet.
 - **Commit:** `Add AUR packages`
 
 ---
@@ -4201,4 +4208,4 @@ DESIGN.md §4.7: `0002` (step 46c1) is squashed into `0001`.
 | 47a | The release's migration | ☑ |
 | 47b | `xtask dist` | ☑ |
 | 47c | GitHub Actions | ☑ |
-| 47d | AUR packages and install docs | ☐ |
+| 47d | AUR packages and install docs | ☑ |

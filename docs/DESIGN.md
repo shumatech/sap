@@ -3472,9 +3472,9 @@ sap/
 
 ### 6.3 System dependencies (Linux)
 
-- **Build:** `pkg-config`, `libasound2-dev`/`alsa-lib`, `libpipewire-0.3-dev` (with the `pipewire`
-  feature), `libpulse-dev` (with the `pulseaudio` feature), `cmake` (bundled libopus), a C
-  compiler (bundled SQLite).
+- **Build:** `pkg-config`, `libasound2-dev`/`alsa-lib`, `libpipewire-0.3-dev` and `clang` (with
+  the `pipewire` feature), `cmake` (bundled libopus), a C compiler (bundled SQLite). The
+  `pulseaudio` feature needs no library: cpal's PulseAudio host speaks the protocol itself.
 - **Optional:** `libjack-dev`.
 - **None** for D-Bus (zbus is pure Rust).
 
@@ -3486,8 +3486,13 @@ sap/
 - `release`: `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `panic = "unwind"` (the panic
   hook must run to restore the terminal).
 - Release artifacts: Linux x86_64 and aarch64 tarballs (glibc), checksums, completions for
-  bash/zsh/fish, and a man page. Packaging targets: an AUR `PKGBUILD` (primary, since development
-  is on Arch) and `cargo install sap`. `cargo-dist` can automate this later.
+  bash/zsh/fish, and a man page, built by `cargo xtask dist` in the release workflow (§6.5) and
+  attached to a GitHub Release (`github.com/shumatech/sap`).
+- Packaging: AUR packages (primary, since development is on Arch) kept in `packaging/aur/`:
+  `sap`, built from the release's source, and `sap-bin`, from its tarballs. Otherwise
+  `cargo install --locked --git https://github.com/shumatech/sap sap`, or `--path crates/sap`
+  from a checkout. Not crates.io: the name `sap` is taken there, and the `[patch]` forks of
+  lofty and cpal (§5.2) can't be published. `docs/RELEASING.md` is the release checklist.
 
 ### 6.5 Continuous integration
 
