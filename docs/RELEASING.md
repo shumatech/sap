@@ -12,8 +12,7 @@ The steps for a release `X.Y.Z` (DESIGN.md §6.4, §6.5). Publishing to the AUR 
    Released migrations are never edited.
 2. **Version:** in the workspace `Cargo.toml`, set `X.Y.Z` as `[workspace.package] version` and
    as the internal crates' versions in `[workspace.dependencies]`, then run `cargo check` to
-   update `Cargo.lock`. In both PKGBUILDs (`packaging/aur/*/PKGBUILD`), set `pkgver=X.Y.Z` and
-   `pkgrel=1`.
+   update `Cargo.lock`.
 3. **Checks:** `cargo xtask ci`, `cargo xtask dist` (the tarball builds, `sha256sum -c` passes),
    and the manual test matrix (DESIGN.md §7.8).
 4. **Commit** `Release X.Y.Z`.
@@ -32,16 +31,14 @@ workflow is done, and edit the notes if needed.
 
 ## 3. AUR
 
-Each package is its own AUR repository: `ssh://aur@aur.archlinux.org/sap.git` and
-`ssh://aur@aur.archlinux.org/sap-bin.git`. For each:
+Each package's `PKGBUILD` is kept only in its own AUR repository, not in this one:
+`ssh://aur@aur.archlinux.org/sap.git` and `ssh://aur@aur.archlinux.org/sap-bin.git`. In a
+checkout of each:
 
-1. Copy `packaging/aur/<package>/PKGBUILD` into the AUR checkout.
+1. In the `PKGBUILD`, set `pkgver=X.Y.Z` and `pkgrel=1`.
 2. `updpkgsums` fills in the checksums from the release (the source archive for `sap`, the
    tarballs for `sap-bin`).
 3. `makepkg -f` builds it, then `namcap PKGBUILD` and `namcap <package>-X.Y.Z-1-*.pkg.tar.zst`
    check it. `makepkg -si` installs it to try it.
 4. `makepkg --printsrcinfo > .SRCINFO`.
 5. Commit `PKGBUILD` and `.SRCINFO` (`Update to X.Y.Z`) and push.
-
-Then copy the checksums `updpkgsums` wrote back into `packaging/aur/`, so the repository's
-PKGBUILDs match what was published, and commit them.

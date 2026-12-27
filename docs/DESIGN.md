@@ -3488,8 +3488,9 @@ sap/
 - Release artifacts: Linux x86_64 and aarch64 tarballs (glibc), checksums, completions for
   bash/zsh/fish, and a man page, built by `cargo xtask dist` in the release workflow (§6.5) and
   attached to a GitHub Release (`github.com/shumatech/sap`).
-- Packaging: AUR packages (primary, since development is on Arch) kept in `packaging/aur/`:
-  `sap`, built from the release's source, and `sap-bin`, from its tarballs. Otherwise
+- Packaging: AUR packages (primary, since development is on Arch): `sap`, built from the
+  release's source, and `sap-bin`, from its tarballs. Each `PKGBUILD` is kept in its own AUR
+  repository, not in this one. Otherwise
   `cargo install --locked --git https://github.com/shumatech/sap sap`, or `--path crates/sap`
   from a checkout. Not crates.io: the name `sap` is taken there, and the `[patch]` forks of
   lofty and cpal (§5.2) can't be published. `docs/RELEASING.md` is the release checklist.
